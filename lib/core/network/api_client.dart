@@ -150,7 +150,8 @@ const instanceUnreachableMessage = 'The instance could not be reached.';
 /// message wherever it sent one (`FR-DA-14`).
 ///
 /// The message is only invented where the API said nothing at all — a timeout,
-/// a DNS failure — because in those cases there is no API reason to show.
+/// a DNS failure, a 5xx that is not the API's — because in those cases there
+/// is no API reason to show.
 Failure<T> failureFromDioException<T>(DioException exception) {
   final status = exception.response?.statusCode;
   final apiMessage = _messageFromResponse(exception.response?.data);
@@ -163,9 +164,17 @@ Failure<T> failureFromDioException<T>(DioException exception) {
     409 => FailureKind.conflict,
     // The offline core's FORTUNA_STATUS_NOT_IMPLEMENTED, and the adapter's own
     // refusal of a route the core does not export. The API itself never
-    // answers 501, so over HTTP this changes nothing.
+    // answers 501, so over HTTP this changes nothing. Ahead of the 5xx below,
+    // with or without a reason.
     501 => FailureKind.unavailableOffline,
     null => FailureKind.unreachable,
+    // A 5xx with no message of the API's own is not the API's answer: the API
+    // and the offline core state a reason with every failure they send. It is
+    // whatever stands in front of the API answering for it — a reverse
+    // proxy's 502, 503 or 504 page while fortuna-api is down — so the
+    // instance could not be reached. The API's own 5xx (its 503 for Heimdall
+    // being down) keeps its reason, and stays a server error.
+    >= 500 when apiMessage == null => FailureKind.unreachable,
     _ => FailureKind.serverError,
   };
 
@@ -177,6 +186,9 @@ Failure<T> failureFromDioException<T>(DioException exception) {
         DioExceptionType.receiveTimeout =>
           'The instance did not respond in time.',
         DioExceptionType.connectionError => instanceUnreachableMessage,
+        // The bare 5xx above.
+        DioExceptionType.badResponse when kind == FailureKind.unreachable =>
+          instanceUnreachableMessage,
         _ => 'The request could not be completed.',
       };
 

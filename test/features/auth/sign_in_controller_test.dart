@@ -1,17 +1,23 @@
 import 'dart:convert';
 
+import 'package:dio/dio.dart' show Headers, ResponseBody;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/bindings/core_library.dart';
 import 'package:fortuna_ui/core/config/app_config.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
+import 'package:fortuna_ui/core/network/api_client.dart'
+    show instanceUnreachableMessage;
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
 import 'package:fortuna_ui/features/auth/data/credentials_repository.dart';
+import 'package:fortuna_ui/features/auth/data/google_identity.dart';
 import 'package:fortuna_ui/features/auth/state/sign_in_controller.dart';
+
+import '../../support/api_stub.dart' show ApiStub;
 
 /// A token the client can actually read, so `grant` reaches a real session.
 String tokenFor({int role = 1, String subject = 'user-1'}) {
@@ -64,7 +70,20 @@ class FakeCredentials implements CredentialsRepository {
       const Failure(message: 'not used here', kind: FailureKind.serverError);
 }
 
-ProviderContainer containerWith(FakeCredentials credentials) {
+/// Answers as the platform's Google sheet would, without one.
+class FixedGoogleIdentity implements GoogleIdentityService {
+  const FixedGoogleIdentity(this.outcome);
+
+  final GoogleIdentityOutcome outcome;
+
+  @override
+  Future<GoogleIdentityOutcome> obtainIdToken() async => outcome;
+}
+
+ProviderContainer containerWith(
+  CredentialsRepository credentials, {
+  GoogleIdentityService? google,
+}) {
   final container = ProviderContainer(
     overrides: [
       appConfigProvider.overrideWithValue(
@@ -81,6 +100,8 @@ ProviderContainer containerWith(FakeCredentials credentials) {
       ),
       tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
       credentialsRepositoryProvider.overrideWithValue(credentials),
+      if (google != null)
+        googleIdentityServiceProvider.overrideWithValue(google),
     ],
   );
   addTearDown(container.dispose);
@@ -283,6 +304,65 @@ void main() {
       final state = container.read(signInControllerProvider);
       expect(state, isA<SignInUnreachable>());
       expect(state.message, 'The instance could not be reached.');
+    });
+
+    test("Given a reverse proxy's 502 page while the API is down "
+        'When credentials are submitted '
+        'Then it reads as an unreachable instance, and a retry is possible '
+        '(UC-03 AF-04, #156)', () async {
+      final stub = ApiStub(
+        (_) => ResponseBody.fromString(
+          '<html><body><h1>502 Bad Gateway</h1></body></html>',
+          502,
+          headers: {
+            Headers.contentTypeHeader: ['text/html'],
+          },
+        ),
+      );
+      final container = containerWith(
+        HttpCredentialsRepository.fromDio(stub.dio),
+      );
+
+      await container
+          .read(signInControllerProvider.notifier)
+          .submit(email: 'someone@example.com', password: 'secret');
+
+      final state = container.read(signInControllerProvider);
+      expect(stub.request.path, '/api/auth/login');
+      expect(state, isA<SignInUnreachable>());
+      expect(state.message, instanceUnreachableMessage);
+      expect(container.read(sessionProvider).isAuthenticated, isFalse);
+    });
+
+    test("Given a reverse proxy's 502 page while the API is down "
+        'When a Google sign-in is exchanged '
+        'Then it reads as an unreachable instance, and a retry is possible '
+        '(UC-03 AF-04, #156)', () async {
+      final stub = ApiStub(
+        (_) => ResponseBody.fromString(
+          '<html><body><h1>502 Bad Gateway</h1></body></html>',
+          502,
+          headers: {
+            Headers.contentTypeHeader: ['text/html'],
+          },
+        ),
+      );
+      final container = containerWith(
+        HttpCredentialsRepository.fromDio(stub.dio),
+        google: const FixedGoogleIdentity(
+          GoogleIdentityObtained('google-id-token'),
+        ),
+      );
+
+      await container
+          .read(signInControllerProvider.notifier)
+          .signInWithGoogle();
+
+      final state = container.read(signInControllerProvider);
+      expect(stub.request.path, '/api/auth/google');
+      expect(state, isA<SignInUnreachable>());
+      expect(state.message, instanceUnreachableMessage);
+      expect(container.read(sessionProvider).isAuthenticated, isFalse);
     });
 
     test('Given the API refuses because the address is unverified '

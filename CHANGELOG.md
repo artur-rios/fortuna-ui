@@ -86,6 +86,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   sent a signed-out user to sign-in (#154). The web build routes on the address's path rather than on a `#/`
   fragment, so the link bases configured in Heimdall for Fortuna's scope are the path form:
   `https://<ui host>/verify-email`, `/password-reset` and `/sign-up`, with no `#/`.
+- A server error the instance did not word itself, such as the 502, 503 or 504 page of a proxy in front of an
+  instance that is down, reads as an instance that could not be reached instead of "The request could not be
+  completed." Signing in offers a retry for it, and the sign-up's code check says the instance could not be
+  reached. A server error the instance words, such as its own 503, still shows its reason (#156).
 
 ## [1.1.1] - 2026-10-30
 
