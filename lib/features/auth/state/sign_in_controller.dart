@@ -21,6 +21,8 @@ import '../../../core/session/session_controller.dart';
 import '../../../core/session/token_claims.dart';
 import '../data/credentials_repository.dart';
 import '../data/google_identity.dart';
+import '../data/registration_repository.dart'
+    show invitationCodeToSend, maximumInvitationCodeLength;
 
 /// Where the sign-in form is in its work.
 @immutable
@@ -186,9 +188,25 @@ class SignInController extends Notifier<SignInFormState> {
   ///
   /// Only ever called where the option was offered, which is only where this
   /// build carries a client id (`AF-04`).
-  Future<void> signInWithGoogle() async {
+  ///
+  /// From the sign-up screen, [invitationCode] is the code field's, sent
+  /// along under the form's rules (`UC-48 AF-07`, `FR-SE-34`): trimmed, not at
+  /// all when blank, and refused here, before Google is asked, when longer
+  /// than an instance ever issues. A missing code is not refused: a Google
+  /// user who already has an account signs in without one, and the API says
+  /// so itself where a first sign-in needs one (`UC-48 AF-09`). Like the
+  /// password, the code is an argument only and is held nowhere.
+  Future<void> signInWithGoogle({String? invitationCode}) async {
     final google = ref.read(googleIdentityServiceProvider);
     if (google == null) return;
+
+    final code = invitationCodeToSend(invitationCode);
+    if (code != null && code.length > maximumInvitationCodeLength) {
+      state = const SignInInvalid(
+        'Use the code as it appears in your invitation.',
+      );
+      return;
+    }
 
     state = const SignInSubmitting();
 
@@ -211,7 +229,7 @@ class SignInController extends Notifier<SignInFormState> {
 
         final result = await ref
             .read(credentialsRepositoryProvider)
-            .exchangeGoogleIdToken(idToken);
+            .exchangeGoogleIdToken(idToken, invitationCode: code);
 
         switch (result) {
           // AF-03 and AF-05: the API's own reason, unaltered.

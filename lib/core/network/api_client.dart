@@ -142,6 +142,10 @@ class RequestBodyInterceptor extends Interceptor {
   }
 }
 
+/// The application's usual text for an instance that did not answer, for a
+/// screen that has a failure to show but no message of the API's own.
+const instanceUnreachableMessage = 'The instance could not be reached.';
+
 /// Translates a `dio` failure into a [Failure], preserving the API's own
 /// message wherever it sent one (`FR-DA-14`).
 ///
@@ -172,8 +176,7 @@ Failure<T> failureFromDioException<T>(DioException exception) {
         DioExceptionType.sendTimeout ||
         DioExceptionType.receiveTimeout =>
           'The instance did not respond in time.',
-        DioExceptionType.connectionError =>
-          'The instance could not be reached.',
+        DioExceptionType.connectionError => instanceUnreachableMessage,
         _ => 'The request could not be completed.',
       };
 

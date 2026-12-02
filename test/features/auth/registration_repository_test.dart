@@ -419,21 +419,27 @@ void main() {
     });
 
     for (final data in [null, <String, Object?>{}]) {
-      test('Given an answer with ${data == null ? 'no data' : 'no verdict'} '
-          'When a code is checked '
-          'Then the check did not complete', () async {
-        final stub = ApiStub.data(data);
+      test(
+        'Given an answer with ${data == null ? 'no data' : 'no verdict'} '
+        'When a code is checked '
+        'Then the check did not complete, as an unreadable answer does',
+        () async {
+          final stub = ApiStub.data(data);
 
-        final result = await _repository(stub).checkInvitationCode('ABCD-1234');
+          final result = await _repository(stub)
+              .checkInvitationCode('ABCD-1234');
 
-        expect(
-          result,
-          const Failure<InvitationCodeCheck>(
-            message: 'The instance did not answer the code check.',
-            kind: FailureKind.serverError,
-          ),
-        );
-      });
+          // The kind failureFromUnreadableAnswer gives every other answer this
+          // client cannot read: no message of the API's own came back.
+          expect(
+            result,
+            const Failure<InvitationCodeCheck>(
+              message: 'The instance did not answer the code check.',
+              kind: FailureKind.unreachable,
+            ),
+          );
+        },
+      );
     }
 
     test('Given an instance that cannot be reached '

@@ -218,9 +218,12 @@ class HttpRegistrationRepository implements RegistrationRepository {
 
       final valid = response.data?.valid;
       if (valid == null) {
+        // An answer with no verdict is one this client cannot read, so it
+        // fails as failureFromUnreadableAnswer makes every other one fail:
+        // unreachable, with no message of the API's own to show.
         return const Failure(
           message: 'The instance did not answer the code check.',
-          kind: FailureKind.serverError,
+          kind: FailureKind.unreachable,
         );
       }
 
