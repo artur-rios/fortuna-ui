@@ -425,6 +425,44 @@ void main() {
       expect(container.read(sessionProvider).isAuthenticated, isFalse);
     });
 
+    test('Given the instance cannot be reached '
+        'When the Google token is exchanged '
+        'Then a lost connection is reported, as a failure of the Google '
+        'attempt (UC-05 AF-06, #159)', () async {
+      final credentials =
+          FakeCredentials(
+              (_, _) =>
+                  const Failure(message: 'x', kind: FailureKind.serverError),
+            )
+            ..googleAnswer = (_) => const Failure(
+              message: 'The instance could not be reached.',
+              kind: FailureKind.unreachable,
+            );
+      final container = containerWith(
+        credentials: credentials,
+        google: FakeGoogle(const GoogleIdentityObtained('google-id-token')),
+      );
+
+      await container
+          .read(signInControllerProvider.notifier)
+          .signInWithGoogle();
+
+      final state = container.read(signInControllerProvider);
+      expect(
+        state,
+        isA<SignInUnreachable>().having(
+          (unreachable) => unreachable.attempt,
+          'attempt',
+          SignInAttempt.google,
+        ),
+      );
+      expect(state.message, 'The instance could not be reached.');
+      expect(container.read(sessionProvider).isAuthenticated, isFalse);
+      // Nothing is replayed by itself (UC-05 AF-06).
+      expect(credentials.exchangedIdTokens, ['google-id-token']);
+      expect(credentials.submitted, isEmpty);
+    });
+
     test(
       'Given the account already has a password and will not be linked '
       'When the API refuses '
@@ -614,6 +652,46 @@ void main() {
       expect(find.byType(TextButton), findsWidgets);
       expect(find.textContaining('could not'), findsNothing);
       expect(find.byKey(const Key('signIn.submit')), findsOneWidget);
+    });
+
+    testWidgets('Given a Google sign-in that could not reach the instance '
+        'When the retry is used '
+        'Then Google is asked again and the password form is not submitted '
+        '(UC-05 AF-06, #159)', (tester) async {
+      final google = FakeGoogle(
+        const GoogleIdentityObtained('google-id-token'),
+      );
+      final credentials =
+          FakeCredentials(
+              (_, _) =>
+                  const Failure(message: 'x', kind: FailureKind.serverError),
+            )
+            ..googleAnswer = (_) => const Failure(
+              message: 'The instance could not be reached.',
+              kind: FailureKind.unreachable,
+            );
+      await pumpSignIn(tester, credentials: credentials, google: google);
+
+      await tester.tap(find.byKey(const Key('signIn.google')));
+      await tester.pumpAndSettle();
+      expect(find.text('The instance could not be reached.'), findsOneWidget);
+      // Nothing is retried until the user asks.
+      expect(google.attempts, 1);
+
+      await tester.tap(find.byKey(const Key('signIn.retry')));
+      await tester.pumpAndSettle();
+
+      expect(google.attempts, 2);
+      expect(credentials.exchangedIdTokens, [
+        'google-id-token',
+        'google-id-token',
+      ]);
+      expect(credentials.submitted, isEmpty);
+      expect(
+        find.textContaining('email address for your account'),
+        findsNothing,
+      );
+      expect(find.text('The instance could not be reached.'), findsOneWidget);
     });
   });
 }

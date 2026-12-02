@@ -438,13 +438,38 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                   ],
                   if (state case SignUpUnreachable(:final reason)) ...[
                     const SizedBox(height: 16),
-                    _Panel(message: reason, isError: true, onRetry: _submit),
+                    _Panel(
+                      message: reason,
+                      isError: true,
+                      onRetry: busy ? null : _submit,
+                    ),
                   ],
                   // Only Google's own failures are this screen's to show; a
-                  // refused password on the sign-in screen is not.
+                  // refused password on the sign-in screen is not. An
+                  // unreachable instance is offered a retry of Google, with
+                  // the field's code as the Google button sends it (#159).
+                  // Neither retry is offered while either path is in flight,
+                  // as the buttons are disabled then: neither path clears the
+                  // other's failure, and a retry beside a running request
+                  // would send a second one.
                   if (googleMessage case final message?) ...[
                     const SizedBox(height: 16),
-                    _Panel(message: message, isError: true),
+                    _Panel(
+                      message: message,
+                      isError: true,
+                      onRetry: busy
+                          ? null
+                          : switch (google) {
+                              SignInUnreachable(
+                                attempt: SignInAttempt.google,
+                              ) =>
+                                () => _continueWithGoogle(
+                                  codeOffered: codeOffered,
+                                ),
+                              _ => null,
+                            },
+                      retryKey: const Key('signUp.googleRetry'),
+                    ),
                   ],
 
                   const SizedBox(height: 8),
@@ -468,12 +493,16 @@ class _Panel extends StatelessWidget {
     required this.message,
     required this.isError,
     this.onRetry,
+    this.retryKey = const Key('signUp.retry'),
     this.icon,
   });
 
   final String message;
   final bool isError;
   final VoidCallback? onRetry;
+
+  /// Tells this panel's retry from another's, where both are shown.
+  final Key retryKey;
 
   /// In place of the default for [isError].
   final IconData? icon;
@@ -518,7 +547,7 @@ class _Panel extends StatelessWidget {
             Align(
               alignment: Alignment.centerRight,
               child: TextButton(
-                key: const Key('signUp.retry'),
+                key: retryKey,
                 onPressed: onRetry,
                 child: const Text('Try again'),
               ),

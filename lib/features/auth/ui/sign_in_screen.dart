@@ -53,6 +53,10 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     );
   }
 
+  void _continueWithGoogle() {
+    unawaited(ref.read(signInControllerProvider.notifier).signInWithGoogle());
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(signInControllerProvider);
@@ -139,11 +143,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                   const SizedBox(height: 16),
                   OutlinedButton.icon(
                     key: const Key('signIn.google'),
-                    onPressed: state.isBusy
-                        ? null
-                        : ref
-                              .read(signInControllerProvider.notifier)
-                              .signInWithGoogle,
+                    onPressed: state.isBusy ? null : _continueWithGoogle,
                     icon: const Icon(Icons.account_circle_outlined),
                     label: const Text('Continue with Google'),
                   ),
@@ -154,8 +154,15 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                   _Notice(
                     message: message,
                     // AF-04 is the only one a retry can help; offering one for a
-                    // refused password would just invite the same refusal.
-                    onRetry: state is SignInUnreachable ? _submit : null,
+                    // refused password would just invite the same refusal. The
+                    // retry repeats what failed: the form, or Google (#159).
+                    onRetry: switch (state) {
+                      SignInUnreachable(attempt: SignInAttempt.password) =>
+                        _submit,
+                      SignInUnreachable(attempt: SignInAttempt.google) =>
+                        _continueWithGoogle,
+                      _ => null,
+                    },
                   ),
                 ],
 
