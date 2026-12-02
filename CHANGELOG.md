@@ -81,6 +81,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   stopped at 100, and accounts, cards, investments, valuations, statements, connections, import jobs and the audit
   trail at the instance's default page. Deleted records are found on every page, not only among the first 100
   transactions and accounts.
+- A server error the instance did not word itself, such as the 502, 503 or 504 page of a proxy in front of an
+  instance that is down, reads as an instance that could not be reached instead of "The request could not be
+  completed." Signing in offers a retry for it, and the sign-up's code check says the instance could not be
+  reached. A server error the instance words, such as its own 503, still shows its reason (#156).
 
 ## [1.1.1] - 2026-10-30
 

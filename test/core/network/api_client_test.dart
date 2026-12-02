@@ -25,10 +25,15 @@ import '../../support/api_stub.dart' show ApiStub;
 
 /// Answers HTTP from memory and remembers the body it was sent.
 class CapturingHttpAdapter implements HttpClientAdapter {
-  CapturingHttpAdapter(this.body, {this.status = 200});
+  CapturingHttpAdapter(
+    this.body, {
+    this.status = 200,
+    this.contentType = Headers.jsonContentType,
+  });
 
   final String body;
   final int status;
+  final String contentType;
   Object? sent;
 
   @override
@@ -42,7 +47,7 @@ class CapturingHttpAdapter implements HttpClientAdapter {
       body,
       status,
       headers: {
-        Headers.contentTypeHeader: [Headers.jsonContentType],
+        Headers.contentTypeHeader: [contentType],
       },
     );
   }
@@ -72,6 +77,24 @@ class CapturingDispatcher implements CoreDispatcher {
   Future<void> dispose() async {}
 }
 
+/// A core that cannot be used, as the dispatcher reports one (`UC-02 AF-01`).
+class UnavailableDispatcher implements CoreDispatcher {
+  const UnavailableDispatcher(this.reason);
+
+  final String reason;
+
+  @override
+  Future<CoreResponse> initialize(String requestJson) async =>
+      throw CoreUnavailable(reason);
+
+  @override
+  Future<CoreResponse> call(String symbol, String requestJson) async =>
+      throw CoreUnavailable(reason);
+
+  @override
+  Future<void> dispose() async {}
+}
+
 /// The API's own failure envelope, as both the API and the core write it.
 String refusal(String reason) => jsonEncode({
   'data': null,
@@ -86,7 +109,7 @@ Dio httpDio(CapturingHttpAdapter adapter) => ApiClientFactory(
   tokenStore: InMemoryTokenStore(),
 ).create()..httpClientAdapter = adapter;
 
-Dio ffiDio(CapturingDispatcher dispatcher) => ApiClientFactory(
+Dio ffiDio(CoreDispatcher dispatcher) => ApiClientFactory(
   baseUrl: 'core://fortuna/',
   tokenStore: InMemoryTokenStore(),
   offlineDispatcher: dispatcher,
@@ -417,13 +440,75 @@ void main() {
         ),
       );
 
-      expect(failure.message, 'The request could not be completed.');
-      expect(failure.kind, FailureKind.serverError);
+      expect(failure.message, instanceUnreachableMessage);
+      expect(failure.kind, FailureKind.unreachable);
     });
 
     test('Given a failure that states no reason anywhere '
         'When the failure is read '
         'Then a plain sentence is shown rather than nothing', () async {
+      final dio = httpDio(
+        CapturingHttpAdapter(
+          jsonEncode({
+            'errors': ['  '],
+            'messages': <String>[],
+            'message': '',
+          }),
+          status: 429,
+        ),
+      );
+
+      final failure = await failureOf(() => dio.get<void>('/api/tags'));
+
+      expect(failure.message, 'The request could not be completed.');
+      expect(failure.kind, FailureKind.serverError);
+    });
+  });
+
+  group('failureFromDioException and a 5xx (#156)', () {
+    test("Given a reverse proxy's 502 page while the API is down "
+        'When the failure is read '
+        'Then the instance could not be reached', () async {
+      final dio = httpDio(
+        CapturingHttpAdapter(
+          '<html><body><h1>502 Bad Gateway</h1></body></html>',
+          status: 502,
+          contentType: 'text/html',
+        ),
+      );
+
+      final failure = await failureOf(() => dio.get<void>('/api/tags'));
+
+      expect(
+        failure,
+        const Failure<void>(
+          message: instanceUnreachableMessage,
+          kind: FailureKind.unreachable,
+        ),
+      );
+    });
+
+    for (final status in [500, 503, 504]) {
+      test('Given a $status with an empty body '
+          'When the failure is read '
+          'Then the instance could not be reached', () async {
+        final dio = httpDio(CapturingHttpAdapter('', status: status));
+
+        final failure = await failureOf(() => dio.get<void>('/api/tags'));
+
+        expect(
+          failure,
+          const Failure<void>(
+            message: instanceUnreachableMessage,
+            kind: FailureKind.unreachable,
+          ),
+        );
+      });
+    }
+
+    test('Given a 5xx whose envelope states no reason '
+        'When the failure is read '
+        'Then the instance could not be reached', () async {
       final dio = httpDio(
         CapturingHttpAdapter(
           jsonEncode({
@@ -437,9 +522,87 @@ void main() {
 
       final failure = await failureOf(() => dio.get<void>('/api/tags'));
 
-      expect(failure.message, 'The request could not be completed.');
-      expect(failure.kind, FailureKind.serverError);
+      expect(failure.message, instanceUnreachableMessage);
+      expect(failure.kind, FailureKind.unreachable);
     });
+
+    test("Given the API's own 503 with its reason in the envelope "
+        'When the failure is read '
+        "Then it is the API's failure, worded as the API worded it", () async {
+      final dio = httpDio(
+        CapturingHttpAdapter(
+          refusal('The identity service is temporarily unavailable.'),
+          status: 503,
+        ),
+      );
+
+      final failure = await failureOf(() => dio.get<void>('/api/tags'));
+
+      expect(
+        failure,
+        const Failure<void>(
+          message: 'The identity service is temporarily unavailable.',
+          kind: FailureKind.serverError,
+        ),
+      );
+    });
+
+    test('Given the offline core cannot be started '
+        'When the failure is read '
+        "Then the adapter's 503 keeps its reason", () async {
+      final dio = ffiDio(
+        UnavailableDispatcher('The core worker could not be started.'),
+      );
+
+      final failure = await failureOf(() => dio.get<void>('/api/tags'));
+
+      expect(failure.kind, FailureKind.serverError);
+      expect(failure.message, 'The core worker could not be started.');
+    });
+
+    for (final (label, body) in [
+      ('a reason', refusal('Not implemented here.')),
+      ('no body', ''),
+    ]) {
+      test('Given a 501 with $label '
+          'When the failure is read '
+          'Then it is still unavailable offline', () async {
+        final dio = httpDio(CapturingHttpAdapter(body, status: 501));
+
+        final failure = await failureOf(() => dio.get<void>('/api/tags'));
+
+        expect(failure.kind, FailureKind.unavailableOffline);
+        expect(
+          failure.message,
+          body.isEmpty
+              ? 'The request could not be completed.'
+              : 'Not implemented here.',
+        );
+      });
+    }
+
+    for (final (label, body, message) in [
+      (
+        'a reason',
+        refusal('Too many requests. Try again in a minute.'),
+        'Too many requests. Try again in a minute.',
+      ),
+      ('no body', '', 'The request could not be completed.'),
+    ]) {
+      test('Given a 429 with $label '
+          'When the failure is read '
+          'Then it is still a failure of the API, not an unreachable '
+          'instance', () async {
+        final dio = httpDio(CapturingHttpAdapter(body, status: 429));
+
+        final failure = await failureOf(() => dio.get<void>('/api/tags'));
+
+        expect(
+          failure,
+          Failure<void>(message: message, kind: FailureKind.serverError),
+        );
+      });
+    }
   });
 
   group('failureFromUnreadableAnswer', () {

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart' show Headers, ResponseBody;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/network/api_client.dart'
@@ -8,6 +10,8 @@ import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/features/auth/data/registration_repository.dart';
 import 'package:fortuna_ui/features/auth/state/sign_up_controller.dart';
 import 'package:intl/intl.dart';
+
+import '../../support/api_stub.dart' show ApiStub;
 
 /// Answers as the API would, and remembers what it was handed.
 class FakeRegistration implements RegistrationRepository {
@@ -899,6 +903,37 @@ void main() {
         );
       });
     }
+
+    test(
+      "Given a reverse proxy's 502 page while the API is down "
+      'When a code is checked '
+      'Then the usual unreachable text is shown (UC-48 AF-04, #156)',
+      () async {
+        final stub = ApiStub(
+          (_) => ResponseBody.fromString(
+            '<html><body><h1>502 Bad Gateway</h1></body></html>',
+            502,
+            headers: {
+              Headers.contentTypeHeader: ['text/html'],
+            },
+          ),
+        );
+        final container = ProviderContainer(
+          overrides: [
+            registrationRepositoryProvider.overrideWithValue(
+              HttpRegistrationRepository.fromDio(stub.dio),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final state = await checkCode(container, 'ABCD-1234');
+
+        expect(stub.request.path, '/api/auth/invitations/check');
+        expect(state.codeStatus, isA<InvitationCodeUnreachable>());
+        expect(state.codeStatus.messageIn('en_US'), instanceUnreachableMessage);
+      },
+    );
 
     for (final failure in [
       const Failure<InvitationCodeCheck>(
