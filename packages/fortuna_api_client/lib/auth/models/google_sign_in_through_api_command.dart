@@ -10,13 +10,16 @@ part 'google_sign_in_through_api_command.g.dart';
   disallowUnrecognizedKeys: true,
 )
 class GoogleSignInThroughApiCommand {
-  const GoogleSignInThroughApiCommand({this.idToken});
+  const GoogleSignInThroughApiCommand({this.idToken, this.invitationCode});
 
   factory GoogleSignInThroughApiCommand.fromJson(Map<String, Object?> json) =>
       _$GoogleSignInThroughApiCommandFromJson(json);
 
   @JsonKey(includeIfNull: false)
   final String? idToken;
+
+  @JsonKey(includeIfNull: false)
+  final String? invitationCode;
 
   Map<String, Object?> toJson() => _$GoogleSignInThroughApiCommandToJson(this);
 }
