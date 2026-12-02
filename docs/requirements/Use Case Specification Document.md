@@ -1704,14 +1704,14 @@ graph LR
 | **Description** | Create an account with the invitation code the instance mailed to the address, taken from the invitation's link or typed into the sign-up form, with a name, an email address and a password or with Google. A code the API accepts creates the account at once: there is no emailed link to follow |
 | **Preconditions** | The instance is configured and reachable; the mode is connected or self-hosted; the instance's registration mode accepts invitations (invite only, or open with invitations) |
 | **Postconditions** | With credentials: the account exists, the code is spent, and the user signs in (UC-03). With Google: a session is held and the account exists (UC-05). A refused sign-up creates nothing and spends no code. The code is kept nowhere once the screen is left |
-| **Requirements** | FR-SE-02, FR-SE-24, FR-SE-26, FR-SE-28, FR-SE-29 … FR-SE-35 |
+| **Requirements** | FR-SE-02, FR-SE-17, FR-SE-24, FR-SE-26, FR-SE-28, FR-SE-29 … FR-SE-35 |
 
 **Main Flow**
 
 1. The user opens the invitation's link, which routes to `/sign-up?code=…`.
 2. The system puts the code into the invitation code field. On the web it replaces the address with `/sign-up`, so that neither the address bar nor the history entry keeps the code. A `scope` in the link is ignored: the API attaches the instance's own.
 3. The system reads the instance's registration mode once, without holding the form for the answer, and shows the code field by it: required where the mode is invite only, optional where it is open with invitations.
-4. The system checks the code with the API once, and presents under the field whether it is valid and, when it is, until when.
+4. Once the mode lookup has answered or failed, the system checks the link's code with the API once, and not at all where the mode takes no code (closed, or open without invitations). It presents the result under the field: "This code is valid until <date>.", the expiry in the local date and time, or, where the API answers that the code is not valid, "This invitation code is not valid." — the API sends no message for that answer, so this text is the client's own, in the API's wording for a refused code. A blank code, or one longer than 64 characters, is never sent to the check; the form's own rules apply to it on submission (AF-02, AF-03).
 5. The user enters a name, an email address and a password, and submits.
 6. The system checks the input as UC-47 does, and the code: present where the mode is invite only, and at most 64 characters.
 7. The system submits the input to the API with the code, trimmed.
@@ -1721,11 +1721,11 @@ graph LR
 
 | ID | Condition | Outcome |
 | --- | --- | --- |
-| AF-01 | The user pastes or types the code instead of opening the link | The code is checked when the field is left with a changed value, never per keystroke; the flow continues at step 5. Spaces around a pasted code are not sent, and a code of only spaces is no code |
+| AF-01 | The user pastes or types the code instead of opening the link | The code is checked as in step 4 when the field is left with a changed value, never per keystroke; the flow continues at step 5. Spaces around a pasted code are not sent, and a code of only spaces is no code |
 | AF-02 | The mode is invite only and no code is entered | Rejected in the form, under the code field: "Enter the code from your invitation."; nothing is submitted |
 | AF-03 | The code is longer than 64 characters | Rejected in the form, under the code field: "Use the code as it appears in your invitation."; nothing is submitted |
-| AF-04 | The check answers that the code is not valid, or cannot be completed (the instance cannot be reached, answers with a server error, or rate-limits the check) | The answer is shown under the field; it does not block the form, since the API decides when the sign-up is submitted |
-| AF-05 | The API refuses the code (400), whatever the cause: malformed, unknown, used, revoked, expired, exhausted, for another address or scope, or given where the instance takes no invitations | The API's message ("This invitation code is not valid.") is shown under the code field and the form stays; nothing is created |
+| AF-04 | The check cannot be completed: the instance cannot be reached, is unavailable (503), or rate-limits the check (429) | The API's message is shown under the field as worded where the answer carried one, and otherwise the application's usual failure text for an unreachable instance. It does not block the form, and neither does a check that found the code not valid: the API decides when the sign-up is submitted |
+| AF-05 | The API refuses a credential sign-up that carried a code (400), whatever the cause: malformed, unknown, used, revoked, expired, exhausted, for another address or scope, or given where the instance takes no invitations | The API's message ("This invitation code is not valid.") is shown under the code field and the form stays; nothing is created. A Google refusal, a 400 included, is shown as worded where the sign-up screen already shows Google's failures (AF-07) |
 | AF-06 | The address already has an account (409) | The system presents the API's message as worded ("This address already has an account. Sign in instead."); the code is not spent |
 | AF-07 | The user chooses Google, where Google sign-in is configured | UC-05 runs with the field's code sent along, trimmed, where there is one; a code that creates the account is spent with it. A Google user who already has an account signs in as before, and a code given then is ignored |
 | AF-08 | Google with a code for an address that already has an account the API will not link (409) | The system presents the API's message as worded ("A person with this email already exists."), as UC-05 AF-05; no session is held and the code is not spent |
@@ -1799,7 +1799,7 @@ offered, and is cleared with the other fields when the screen is left (`FR-SE-17
 | UC-45: View Instance Health | FR-AD-01 … FR-AD-04 |
 | UC-46: Guard a Route by Session and Role | FR-AD-05, FR-AD-06, FR-AD-07 |
 | UC-47: Sign Up | FR-SE-02, FR-SE-24 … FR-SE-28 |
-| UC-48: Sign Up by Invitation | FR-SE-02, FR-SE-24, FR-SE-26, FR-SE-28, FR-SE-29 … FR-SE-35 |
+| UC-48: Sign Up by Invitation | FR-SE-02, FR-SE-17, FR-SE-24, FR-SE-26, FR-SE-28, FR-SE-29 … FR-SE-35 |
 
 Every functional requirement in System Requirements §3 appears at least once above.
 
