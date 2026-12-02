@@ -459,6 +459,41 @@ void main() {
     });
 
     testWidgets('Given a password reset link opened in a browser '
+        'When the reset has succeeded and the new page is still loading '
+        'Then the form is held, and another attempt sends nothing', (
+      tester,
+    ) async {
+      final document = FakeDocumentNavigator();
+      final recovery = FakeRecovery(
+        onReset: (_, _) => const Success('Updated.'),
+      );
+      await pumpApp(
+        tester,
+        openedAt: reset,
+        recovery: recovery,
+        document: document,
+      );
+
+      await submitReset(tester);
+      expect(recovery.resets, hasLength(1));
+
+      final button = tester.widget<FilledButton>(
+        find.byKey(const Key('reset.submit')),
+      );
+      expect(button.onPressed, isNull);
+      for (final key in ['reset.password', 'reset.confirmation']) {
+        expect(tester.widget<TextField>(find.byKey(Key(key))).enabled, false);
+      }
+
+      await tester.tap(find.byKey(const Key('reset.submit')));
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(recovery.resets, hasLength(1));
+      expect(document.loaded, [Routes.signIn]);
+    });
+
+    testWidgets('Given a password reset link opened in a browser '
         'When the reset is refused '
         'Then no new document is loaded', (tester) async {
       final document = FakeDocumentNavigator();

@@ -150,6 +150,13 @@ class _PasswordResetScreenState extends ConsumerState<PasswordResetScreen> {
       if (next is RecoveryDone) widget.onDone?.call();
     });
 
+    // Held once the reset is done, not only while it is in flight. On the web
+    // the screen stays until the sign-in page has loaded as a new document
+    // (#157), and the token is spent: another submission, or an edit that
+    // would re-enable one, could only bring back a refusal of a link that
+    // worked.
+    final held = state.isBusy || state is RecoveryDone;
+
     return _Frame(
       title: 'Choose a new password',
       children: [
@@ -157,7 +164,7 @@ class _PasswordResetScreenState extends ConsumerState<PasswordResetScreen> {
           key: const Key('reset.password'),
           controller: _password,
           autofocus: true,
-          enabled: !state.isBusy,
+          enabled: !held,
           obscureText: true,
           decoration: const InputDecoration(
             labelText: 'New password',
@@ -170,7 +177,7 @@ class _PasswordResetScreenState extends ConsumerState<PasswordResetScreen> {
         TextField(
           key: const Key('reset.confirmation'),
           controller: _confirmation,
-          enabled: !state.isBusy,
+          enabled: !held,
           obscureText: true,
           decoration: InputDecoration(
             labelText: 'Confirm it',
@@ -179,12 +186,12 @@ class _PasswordResetScreenState extends ConsumerState<PasswordResetScreen> {
           ),
           onChanged: (_) =>
               ref.read(accountRecoveryControllerProvider.notifier).reset(),
-          onSubmitted: (_) => state.isBusy ? null : _submit(),
+          onSubmitted: (_) => held ? null : _submit(),
         ),
         const SizedBox(height: 16),
         FilledButton(
           key: const Key('reset.submit'),
-          onPressed: state.isBusy ? null : _submit,
+          onPressed: held ? null : _submit,
           child: state.isBusy ? const _Spinner() : const Text('Reset password'),
         ),
         if (state is RecoveryRefused) ...[
