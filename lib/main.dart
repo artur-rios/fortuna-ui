@@ -64,11 +64,12 @@ Future<void> main() async {
 ///
 /// Called before [runApp], because it reads that address from the platform's
 /// default route, and on the web the engine forgets it — reports `/` instead —
-/// as soon as anything navigates; the start-up gate's screen does, long before
-/// the router is built. Without the address handed over here, the router
-/// starts at home and every emailed link on the web (`/verify-email?token=…`,
-/// `/password-reset?token=…`, `/sign-up?code=…`) opens without its token or
-/// code (#154).
+/// as soon as anything navigates, and the router is built only once the
+/// session is restored. Without the address handed over here, anything that
+/// navigated first — the start-up gate's screens did until #162 — would start
+/// the router at home, and every emailed link on the web
+/// (`/verify-email?token=…`, `/password-reset?token=…`, `/sign-up?code=…`)
+/// would open without its token or code (#154).
 List<Override> startupOverrides({
   required PreferencesStore preferences,
   required TokenStore tokens,

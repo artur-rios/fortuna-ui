@@ -1,14 +1,14 @@
 /// The address the application was opened at, handed from start-up to the
 /// router once (#154).
 ///
-/// The router would otherwise ask the platform, and on the web that answer is
-/// gone by the time it asks: the engine reports the opening address as its
-/// default route only until something first navigates, and the start-up gate
-/// shows its own screen — which navigates — while the session is restored,
-/// before the router exists. An emailed link (`/verify-email?token=…`,
-/// `/password-reset?token=…`, `/sign-up?code=…`) then opened at `/`, without
-/// its token or code. So `main` reads the address before anything else runs,
-/// and the router takes it from here.
+/// The router would otherwise ask the platform, and on the web that answer
+/// lasts only until something first navigates: the engine then reports `/`.
+/// The start-up gate's screens once did, before the router existed, and an
+/// emailed link (`/verify-email?token=…`, `/password-reset?token=…`,
+/// `/sign-up?code=…`) opened at `/`, without its token or code. They no longer
+/// navigate (#162), but whatever is shown before the router still must not
+/// decide where it starts. So `main` reads the address before anything else
+/// runs, and the router takes it from here.
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
