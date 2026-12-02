@@ -420,6 +420,36 @@ void main() {
       expect(after.mode, SignUpMode.inviteOnly);
     });
 
+    for (final (typed, why) in [
+      ('XYZ-9876', 'another code'),
+      ('', 'a blank field'),
+    ]) {
+      test(
+        'Given a link code and a mode lookup not yet answered '
+        'When $why is checked first '
+        "Then the link's code is not checked once the mode answers",
+        () async {
+          final repository = _GatedRegistration();
+          final container = containerWith(repository);
+          final notifier = container.read(signUpControllerProvider.notifier);
+
+          final starting = notifier.start(initialCode: 'ABCD-1234');
+          await Future<void>.delayed(Duration.zero);
+          final checking = notifier.checkCode(typed);
+          await Future<void>.delayed(Duration.zero);
+          repository.mode.complete(const Success(SignUpMode.openWithInvites));
+          await Future<void>.delayed(Duration.zero);
+          repository.checks[typed]?.complete(
+            Success(InvitationCodeCheck(valid: true, expiresAt: validUntil)),
+          );
+          await starting;
+          await checking;
+
+          expect(repository.checkedCodes, typed.isEmpty ? isEmpty : [typed]);
+        },
+      );
+    }
+
     test('Given a link with a code and a mode that takes one '
         'When the visit starts '
         'Then the code is checked once, after the mode answers '

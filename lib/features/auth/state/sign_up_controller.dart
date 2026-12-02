@@ -249,7 +249,8 @@ class SignUpController extends Notifier<SignUpState> {
   /// controller — and never holds the form for it: the form works in
   /// [SignUpMode.unknown] meanwhile, and stays in it if the lookup fails.
   /// Once the lookup has answered or failed, [initialCode], the code from the
-  /// invitation's link, is checked once, unless the mode takes no code.
+  /// invitation's link, is checked once, unless the mode takes no code or a
+  /// code has been checked in the meantime.
   Future<void> start({String? initialCode}) async {
     final result = await ref
         .read(registrationRepositoryProvider)
@@ -266,7 +267,9 @@ class SignUpController extends Notifier<SignUpState> {
       codeStatus: state.codeStatus,
     );
 
-    if (initialCode != null) await checkCode(initialCode);
+    // A code checked meanwhile — typed while the lookup was pending, and the
+    // field left — is what the field now holds; the link's code is not.
+    if (initialCode != null && _checks == 0) await checkCode(initialCode);
   }
 
   /// Checks [code] with the API without using it (`FR-SE-31`): on load for

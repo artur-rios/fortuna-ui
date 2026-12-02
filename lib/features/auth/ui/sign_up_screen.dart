@@ -62,10 +62,16 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   final _codeFocus = FocusNode();
   var _obscured = true;
 
-  /// The code field's value when it was last left, starting with the link's
-  /// code: leaving the field unchanged checks nothing, so the link's code is
-  /// checked once, by `start`, when the mode is known (`FR-SE-31`).
-  late String _codeLeft;
+  /// Whether the code has been edited since it was last sent to the check,
+  /// so the check's verdict is about a code the field no longer holds. It is
+  /// not shown then, and leaving the field checks the code; leaving a field
+  /// not edited since checks nothing — the link's code among them, which
+  /// `start` checks once the mode is known (`FR-SE-31`). A flag, not a copy:
+  /// the code is held nowhere but the field (`FR-SE-35`).
+  var _statusStale = false;
+
+  /// Whether the code field held the focus at the last notification.
+  var _codeHadFocus = false;
 
   /// A code too long to send with Google, said under the code field rather
   /// than after asking Google (`FR-SE-32`, `FR-SE-34`).
@@ -76,7 +82,6 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     super.initState();
     final linkCode = widget.initialInvitationCode;
     _code = TextEditingController(text: linkCode ?? '');
-    _codeLeft = _code.text;
     _codeFocus.addListener(_onCodeFocusChanged);
     // Both controllers outlive this screen, and a provider cannot be changed
     // while the tree is building. So, once the first frame is out, every visit
@@ -94,6 +99,29 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
             .start(initialCode: linkCode),
       );
       if (linkCode != null) widget.onInvitationCodeTaken?.call();
+    });
+  }
+
+  /// A second invitation link opened in the same tab reaches this same
+  /// screen with a new code (`FR-SE-30`): it is taken as the first was —
+  /// into the field, checked under the mode's rules, and out of the address.
+  @override
+  void didUpdateWidget(SignUpScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final linkCode = widget.initialInvitationCode;
+    if (linkCode == null || linkCode == oldWidget.initialInvitationCode) {
+      return;
+    }
+    final taken = widget.onInvitationCodeTaken;
+    // Not while the tree is building: the controllers cannot change then,
+    // nor can the route.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _code.text = linkCode;
+      _dropGoogleCodeComplaint();
+      ref.read(signUpControllerProvider.notifier).reset();
+      _check(linkCode);
+      taken?.call();
     });
   }
 
@@ -115,7 +143,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     _email.clear();
     _password.clear();
     _code.clear();
-    _codeLeft = '';
+    _statusStale = false;
   }
 
   void _submit() {
@@ -139,24 +167,34 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
 
   void _codeChanged(String value) {
     _dropGoogleCodeComplaint();
+    if (!_statusStale) setState(() => _statusStale = true);
     _reset(value);
   }
 
-  /// Checks the code when the field is left with a value it did not have when
-  /// last left — never per keystroke (`UC-48 AF-01`).
+  /// Checks the code when the field is left edited since its last check —
+  /// never per keystroke (`UC-48 AF-01`). A code put back as it was is sent
+  /// again, and the controller, which knows it, sends no request.
   void _onCodeFocusChanged() {
-    if (!mounted || _codeFocus.hasFocus || _code.text == _codeLeft) return;
-    _codeLeft = _code.text;
-    // A submission disables the field, which takes the focus from it; the
-    // code is then on its way to the API with the sign-up, and checking it
-    // too would only spend the budget the sign-up shares.
+    // The node also notifies when the field is disabled or enabled again;
+    // only the focus leaving it is the user leaving the field.
+    final left = _codeHadFocus && !_codeFocus.hasFocus;
+    _codeHadFocus = _codeFocus.hasFocus;
+    if (!mounted || !left || !_statusStale) return;
+    // Submitting with Enter from the field disables it, which takes the focus
+    // from it: the code is then on its way to the API with the sign-up, and
+    // checking it too would only spend the budget the sign-up shares. It
+    // stays unchecked, its old verdict unshown. (With a mouse the field is
+    // left before the form is busy, and the check runs as for any leaving.)
     if (ref.read(signUpControllerProvider).isBusy ||
         ref.read(signInControllerProvider).isBusy) {
       return;
     }
-    unawaited(
-      ref.read(signUpControllerProvider.notifier).checkCode(_code.text),
-    );
+    _check(_code.text);
+  }
+
+  void _check(String code) {
+    setState(() => _statusStale = false);
+    unawaited(ref.read(signUpControllerProvider.notifier).checkCode(code));
   }
 
   /// UC-05 from this screen, with the field's code where the field is offered
@@ -196,7 +234,8 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
 
   /// What to say under the code field, and whether it is a complaint. A
   /// refusal of the code — by the form or by the API — comes before the
-  /// check's outcome, and the check's outcome before the field's hint.
+  /// check's outcome (unless the code has been edited since), and the
+  /// check's outcome before the field's hint.
   ({String? error, String? helper}) _underCode(
     SignUpState state,
     String locale,
@@ -213,7 +252,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
         };
     if (refusal != null) return (error: refusal, helper: null);
 
-    final checked = state.codeStatus.messageIn(locale);
+    final checked = _statusStale ? null : state.codeStatus.messageIn(locale);
     if (checked != null) {
       return state.codeStatus is InvitationCodeInvalid
           ? (error: checked, helper: null)

@@ -758,6 +758,105 @@ void invitationTests() {
       expect(registration.checkedCodes, ['ABCD-1234']);
     });
 
+    testWidgets('Given a link code and a mode lookup not yet answered '
+        'When another code is typed and the field left before it answers '
+        'Then only that code is checked, and its verdict is shown', (
+      tester,
+    ) async {
+      final mode = Completer<Result<SignUpMode>>();
+      final registration = _GatedMode(mode.future)
+        ..checkAnswer = (code) => code == 'XYZ-9876'
+            ? Success(InvitationCodeCheck(valid: true, expiresAt: validUntil))
+            : const Success(InvitationCodeCheck(valid: false));
+      await pumpSignUp(
+        tester,
+        registration: registration,
+        initialInvitationCode: 'ABCD-1234',
+      );
+
+      await tester.enterText(_codeField(), 'XYZ-9876');
+      await _leaveCodeField(tester);
+      mode.complete(const Success(SignUpMode.openWithInvites));
+      await tester.pumpAndSettle();
+
+      expect(registration.checkedCodes, ['XYZ-9876']);
+      expect(_underCode(_validUntilText(tester)), findsOneWidget);
+      expect(find.text('This invitation code is not valid.'), findsNothing);
+    });
+
+    testWidgets('Given a checked code '
+        'When it is edited '
+        'Then the verdict is gone until the new code is checked', (
+      tester,
+    ) async {
+      final registration = inMode(SignUpMode.inviteOnly);
+      await pumpSignUp(
+        tester,
+        registration: registration,
+        initialInvitationCode: 'ABCD-1234',
+      );
+      expect(_underCode(_validUntilText(tester)), findsOneWidget);
+
+      await tester.enterText(_codeField(), 'ABCD-12345');
+      await tester.pumpAndSettle();
+
+      expect(find.text(_validUntilText(tester)), findsNothing);
+      // Nothing else to say: the field's hint is back.
+      expect(_underCode('Enter the code from your invitation.'), findsOne);
+
+      await _leaveCodeField(tester);
+      expect(registration.checkedCodes, ['ABCD-1234', 'ABCD-12345']);
+      expect(_underCode(_validUntilText(tester)), findsOneWidget);
+    });
+
+    testWidgets('Given a checked code edited and then put back '
+        'When the field is left '
+        'Then its verdict is shown again without a second check', (
+      tester,
+    ) async {
+      final registration = inMode(SignUpMode.openWithInvites);
+      await pumpSignUp(
+        tester,
+        registration: registration,
+        initialInvitationCode: 'ABCD-1234',
+      );
+
+      await tester.enterText(_codeField(), 'ABCD-123');
+      await tester.enterText(_codeField(), 'ABCD-1234');
+      await _leaveCodeField(tester);
+
+      expect(registration.checkedCodes, ['ABCD-1234']);
+      expect(_underCode(_validUntilText(tester)), findsOneWidget);
+    });
+
+    testWidgets('Given a checked code changed and submitted with Enter '
+        'When the API answers 409 '
+        'Then no verdict is under the field', (tester) async {
+      const taken = 'This address already has an account. Sign in instead.';
+      final answer = Completer<Result<SignUpAnswer>>();
+      final registration = _GatedSubmit(answer.future);
+      await pumpSignUp(
+        tester,
+        registration: registration,
+        initialInvitationCode: 'ABCD-1234',
+      );
+      expect(_underCode(_validUntilText(tester)), findsOneWidget);
+
+      await fillForm(tester);
+      await tester.enterText(_codeField(), 'OTHER-CODE');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      await tester.pump();
+      answer.complete(
+        const Failure(message: taken, kind: FailureKind.conflict),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(taken), findsOneWidget);
+      expect(find.text(_validUntilText(tester)), findsNothing);
+      expect(registration.checkedCodes, ['ABCD-1234']);
+    });
+
     testWidgets('Given a changed code with the field still focused '
         'When the form is submitted from the field '
         'Then the code goes with the sign-up and is not also checked', (

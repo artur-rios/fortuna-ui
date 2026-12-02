@@ -261,6 +261,32 @@ void main() {
       expect(registration.checkedCodes, ['ABCD-1234']);
     });
 
+    testWidgets('Given the sign-up screen opened from one invitation link '
+        'When a second link arrives in the same tab '
+        'Then its code replaces the first, is checked, and leaves no history '
+        'entry with it', (tester) async {
+      final history = BrowserHistory(tester, initial: link);
+      final registration = inMode(SignUpMode.openWithInvites);
+      final (_, router) = await pumpApp(
+        tester,
+        at: link,
+        registration: registration,
+      );
+
+      router.go('/sign-up?code=WXYZ-5678');
+      await tester.pumpAndSettle();
+
+      expect(locationOf(router), Routes.signUp);
+      expect(history.entries.last, Routes.signUp);
+      expect(history.entries.where((e) => e.contains('code')), isEmpty);
+      final field = tester.widget<TextField>(
+        find.byKey(const Key('signUp.invitationCode')),
+      );
+      expect(field.controller!.text, 'WXYZ-5678');
+      expect(registration.modeLookups, 1);
+      expect(registration.checkedCodes, ['ABCD-1234', 'WXYZ-5678']);
+    });
+
     testWidgets('Given a user already in the application '
         'When it navigates to the invitation link '
         'Then no history entry keeps the code', (tester) async {
