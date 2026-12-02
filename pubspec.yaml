@@ -56,6 +56,9 @@ dependencies:
     path: packages/fortuna_api_client
   flutter_localizations:
     sdk: flutter
+  # usePathUrlStrategy() in lib/main.dart: emailed links are path URLs.
+  flutter_web_plugins:
+    sdk: flutter
   meta: ^1.19.0
   file_picker: ^13.3.3
   ffi: ^2.2.0

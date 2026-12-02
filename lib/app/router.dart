@@ -50,6 +50,7 @@ import '../features/transactions/ui/record_transaction_screen.dart';
 import '../features/transactions/ui/record_transfer_screen.dart';
 import '../features/transactions/ui/transaction_screen.dart';
 import '../features/transactions/ui/transactions_screen.dart';
+import 'entry_location.dart';
 import 'route_guard.dart';
 import 'routes.dart';
 import 'shell.dart';
@@ -64,7 +65,11 @@ final routerProvider = Provider<GoRouter>((ref) {
     ..onDispose(refresh.dispose);
 
   return GoRouter(
-    initialLocation: Routes.home,
+    // Where the application was opened, read at start-up rather than asked of
+    // the platform here: on the web the platform has forgotten it by now (see
+    // entry_location.dart).
+    initialLocation: ref.read(entryLocationProvider).take(),
+    overridePlatformDefaultLocation: true,
     refreshListenable: refresh,
     // AF-06: evaluated on every navigation, not once at sign-in. go_router
     // calls this for each redirect, and the refresh listenable above re-runs it

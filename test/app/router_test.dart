@@ -8,6 +8,7 @@ library;
 import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fortuna_ui/app/entry_location.dart';
 import 'package:fortuna_ui/app/router.dart';
 import 'package:fortuna_ui/app/routes.dart';
 import 'package:fortuna_ui/core/config/app_config.dart';
@@ -58,10 +59,13 @@ Future<(ProviderContainer, GoRouter)> pumpApp(
   WidgetTester tester, {
   SessionState session = const SignedOut(),
   String? at,
+  String? openedAt,
   RegistrationRepository? registration,
 }) async {
   final container = ProviderContainer(
     overrides: [
+      if (openedAt != null)
+        entryLocationProvider.overrideWithValue(EntryLocation.opened(openedAt)),
       appConfigProvider.overrideWithValue(
         const AppConfig(
           apiBaseUrl: 'https://fortuna.example',
@@ -229,6 +233,70 @@ void main() {
         }
       },
     );
+  });
+
+  group('The address the application was opened at (#154)', () {
+    // On the web the engine stops reporting the opening address as its
+    // default route once anything has navigated, and the start-up gate's own
+    // screen has by the time the router is built: here, the default route is
+    // `/` as it would be by then.
+    testWidgets('Given the application opened at a verification link '
+        'When the router starts '
+        'Then it starts there, token and all, not at home', (tester) async {
+      final (_, router) = await pumpApp(
+        tester,
+        openedAt: '${Routes.verifyEmail}?token=abc',
+      );
+
+      expect(tester.binding.platformDispatcher.defaultRouteName, Routes.home);
+      expect(locationOf(router), '${Routes.verifyEmail}?token=abc');
+    });
+
+    testWidgets('Given the application opened at an invitation link '
+        'When the router starts '
+        'Then the code is in the field and no history entry keeps it '
+        '(UC-48, FR-SE-30)', (tester) async {
+      const link = '/sign-up?code=ABCD-1234';
+      final history = BrowserHistory(tester, initial: link);
+
+      final (_, router) = await pumpApp(tester, openedAt: link);
+
+      expect(locationOf(router), Routes.signUp);
+      expect(history.entries, [Routes.signUp]);
+      final field = tester.widget<TextField>(
+        find.byKey(const Key('signUp.invitationCode')),
+      );
+      expect(field.controller!.text, 'ABCD-1234');
+    });
+
+    testWidgets('Given a signed-in owner who opened an invitation link '
+        'When the router starts '
+        'Then the guard routes them home over the entry that held the code '
+        '(AF-15)', (tester) async {
+      const link = '/sign-up?code=ABCD-1234';
+      final history = BrowserHistory(tester, initial: link);
+
+      final (_, router) = await pumpApp(
+        tester,
+        session: _owner,
+        openedAt: link,
+      );
+
+      expect(locationOf(router), Routes.home);
+      expect(history.entries, [Routes.home]);
+    });
+
+    testWidgets('Given a signed-out user who opened an authenticated route '
+        'When the router starts '
+        'Then the guard sends them to sign-in with that route remembered '
+        '(UC-46 AF-02)', (tester) async {
+      final (_, router) = await pumpApp(tester, openedAt: Routes.accounts);
+
+      expect(locationOf(router), '/sign-in?from=%2Faccounts');
+      final uri = Uri.parse(locationOf(router));
+      expect(uri.path, Routes.signIn);
+      expect(uri.queryParameters[Routes.destinationParameter], Routes.accounts);
+    });
   });
 
   group('An invitation link to sign-up (UC-48)', () {
