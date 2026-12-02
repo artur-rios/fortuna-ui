@@ -55,6 +55,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- On the web, signing in or signing up with Google works straight after a password reset or an address
+  verification. Those pages are served without a referrer, to keep the link's token private, and the sign-in and
+  sign-up screens reached from them kept that policy, under which Google may refuse to sign in until the page is
+  reloaded. Leaving them now loads the next screen as a new page, which takes the place of the link's page in the
+  browser's history, so going back does not open the link again (#157).
 - Exporting the transactions works. The export named no columns, which the instance requires, so every export
   was refused ("columns required") or failed outright. It now asks for the grid's own columns: date,
   amount, category, account, card and description, with each amount's currency (UC-39).
