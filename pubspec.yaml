@@ -59,6 +59,9 @@ dependencies:
   # usePathUrlStrategy() in lib/main.dart: emailed links are path URLs.
   flutter_web_plugins:
     sdk: flutter
+  # The browser's window, for leaving a token page as a new document (#157).
+  # Imported only by the web side of a conditional export.
+  web: ^1.1.2
   meta: ^1.19.0
   file_picker: ^13.3.3
   ffi: ^2.2.0

@@ -354,8 +354,12 @@ Fortuna's scope are path URLs, with no `#/`:
 None of these paths is a file in the image: the `try_files` fallback in `docker/nginx.conf` serves
 `index.html` for each, and the application reads the path and query from the address. The same file's
 referrer map sends `Referrer-Policy: no-referrer` with `/password-reset` and `/verify-email`, so those pages'
-own requests do not carry the token in a `Referer`. `/sign-up` is deliberately not in that map: the sign-up
-page offers Google sign-in, and Google Identity Services needs the browser's default
+own requests do not carry the token in a `Referer`. A browser keeps that policy for the whole document, so on the
+web the application leaves those pages by loading the next one (sign-in or sign-up) as a new document, in place of
+the token page's history entry, and the pages after them get the default policy
+([#157](https://github.com/artur-rios/fortuna-ui/issues/157)); only a user already signed in, whom the route guard
+sends home within the same document, keeps `no-referrer` until the page is reloaded. `/sign-up` is deliberately
+not in that map: the sign-up page offers Google sign-in, and Google Identity Services needs the browser's default
 `strict-origin-when-cross-origin`, which `no-referrer` would withhold from it.
 
 An emailed link's token or code is in the request line, and the container logs it: the base image's

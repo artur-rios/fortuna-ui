@@ -13,11 +13,12 @@
 library;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart' show Router;
+import 'package:flutter/widgets.dart' show BuildContext, Router;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/config/instance_config.dart';
+import '../core/navigation/document_navigator.dart';
 import '../core/session/session_controller.dart';
 import '../features/administration/ui/instance_health_screen.dart';
 import '../features/audit/ui/audit_trail_screen.dart';
@@ -63,6 +64,17 @@ final routerProvider = Provider<GoRouter>((ref) {
     ..listen(sessionProvider, (_, _) => refresh.value++)
     ..listen(instanceConfigProvider, (_, _) => refresh.value++)
     ..onDispose(refresh.dispose);
+
+  // docker/nginx.conf serves the pages an emailed token lands on with
+  // `Referrer-Policy: no-referrer`, and a browser keeps a page's policy for the
+  // life of its document, whatever the address says after it (#157). So on the
+  // web each way out of them loads its destination as a new document, which
+  // gets the default policy Google sign-in needs; replacing the token page's
+  // own history entry, so that going back does not open it, token and all,
+  // again. Elsewhere there is no document, and the router goes.
+  final document = ref.read(documentNavigatorProvider);
+  void leaveTokenPage(BuildContext context, String location) =>
+      document != null ? document.replace(location) : context.go(location);
 
   return GoRouter(
     // Where the application was opened, read at start-up rather than asked of
@@ -132,15 +144,15 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: Routes.passwordReset,
         builder: (context, state) => PasswordResetScreen(
           token: state.uri.queryParameters[Routes.tokenParameter] ?? '',
-          onDone: () => context.go(Routes.signIn),
+          onDone: () => leaveTokenPage(context, Routes.signIn),
         ),
       ),
       GoRoute(
         path: Routes.verifyEmail,
         builder: (context, state) => VerifyEmailScreen(
           token: state.uri.queryParameters[Routes.tokenParameter] ?? '',
-          onSignIn: () => context.go(Routes.signIn),
-          onSignUp: () => context.go(Routes.signUp),
+          onSignIn: () => leaveTokenPage(context, Routes.signIn),
+          onSignUp: () => leaveTokenPage(context, Routes.signUp),
         ),
       ),
       GoRoute(
