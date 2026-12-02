@@ -302,7 +302,14 @@ void main() {
           .submit(email: 'someone@example.com', password: 'secret');
 
       final state = container.read(signInControllerProvider);
-      expect(state, isA<SignInUnreachable>());
+      expect(
+        state,
+        isA<SignInUnreachable>().having(
+          (unreachable) => unreachable.attempt,
+          'attempt',
+          SignInAttempt.password,
+        ),
+      );
       expect(state.message, 'The instance could not be reached.');
     });
 
@@ -329,15 +336,22 @@ void main() {
 
       final state = container.read(signInControllerProvider);
       expect(stub.request.path, '/api/auth/login');
-      expect(state, isA<SignInUnreachable>());
+      expect(
+        state,
+        isA<SignInUnreachable>().having(
+          (unreachable) => unreachable.attempt,
+          'attempt',
+          SignInAttempt.password,
+        ),
+      );
       expect(state.message, instanceUnreachableMessage);
       expect(container.read(sessionProvider).isAuthenticated, isFalse);
     });
 
     test("Given a reverse proxy's 502 page while the API is down "
         'When a Google sign-in is exchanged '
-        'Then it reads as an unreachable instance, and a retry is possible '
-        '(UC-03 AF-04, #156)', () async {
+        'Then it reads as an unreachable instance, and the retry is of Google '
+        '(UC-05 AF-06, #156, #159)', () async {
       final stub = ApiStub(
         (_) => ResponseBody.fromString(
           '<html><body><h1>502 Bad Gateway</h1></body></html>',
@@ -360,7 +374,14 @@ void main() {
 
       final state = container.read(signInControllerProvider);
       expect(stub.request.path, '/api/auth/google');
-      expect(state, isA<SignInUnreachable>());
+      expect(
+        state,
+        isA<SignInUnreachable>().having(
+          (unreachable) => unreachable.attempt,
+          'attempt',
+          SignInAttempt.google,
+        ),
+      );
       expect(state.message, instanceUnreachableMessage);
       expect(container.read(sessionProvider).isAuthenticated, isFalse);
     });

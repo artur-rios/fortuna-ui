@@ -1176,6 +1176,71 @@ void invitationTests() {
           expect(_underCode(refused), findsNothing);
         },
       );
+
+      testWidgets('Given a code and a Google sign-in that could not reach '
+          'the instance '
+          'When the retry is used '
+          'Then Google is asked again with the code, and the sign-up form is '
+          'not submitted (UC-05 AF-06, #159)', (tester) async {
+        final google = FakeGoogle(const GoogleIdentityObtained('id-token'));
+        final registration = inMode(SignUpMode.openWithInvites);
+        final credentials = googleCredentials()
+          ..googleAnswer = (_) => const Failure(
+            message: 'The instance could not be reached.',
+            kind: FailureKind.unreachable,
+          );
+        await pumpSignUp(
+          tester,
+          registration: registration,
+          google: google,
+          credentials: credentials,
+        );
+
+        await tester.enterText(_codeField(), ' ABCD-1234 ');
+        await tester.tap(find.byKey(const Key('signUp.google')));
+        await tester.pumpAndSettle();
+        expect(find.text('The instance could not be reached.'), findsOneWidget);
+        // The sign-up's own retry is not the one offered.
+        expect(find.byKey(const Key('signUp.retry')), findsNothing);
+        expect(google.attempts, 1);
+
+        await tester.ensureVisible(find.byKey(const Key('signUp.googleRetry')));
+        await tester.tap(find.byKey(const Key('signUp.googleRetry')));
+        await tester.pumpAndSettle();
+
+        expect(google.attempts, 2);
+        expect(credentials.exchangedInvitationCodes, [
+          'ABCD-1234',
+          'ABCD-1234',
+        ]);
+        expect(registration.submitted, isEmpty);
+        expect(credentials.submitted, isEmpty);
+      });
+
+      testWidgets('Given a Google sign-in refused by the API '
+          'When its reason is shown '
+          'Then no retry is offered for it', (tester) async {
+        final credentials = googleCredentials()
+          ..googleAnswer = (_) => const Failure(
+            message: 'That Google account is not permitted.',
+            kind: FailureKind.forbidden,
+          );
+        await pumpSignUp(
+          tester,
+          registration: inMode(SignUpMode.openWithInvites),
+          google: FakeGoogle(const GoogleIdentityObtained('id-token')),
+          credentials: credentials,
+        );
+
+        await tester.tap(find.byKey(const Key('signUp.google')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('That Google account is not permitted.'),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('signUp.googleRetry')), findsNothing);
+      });
     });
   });
 }
