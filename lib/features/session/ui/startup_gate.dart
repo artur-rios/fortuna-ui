@@ -8,6 +8,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -129,14 +130,44 @@ class _FailedScreen extends StatelessWidget {
 /// browser to its single-entry history and reports its route, which leaves a
 /// stray history entry at `/` on every load. These screens are not places
 /// anyone navigates to, so they have no route to start at or report.
-class _StartupApp extends StatelessWidget {
+///
+/// What the Navigator gave them is put back by hand where they need it: the
+/// focus scope [WidgetsApp] wraps around its Navigator, which autofocuses, so
+/// that Tab reaches Retry and Enter or Space presses it; and the edge
+/// behaviour a page's route gives it, leaving the Flutter view on the web.
+/// Without a Navigator there is also no [Overlay], so nothing that needs one
+/// may be added to these screens: a [Tooltip], an [IconButton] with a
+/// tooltip, a menu, a dialog or [SelectableText].
+class _StartupApp extends StatefulWidget {
   const _StartupApp({required this.builder});
 
   final WidgetBuilder builder;
 
   @override
+  State<_StartupApp> createState() => _StartupAppState();
+}
+
+class _StartupAppState extends State<_StartupApp> {
+  final _focus = FocusScopeNode(
+    debugLabel: 'Start-up screen',
+    traversalEdgeBehavior: kIsWeb
+        ? TraversalEdgeBehavior.leaveFlutterView
+        : TraversalEdgeBehavior.closedLoop,
+  );
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
-    builder: (context, _) => builder(context),
+    builder: (context, _) => FocusScope(
+      node: _focus,
+      autofocus: true,
+      child: Builder(builder: widget.builder),
+    ),
   );
 }

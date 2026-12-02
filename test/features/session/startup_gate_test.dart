@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart' show MethodCall, SystemChannels;
+import 'package:flutter/services.dart'
+    show LogicalKeyboardKey, MethodCall, SystemChannels;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/config/app_config.dart';
@@ -191,6 +192,39 @@ void main() {
       expect(find.widgetWithText(FilledButton, 'Retry'), findsNothing);
     });
 
+    for (final (name, key) in [
+      ('Enter', LogicalKeyboardKey.enter),
+      ('Space', LogicalKeyboardKey.space),
+    ]) {
+      testWidgets('Given a failed restoration '
+          'When Tab is pressed and then $name '
+          'Then Retry takes the focus and retries', (tester) async {
+        final repository = _Repository(
+          () => const Failure(
+            message: 'The instance could not be reached.',
+            kind: FailureKind.unreachable,
+          ),
+        );
+
+        await tester.pumpWidget(
+          harness(tokenStore: await _storeWithToken(), repository: repository),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+
+        expect(Focus.of(tester.element(find.text('Retry'))).hasFocus, isTrue);
+
+        repository.next = () => const Success(VerifiedProfile());
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+
+        expect(repository.calls, 2);
+        expect(find.text('the application'), findsOneWidget);
+      });
+    }
+
     group('opened at an emailed link (#162)', () {
       const link = '/verify-email?token=secret';
 
@@ -210,6 +244,8 @@ void main() {
         await tester.pump();
 
         expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        // "Could not navigate to initial route" is reported as a FlutterError,
+        // which the test framework holds for takeException, not printed.
         expect(tester.takeException(), isNull);
         expect(opened.printed.where((m) => m.contains('secret')), isEmpty);
       });
@@ -235,6 +271,8 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Could not restore your session'), findsOneWidget);
+        // "Could not navigate to initial route" is reported as a FlutterError,
+        // which the test framework holds for takeException, not printed.
         expect(tester.takeException(), isNull);
         expect(opened.printed.where((m) => m.contains('secret')), isEmpty);
       });
