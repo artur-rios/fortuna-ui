@@ -297,7 +297,7 @@ graph LR
 | AF-03 | The API rejects the token | The system presents the API's reason |
 | AF-04 | Google sign-in is not enabled for this instance | The option is not offered |
 | AF-05 | The account exists with a password and the API refuses to link it | The system presents the API's reason and offers the credential path |
-| AF-06 | The API is unreachable | The system reports a lost connection and offers a retry, which starts the Google sign-in again; nothing is retried without the user's action |
+| AF-06 | The API is unreachable | The system reports a lost connection and offers a retry, which starts the Google sign-in again; neither the token nor the code is retained for it, and nothing is retried without the user's action |
 
 ---
 

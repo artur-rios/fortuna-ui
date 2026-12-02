@@ -438,22 +438,36 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                   ],
                   if (state case SignUpUnreachable(:final reason)) ...[
                     const SizedBox(height: 16),
-                    _Panel(message: reason, isError: true, onRetry: _submit),
+                    _Panel(
+                      message: reason,
+                      isError: true,
+                      onRetry: busy ? null : _submit,
+                    ),
                   ],
                   // Only Google's own failures are this screen's to show; a
                   // refused password on the sign-in screen is not. An
                   // unreachable instance is offered a retry of Google, with
                   // the field's code as the Google button sends it (#159).
+                  // Neither retry is offered while either path is in flight,
+                  // as the buttons are disabled then: neither path clears the
+                  // other's failure, and a retry beside a running request
+                  // would send a second one.
                   if (googleMessage case final message?) ...[
                     const SizedBox(height: 16),
                     _Panel(
                       message: message,
                       isError: true,
-                      onRetry: switch (google) {
-                        SignInUnreachable(attempt: SignInAttempt.google) =>
-                          () => _continueWithGoogle(codeOffered: codeOffered),
-                        _ => null,
-                      },
+                      onRetry: busy
+                          ? null
+                          : switch (google) {
+                              SignInUnreachable(
+                                attempt: SignInAttempt.google,
+                              ) =>
+                                () => _continueWithGoogle(
+                                  codeOffered: codeOffered,
+                                ),
+                              _ => null,
+                            },
                       retryKey: const Key('signUp.googleRetry'),
                     ),
                   ],

@@ -458,7 +458,7 @@ void main() {
       );
       expect(state.message, 'The instance could not be reached.');
       expect(container.read(sessionProvider).isAuthenticated, isFalse);
-      // Nothing is replayed by itself (UC-03 AF-04).
+      // Nothing is replayed by itself (UC-05 AF-06).
       expect(credentials.exchangedIdTokens, ['google-id-token']);
       expect(credentials.submitted, isEmpty);
     });

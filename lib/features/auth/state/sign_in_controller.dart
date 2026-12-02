@@ -92,7 +92,7 @@ final class SignInUnreachable extends SignInFormState {
   final SignInAttempt attempt;
 }
 
-/// `AF-06`: the API refused because the address is unverified.
+/// `AF-06` (`UC-03`): the API refused because the address is unverified.
 @immutable
 final class SignInNeedsVerification extends SignInFormState {
   const SignInNeedsVerification(this.reason);
