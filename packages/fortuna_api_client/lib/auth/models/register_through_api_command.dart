@@ -10,13 +10,21 @@ part 'register_through_api_command.g.dart';
   disallowUnrecognizedKeys: true,
 )
 class RegisterThroughApiCommand {
-  const RegisterThroughApiCommand({this.email, this.name, this.password});
+  const RegisterThroughApiCommand({
+    this.email,
+    this.invitationCode,
+    this.name,
+    this.password,
+  });
 
   factory RegisterThroughApiCommand.fromJson(Map<String, Object?> json) =>
       _$RegisterThroughApiCommandFromJson(json);
 
   @JsonKey(includeIfNull: false)
   final String? email;
+
+  @JsonKey(includeIfNull: false)
+  final String? invitationCode;
 
   @JsonKey(includeIfNull: false)
   final String? name;

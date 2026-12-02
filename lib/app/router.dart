@@ -13,6 +13,7 @@
 library;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show Router;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -85,9 +86,26 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const SignInScreen(),
       ),
       GoRoute(
+        // An invitation's link lands here with its code in the query string
+        // (UC-48). The code is handed to the screen, and once the screen has
+        // it the address becomes plain `/sign-up` again (FR-SE-30). Neglected
+        // rather than navigated: the browser's current history entry — the
+        // one holding the code — is replaced, not followed by a new one, so
+        // neither the address bar nor going back shows the code. Elsewhere
+        // there is no address bar and the replacement changes nothing.
         path: Routes.signUp,
-        builder: (context, state) =>
-            SignUpScreen(onSignIn: () => context.go(Routes.signIn)),
+        builder: (context, state) {
+          final code =
+              state.uri.queryParameters[Routes.invitationCodeParameter];
+          return SignUpScreen(
+            onSignIn: () => context.go(Routes.signIn),
+            initialInvitationCode: code,
+            onInvitationCodeTaken: code == null
+                ? null
+                : () =>
+                      Router.neglect(context, () => context.go(Routes.signUp)),
+          );
+        },
       ),
       GoRoute(
         path: Routes.twoFactor,

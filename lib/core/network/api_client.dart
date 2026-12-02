@@ -25,7 +25,7 @@ import 'explicit_nulls.dart';
 import 'ffi_transport.dart';
 
 /// Routes a caller reaches without a session (`UC-03`, `UC-04`, `UC-05`, `UC-09`,
-/// `UC-47`). A 401 from one of them is the API refusing what was submitted — a
+/// `UC-47`, `UC-48`). A 401 from one of them is the API refusing what was submitted — a
 /// password, a code, a confirmation — never the API rejecting a session token,
 /// so it must not end the session (`FR-SE-19` is about the latter).
 ///
@@ -40,6 +40,8 @@ const anonymousAuthPaths = <String>{
   '/api/auth/password-reset',
   '/api/auth/verify-email',
   '/api/auth/register',
+  '/api/auth/registration-mode',
+  '/api/auth/invitations/check',
 };
 
 /// Builds the application's `dio` instance.
@@ -140,6 +142,10 @@ class RequestBodyInterceptor extends Interceptor {
   }
 }
 
+/// The application's usual text for an instance that did not answer, for a
+/// screen that has a failure to show but no message of the API's own.
+const instanceUnreachableMessage = 'The instance could not be reached.';
+
 /// Translates a `dio` failure into a [Failure], preserving the API's own
 /// message wherever it sent one (`FR-DA-14`).
 ///
@@ -170,8 +176,7 @@ Failure<T> failureFromDioException<T>(DioException exception) {
         DioExceptionType.sendTimeout ||
         DioExceptionType.receiveTimeout =>
           'The instance did not respond in time.',
-        DioExceptionType.connectionError =>
-          'The instance could not be reached.',
+        DioExceptionType.connectionError => instanceUnreachableMessage,
         _ => 'The request could not be completed.',
       };
 

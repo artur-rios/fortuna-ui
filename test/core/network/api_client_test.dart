@@ -152,6 +152,18 @@ const _signedIn = SignedIn(
 
 void main() {
   group('A 401 and the session (FR-SE-19)', () {
+    test('Given the sign-up reads the mode and checks a code '
+        'When their routes are looked up '
+        'Then both are reached without a session (UC-48)', () {
+      expect(
+        anonymousAuthPaths,
+        containsAll(<String>[
+          '/api/auth/registration-mode',
+          '/api/auth/invitations/check',
+        ]),
+      );
+    });
+
     for (final path in anonymousAuthPaths) {
       test('Given the API answers 401 to POST $path '
           'When the request fails '

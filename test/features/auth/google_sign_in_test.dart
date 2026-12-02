@@ -471,6 +471,98 @@ void main() {
       expect(container.read(signInControllerProvider), isA<SignInReady>());
       expect(credentials.exchangedIdTokens, isEmpty);
     });
+
+    // UC-48 AF-07: Google started from the sign-up screen carries the
+    // invitation field's code, under the form's rules (FR-SE-34).
+    for (final (given, code, sent) in [
+      ('surrounding spaces', '  ABCD-1234 ', 'ABCD-1234'),
+      ('no code', null, null),
+      ('a blank code', '   ', null),
+      ('a code of 64 characters', 'A' * 64, 'A' * 64),
+    ]) {
+      test(
+        'Given $given '
+        'When Google sign-in is chosen '
+        'Then the exchange carries ${sent == null ? 'no code' : 'it trimmed'}',
+        () async {
+          final credentials =
+              FakeCredentials(
+                  (_, _) => const Failure(
+                    message: 'x',
+                    kind: FailureKind.serverError,
+                  ),
+                )
+                ..googleAnswer = (_) => Success(
+                  SignInGranted(token: tokenFor(), emailVerified: true),
+                );
+          final container = containerWith(
+            credentials: credentials,
+            google: FakeGoogle(const GoogleIdentityObtained('google-id-token')),
+          );
+
+          await container
+              .read(signInControllerProvider.notifier)
+              .signInWithGoogle(invitationCode: code);
+
+          expect(credentials.exchangedIdTokens, ['google-id-token']);
+          expect(credentials.exchangedInvitationCodes, [sent]);
+          expect(container.read(signInControllerProvider), isA<SignInDone>());
+        },
+      );
+    }
+
+    test('Given a code of 65 characters '
+        'When Google sign-in is chosen '
+        'Then it is refused in the form and Google is not asked', () async {
+      final credentials = FakeCredentials(
+        (_, _) => const Failure(message: 'x', kind: FailureKind.serverError),
+      );
+      final google = FakeGoogle(
+        const GoogleIdentityObtained('google-id-token'),
+      );
+      final container = containerWith(credentials: credentials, google: google);
+
+      await container
+          .read(signInControllerProvider.notifier)
+          .signInWithGoogle(invitationCode: 'A' * 65);
+
+      final state = container.read(signInControllerProvider);
+      expect(state, isA<SignInInvalid>());
+      expect(state.message, 'Use the code as it appears in your invitation.');
+      expect(google.attempts, 0);
+      expect(credentials.exchangedIdTokens, isEmpty);
+    });
+
+    for (final (kind, reason) in [
+      (FailureKind.invalidInput, 'This invitation code is not valid.'),
+      (
+        FailureKind.forbidden,
+        'This scope accepts registrations by invitation only.',
+      ),
+      (FailureKind.conflict, 'A person with this email already exists.'),
+    ]) {
+      test('Given a code Google sign-in carried '
+          'When the API refuses it (${kind.name}) '
+          "Then its message is shown where Google's failures show "
+          '(UC-48 AF-05, AF-08, AF-09)', () async {
+        final credentials = FakeCredentials(
+          (_, _) => const Failure(message: 'x', kind: FailureKind.serverError),
+        )..googleAnswer = (_) => Failure(message: reason, kind: kind);
+        final container = containerWith(
+          credentials: credentials,
+          google: FakeGoogle(const GoogleIdentityObtained('google-id-token')),
+        );
+
+        await container
+            .read(signInControllerProvider.notifier)
+            .signInWithGoogle(invitationCode: 'ABCD-1234');
+
+        final state = container.read(signInControllerProvider);
+        expect(state, isA<SignInRefused>());
+        expect(state.message, reason);
+        expect(container.read(sessionProvider).isAuthenticated, isFalse);
+      });
+    }
   });
 
   group('SignInScreen with Google', () {

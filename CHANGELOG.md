@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The goal editor asks which accounts and investments a goal tracks, and refuses a goal that tracks neither, as
   the instance does. A goal could not be created before: the instance requires at least one, and the editor
   offered none. An existing goal's links can be changed the same way (UC-29).
+- The sign-up screen shows an invitation code field when the instance asks for one, by its registration mode,
+  and none when the instance is closed or takes no invitations. Opening an invitation link fills the code and
+  checks it, then clears it from the address bar. An account created with a code is ready at once and the screen
+  offers "Sign in"; signing up with Google passes the code along (UC-48, #153).
 
 ### Changed
 

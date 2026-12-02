@@ -17,7 +17,7 @@ otherwise be:
   alternative flow below says "the system presents the refusal", it means exactly that — not a
   message this application composed.
 
-A third convention is worth stating once rather than repeating in forty-seven alternative flow tables:
+A third convention is worth stating once rather than repeating in forty-eight alternative flow tables:
 **any use case can lose its session**. A token rejected mid-flow ends the session and returns the
 user to sign-in without replaying the interrupted action (`FR-SE-19`, `FR-SE-20`). It is enumerated
 only where it interacts with the flow in some particular way.
@@ -54,6 +54,7 @@ graph LR
         UC04[UC-04: Complete a two-factor challenge]
         UC05[UC-05: Sign in with Google]
         UC47[UC-47: Sign up]
+        UC48[UC-48: Sign up by invitation]
         UC06[UC-06: Create a local account]
         UC07[UC-07: Sign in to a local account]
         UC08[UC-08: Recover a local account]
@@ -1681,15 +1682,69 @@ graph LR
 | --- | --- | --- |
 | AF-01 | A field is empty, the name is longer than 200 characters, the address is implausible or longer than 256, or the password is shorter than 8 characters | Rejected in the form, under the field concerned; nothing is submitted |
 | AF-02 | The address already has an account | The same answer as a new address, shown as worded; the account's holder is emailed by the instance |
-| AF-03 | The API refuses the sign-up, for example because the instance does not accept new accounts | The system presents the API's reason as worded |
+| AF-03 | The API refuses the sign-up, for example because the instance does not accept new accounts | The system presents the API's reason as worded. Where the instance accepts new accounts by invitation only, the reason says so (403), and signing up with the invitation's code is UC-48 |
 | AF-04 | The instance or its identity service cannot be reached | The system presents the reason and offers a retry, which resubmits what is in the form; nothing is resubmitted without the user's action |
-| AF-05 | The user chooses Google, where Google sign-in is configured | UC-05 runs unchanged: a first Google sign-in creates the account. Where it is not configured the option is not offered |
+| AF-05 | The user chooses Google, where Google sign-in is configured | UC-05 runs unchanged: a first Google sign-in creates the account. Where it is not configured the option is not offered. Where the form holds an invitation code, Google sends it along (UC-48 AF-07) |
 | AF-06 | Desktop offline mode | The link to sign-up is not offered; UC-06 creates the local account |
 | AF-07 | The confirmation password is wrong (401) | The API's message is shown under the password field and the form stays; the user may try again |
 | AF-08 | The link is bad, expired or already used, or the wrong-password allowance is spent (400) | The system presents the API's message, followed by "If this link came from signing up, sign up again — or sign in if you already finished." The hint is shown only for this case, never for a transient failure (AF-11). The system offers "Sign in" and "Sign up again"; no resend is offered, since resending needs a session |
 | AF-09 | The link is a plain email verification link rather than a sign-up link | The token alone is accepted, no password is asked for, the API's message is presented and a "Sign in" action is offered (UC-09) |
 | AF-10 | An anonymous authentication route answers 401, such as a wrong confirmation password or a wrong sign-in password | The session is not ended and no "session expired" notice is shown; the answer is presented on the screen concerned |
 | AF-11 | The instance cannot be reached, answers with a server error or rate-limits the request while the password is being confirmed | The link is still good, so the password form stays with the reason shown under the field, without the sign-up hint, and the user retries with a tap on "Create my account"; nothing is resubmitted by itself. The same failure on the first, automatic submission of the token is presented as worded, with no hint |
+
+---
+
+### UC-48: Sign Up by Invitation
+
+| Field | Value |
+| --- | --- |
+| **ID** | UC-48 |
+| **Name** | Sign Up by Invitation |
+| **Actors** | Account Owner, Google Sign-In, Fortuna API |
+| **Description** | Create an account with the invitation code the instance mailed to the address, taken from the invitation's link or typed into the sign-up form, with a name, an email address and a password or with Google. A code the API accepts creates the account at once: there is no emailed link to follow |
+| **Preconditions** | The instance is configured and reachable; the mode is connected or self-hosted; the instance's registration mode accepts invitations (invite only, or open with invitations) |
+| **Postconditions** | With credentials: the account exists, the code is spent, and the user signs in (UC-03). With Google: a session is held and the account exists (UC-05). A refused sign-up creates nothing and spends no code. The code is kept nowhere once the screen is left |
+| **Requirements** | FR-SE-02, FR-SE-17, FR-SE-24, FR-SE-26, FR-SE-28, FR-SE-29 … FR-SE-35 |
+
+**Main Flow**
+
+1. The user opens the invitation's link, which routes to `/sign-up?code=…`.
+2. The system puts the code into the invitation code field. On the web it replaces the address with `/sign-up`, so that neither the address bar nor the history entry keeps the code. A `scope` in the link is ignored: the API attaches the instance's own.
+3. The system reads the instance's registration mode once, without holding the form for the answer, and shows the code field by it: required where the mode is invite only, optional where it is open with invitations.
+4. Once the mode lookup has answered or failed, the system checks the link's code with the API once, and not at all where the mode takes no code (closed, or open without invitations). It presents the result under the field: "This code is valid until <date>.", the expiry in the local date and time, or, where the API answers that the code is not valid, "This invitation code is not valid." — the API sends no message for that answer, so this text is the client's own, in the API's wording for a refused code. A blank code, or one longer than 64 characters, is never sent to the check; the form's own rules apply to it on submission (AF-02, AF-03).
+5. The user enters a name, an email address and a password, and submits.
+6. The system checks the input as UC-47 does, and the code: present where the mode is invite only, and at most 64 characters.
+7. The system submits the input to the API with the code, trimmed.
+8. The API creates the account and spends the code (201). The system tells this from UC-47's accepted request (202) by the status, never by the message, and replaces the form with the API's message ("Your account is ready. You can sign in now.") and a "Sign in" action, which routes to sign-in (UC-03).
+
+**Alternative Flows**
+
+| ID | Condition | Outcome |
+| --- | --- | --- |
+| AF-01 | The user pastes or types the code instead of opening the link | The code is checked as in step 4 when the field is left with a changed value, never per keystroke; the flow continues at step 5. Spaces around a pasted code are not sent, and a code of only spaces is no code |
+| AF-02 | The mode is invite only and no code is entered | Rejected in the form, under the code field: "Enter the code from your invitation."; nothing is submitted |
+| AF-03 | The code is longer than 64 characters | Rejected in the form, under the code field: "Use the code as it appears in your invitation."; nothing is submitted |
+| AF-04 | The check cannot be completed: the instance cannot be reached, is unavailable (503), or rate-limits the check (429) | The API's message is shown under the field as worded where the answer carried one, and otherwise the application's usual failure text for an unreachable instance. It does not block the form, and neither does a check that found the code not valid: the API decides when the sign-up is submitted |
+| AF-05 | The API refuses a credential sign-up that carried a code (400), whatever the cause: malformed, unknown, used, revoked, expired, exhausted, for another address or scope, or given where the instance takes no invitations | The API's message ("This invitation code is not valid.") is shown under the code field and the form stays; nothing is created. A Google refusal, a 400 included, is shown as worded where the sign-up screen already shows Google's failures (AF-07) |
+| AF-06 | The address already has an account (409) | The system presents the API's message as worded ("This address already has an account. Sign in instead."); the code is not spent |
+| AF-07 | The user chooses Google, where Google sign-in is configured | UC-05 runs with the field's code sent along, trimmed, where there is one; a code that creates the account is spent with it. A Google user who already has an account signs in as before, and a code given then is ignored |
+| AF-08 | Google with a code for an address that already has an account the API will not link (409) | The system presents the API's message as worded ("A person with this email already exists."), as UC-05 AF-05; no session is held and the code is not spent |
+| AF-09 | The mode is invite only and a sign-up, by credentials while the mode was not yet known or by a first Google sign-in, carries no code (403) | The system presents the API's message as worded ("This scope accepts registrations by invitation only.") |
+| AF-10 | The mode is open without invitations | The code field is not offered, and a code from the link is not sent; UC-47 runs unchanged |
+| AF-11 | The instance is closed | The code field is not offered, and a code from the link is not sent. A credential sign-up is refused as UC-47 AF-03 (403); Google answers as for any refused Google sign-in (401, UC-05 AF-03) |
+| AF-12 | The mode lookup fails, is slow, or names a mode this build does not know | The form is usable at once and the code field is shown as optional; a sign-up with a code proceeds as the main flow, one without as UC-47 |
+| AF-13 | No code is given where the mode is open with invitations | UC-47 runs unchanged (202, and the emailed link) |
+| AF-14 | The instance cannot be reached, answers with a server error, or rate-limits the sign-up (429) | As UC-47 AF-04: the reason is presented and a retry resubmits what is in the form, code included; nothing is resubmitted without the user's action |
+| AF-15 | A signed-in user opens an invitation link | The central guard routes them to their home (UC-46); the form is never shown |
+| AF-16 | Desktop offline mode | The link to sign-up is not offered and `/sign-up` is unchanged (FR-CF-07); UC-06 creates the local account |
+
+The instance's anonymous authentication routes — the mode lookup, the code check, the sign-up, Google
+and the sign-in that follows — share one budget of ten requests a minute per address. The screen
+therefore reads the mode once per visit and checks a code only when it arrives from the link and when
+the field is left with a changed value, so that checks never spend the attempts the sign-up needs. Which
+refusal is which comes from the status; the message is shown as the API worded it, and no decision is
+made by reading it. The invitation code is never logged, is sent trimmed and only where the field is
+offered, and is cleared with the other fields when the screen is left (`FR-SE-17`).
 
 ---
 
@@ -1744,6 +1799,7 @@ graph LR
 | UC-45: View Instance Health | FR-AD-01 … FR-AD-04 |
 | UC-46: Guard a Route by Session and Role | FR-AD-05, FR-AD-06, FR-AD-07 |
 | UC-47: Sign Up | FR-SE-02, FR-SE-24 … FR-SE-28 |
+| UC-48: Sign Up by Invitation | FR-SE-02, FR-SE-17, FR-SE-24, FR-SE-26, FR-SE-28, FR-SE-29 … FR-SE-35 |
 
 Every functional requirement in System Requirements §3 appears at least once above.
 

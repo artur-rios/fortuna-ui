@@ -341,6 +341,11 @@ The routing rules and certificate configuration belong to the deployment platfor
 `stacks/fortuna-api.proxy.yml`), which reads the host names and the build arguments from its own
 environment files (`/etc/yggdrasil/<environment>/fortuna-ui.env` on the VPS).
 
+**Invitation links.** The web build uses hash URLs, so the invitation link base that Heimdall needs for
+Fortuna's scope is `https://<ui host>/#/sign-up`; Heimdall appends `?code=…&scope=…` after the fragment, which
+the sign-up screen reads (UC-48). The hash form and the proxy's path rules do not yet agree on every route;
+that is tracked in [#154](https://github.com/artur-rios/fortuna-ui/issues/154).
+
 ### 6.4 Release
 
 A release is cut from `develop` as a `release/x.y.z` branch and merged into `main` by the

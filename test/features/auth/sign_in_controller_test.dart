@@ -42,9 +42,16 @@ class FakeCredentials implements CredentialsRepository {
       const Failure(message: 'not used here', kind: FailureKind.serverError);
   final List<String> exchangedIdTokens = [];
 
+  /// The invitation code each exchange carried, in the same order.
+  final List<String?> exchangedInvitationCodes = [];
+
   @override
-  Future<Result<SignInGranted>> exchangeGoogleIdToken(String idToken) async {
+  Future<Result<SignInGranted>> exchangeGoogleIdToken(
+    String idToken, {
+    String? invitationCode,
+  }) async {
     exchangedIdTokens.add(idToken);
+    exchangedInvitationCodes.add(invitationCode);
     return googleAnswer(idToken);
   }
 

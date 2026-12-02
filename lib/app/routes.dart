@@ -13,8 +13,14 @@ abstract final class Routes {
   static const signIn = '/sign-in';
 
   /// Creating an account with a name, an address and a password, or with
-  /// Google (`UC-47`). Anonymous for the obvious reason.
+  /// Google (`UC-47`), and by invitation (`UC-48`). Anonymous for the obvious
+  /// reason.
   static const signUp = '/sign-up';
+
+  /// The query parameter an invitation's link carries its code in (`UC-48`).
+  /// The link may also carry a `scope`, which is ignored: the API attaches the
+  /// instance's own.
+  static const invitationCodeParameter = 'code';
 
   /// The second-factor challenge (`UC-04`). Anonymous because a challenge
   /// grants nothing — until it is satisfied the application is signed out

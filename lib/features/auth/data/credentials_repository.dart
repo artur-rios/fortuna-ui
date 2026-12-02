@@ -14,6 +14,7 @@ import 'package:meta/meta.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/result/result.dart';
 import '../../../core/time/clock.dart';
+import 'registration_repository.dart' show invitationCodeToSend;
 
 /// What the API did with a credential.
 @immutable
@@ -62,7 +63,16 @@ abstract interface class CredentialsRepository {
   ///
   /// A first exchange creates the account, which is why this is also the
   /// sign-up path — the API decides that, not the client.
-  Future<Result<SignInGranted>> exchangeGoogleIdToken(String idToken);
+  ///
+  /// From the sign-up screen, the form's [invitationCode] goes with the token
+  /// (`UC-48 AF-07`): trimmed, and not at all when blank, as a credential
+  /// sign-up sends it. It is not stored and not logged. Whether a first
+  /// exchange needs one, and what a returning Google user's code is worth
+  /// (nothing), is the API's to decide.
+  Future<Result<SignInGranted>> exchangeGoogleIdToken(
+    String idToken, {
+    String? invitationCode,
+  });
 
   /// Submits a second factor against an outstanding challenge (`UC-04`).
   Future<Result<SignInGranted>> verifyTwoFactor({
@@ -154,10 +164,16 @@ class HttpCredentialsRepository implements CredentialsRepository {
   }
 
   @override
-  Future<Result<SignInGranted>> exchangeGoogleIdToken(String idToken) async {
+  Future<Result<SignInGranted>> exchangeGoogleIdToken(
+    String idToken, {
+    String? invitationCode,
+  }) async {
     try {
       final response = await _client.postApiAuthGoogle(
-        body: GoogleSignInThroughApiCommand(idToken: idToken),
+        body: GoogleSignInThroughApiCommand(
+          idToken: idToken,
+          invitationCode: invitationCodeToSend(invitationCode),
+        ),
       );
 
       final token = response.data?.token;
@@ -177,7 +193,8 @@ class HttpCredentialsRepository implements CredentialsRepository {
     } on DioException catch (exception) {
       // AF-03 and AF-05 both arrive here carrying the API's own reason — an
       // account that already has a password and will not be linked is the
-      // API's rule to state, not this client's to guess at.
+      // API's rule to state, not this client's to guess at. So does UC-48's
+      // invite-only refusal (403) and a refused code (400).
       return failureFromDioException<SignInGranted>(exception);
     } on Object catch (error, stackTrace) {
       return failureFromUnreadableAnswer<SignInGranted>(error, stackTrace);

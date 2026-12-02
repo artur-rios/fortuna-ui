@@ -264,6 +264,59 @@ void main() {
       },
     );
 
+    test(
+      'Given an invitation code with spaces around it '
+      'When the token is exchanged '
+      'Then the code is posted trimmed beside the token (UC-48 AF-07)',
+      () async {
+        final stub = ApiStub.data({'token': 'session-token'});
+
+        await HttpCredentialsRepository.fromDio(stub.dio).exchangeGoogleIdToken(
+          'google-id-token',
+          invitationCode: '  ABCD-1234 ',
+        );
+
+        expect(stub.body, {
+          'idToken': 'google-id-token',
+          'invitationCode': 'ABCD-1234',
+        });
+      },
+    );
+
+    for (final code in [null, '', '   ']) {
+      test('Given the code ${code == null ? 'is absent' : "'$code'"} '
+          'When the token is exchanged '
+          'Then only the token is posted', () async {
+        final stub = ApiStub.data({'token': 'session-token'});
+
+        await HttpCredentialsRepository.fromDio(stub.dio)
+            .exchangeGoogleIdToken('google-id-token', invitationCode: code);
+
+        expect(stub.body, {'idToken': 'google-id-token'});
+      });
+    }
+
+    test('Given an invite-only scope and no code '
+        'When the token is exchanged '
+        "Then the API's reason is the failure (UC-48 AF-09)", () async {
+      final stub = ApiStub(
+        (_) => refusal(403, [
+          'This scope accepts registrations by invitation only.',
+        ]),
+      );
+
+      final result = await HttpCredentialsRepository.fromDio(stub.dio)
+          .exchangeGoogleIdToken('google-id-token');
+
+      expect(
+        result,
+        const Failure<SignInGranted>(
+          message: 'This scope accepts registrations by invitation only.',
+          kind: FailureKind.forbidden,
+        ),
+      );
+    });
+
     test('Given a grant that says nothing about the address '
         'When the token is exchanged '
         'Then the address is taken as verified', () async {

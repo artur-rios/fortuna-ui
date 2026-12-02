@@ -15,6 +15,10 @@ import 'package:retrofit/retrofit.dart'
         Body,
         Headers;
 
+import 'models/check_invitation_code_through_api_command.dart'
+    show CheckInvitationCodeThroughApiCommand;
+import 'models/check_invitation_code_through_api_command_output_data_output_response.dart'
+    show CheckInvitationCodeThroughApiCommandOutputDataOutput$Response;
 import 'models/confirm_two_factor_through_api_command.dart'
     show ConfirmTwoFactorThroughApiCommand;
 import 'models/confirm_two_factor_through_api_command_output_data_output_response.dart'
@@ -27,6 +31,8 @@ import 'models/enable_two_factor_through_api_command.dart'
     show EnableTwoFactorThroughApiCommand;
 import 'models/enable_two_factor_through_api_command_output_data_output_response.dart'
     show EnableTwoFactorThroughApiCommandOutputDataOutput$Response;
+import 'models/get_registration_mode_through_api_command_output_data_output_response.dart'
+    show GetRegistrationModeThroughApiCommandOutputDataOutput$Response;
 import 'models/get_two_factor_status_through_api_command_output_data_output_response.dart'
     show GetTwoFactorStatusThroughApiCommandOutputDataOutput$Response;
 import 'models/google_sign_in_through_api_command.dart'
@@ -473,6 +479,52 @@ abstract class AuthClient {
     @CancelRequest() CancelToken? cancelToken,
     Options? options,
   });
+  Future<CheckInvitationCodeThroughApiCommandOutputDataOutput$Response>
+  _postApiAuthInvitationsCheckWithOptions({
+    Map<String, Object?> extra = const {
+      "openapi.security": [{}],
+      "openapi.securitySchemes": {},
+    },
+    CancelToken? cancelToken,
+    Options? options,
+    required CheckInvitationCodeThroughApiCommand body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry
+            in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/auth/invitations/check",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return CheckInvitationCodeThroughApiCommandOutputDataOutput$Response.fromJson(
+      response.data as Map<String, Object?>,
+    );
+  }
+
+  @POST('/api/auth/invitations/check')
+  @Headers({'Content-Type': 'application/json'})
+  Future<CheckInvitationCodeThroughApiCommandOutputDataOutput$Response>
+  postApiAuthInvitationsCheck({
+    @Extras()
+    Map<String, Object?> extra = const {
+      "openapi.security": [{}],
+      "openapi.securitySchemes": {},
+    },
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Body() required CheckInvitationCodeThroughApiCommand body,
+  });
   Future<LoginThroughApiCommandOutputDataOutput$Response>
   _postApiAuthLoginWithOptions({
     Map<String, Object?> extra = const {
@@ -655,6 +707,42 @@ abstract class AuthClient {
     @CancelRequest() CancelToken? cancelToken,
     Options? options,
     @Body() required RegisterThroughApiCommand body,
+  });
+  Future<GetRegistrationModeThroughApiCommandOutputDataOutput$Response>
+  _getApiAuthRegistrationModeWithOptions({
+    Map<String, Object?> extra = const {
+      "openapi.security": [{}],
+      "openapi.securitySchemes": {},
+    },
+    CancelToken? cancelToken,
+    Options? options,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/auth/registration-mode",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return GetRegistrationModeThroughApiCommandOutputDataOutput$Response.fromJson(
+      response.data as Map<String, Object?>,
+    );
+  }
+
+  @GET('/api/auth/registration-mode')
+  Future<GetRegistrationModeThroughApiCommandOutputDataOutput$Response>
+  getApiAuthRegistrationMode({
+    @Extras()
+    Map<String, Object?> extra = const {
+      "openapi.security": [{}],
+      "openapi.securitySchemes": {},
+    },
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
   });
   Future<ResendVerificationThroughApiCommandOutputDataOutput$Response>
   _postApiAuthResendVerificationWithOptions({
@@ -972,6 +1060,32 @@ class _AuthClientWithOptions extends _AuthClient {
   }
 
   @override
+  Future<CheckInvitationCodeThroughApiCommandOutputDataOutput$Response>
+  postApiAuthInvitationsCheck({
+    Map<String, Object?> extra = const {
+      "openapi.security": [{}],
+      "openapi.securitySchemes": {},
+    },
+    CancelToken? cancelToken,
+    Options? options,
+    required CheckInvitationCodeThroughApiCommand body,
+  }) {
+    return options == null
+        ? super.postApiAuthInvitationsCheck(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            body: body,
+          )
+        : _postApiAuthInvitationsCheckWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            body: body,
+          );
+  }
+
+  @override
   Future<LoginThroughApiCommandOutputDataOutput$Response> postApiAuthLogin({
     Map<String, Object?> extra = const {
       "openapi.security": [{}],
@@ -1071,6 +1185,29 @@ class _AuthClientWithOptions extends _AuthClient {
             cancelToken: cancelToken,
             options: options,
             body: body,
+          );
+  }
+
+  @override
+  Future<GetRegistrationModeThroughApiCommandOutputDataOutput$Response>
+  getApiAuthRegistrationMode({
+    Map<String, Object?> extra = const {
+      "openapi.security": [{}],
+      "openapi.securitySchemes": {},
+    },
+    CancelToken? cancelToken,
+    Options? options,
+  }) {
+    return options == null
+        ? super.getApiAuthRegistrationMode(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+          )
+        : _getApiAuthRegistrationModeWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
           );
   }
 
