@@ -5,6 +5,7 @@
 /// rather than once at sign-in.
 library;
 
+import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/app/router.dart';
@@ -17,9 +18,12 @@ import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
 import 'package:fortuna_ui/features/administration/data/health_repository.dart';
+import 'package:fortuna_ui/features/auth/data/registration_repository.dart';
 import 'package:fortuna_ui/features/preferences/data/currency_repository.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../features/auth/sign_up_controller_test.dart' show inMode;
 
 class _Health implements HealthRepository {
   @override
@@ -54,6 +58,7 @@ Future<(ProviderContainer, GoRouter)> pumpApp(
   WidgetTester tester, {
   SessionState session = const SignedOut(),
   String? at,
+  RegistrationRepository? registration,
 }) async {
   final container = ProviderContainer(
     overrides: [
@@ -69,6 +74,9 @@ Future<(ProviderContainer, GoRouter)> pumpApp(
       tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
       healthRepositoryProvider.overrideWithValue(_Health()),
       currencyRepositoryProvider.overrideWithValue(_Currencies()),
+      registrationRepositoryProvider.overrideWithValue(
+        registration ?? inMode(SignUpMode.openWithInvites),
+      ),
     ],
   );
   addTearDown(container.dispose);
@@ -95,6 +103,35 @@ Future<(ProviderContainer, GoRouter)> pumpApp(
 
 String locationOf(GoRouter router) =>
     router.routerDelegate.currentConfiguration.uri.toString();
+
+/// The browser's history as the router's reports to the platform leave it:
+/// a report that replaces overwrites the current entry, any other adds one.
+///
+/// Starts from [initial], the entry the browser holds for the address the
+/// application was opened at.
+class BrowserHistory {
+  BrowserHistory(WidgetTester tester, {String? initial}) {
+    if (initial != null) entries.add(initial);
+    final messenger = tester.binding.defaultBinaryMessenger
+      ..setMockMethodCallHandler(SystemChannels.navigation, (call) async {
+        if (call.method == 'routeInformationUpdated') {
+          final arguments = call.arguments as Map<Object?, Object?>;
+          final uri = arguments['uri']! as String;
+          if (arguments['replace'] == true && entries.isNotEmpty) {
+            entries.last = uri;
+          } else {
+            entries.add(uri);
+          }
+        }
+        return null;
+      });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.navigation, null),
+    );
+  }
+
+  final List<String> entries = [];
+}
 
 void main() {
   group('The router applies the guard', () {
@@ -192,5 +229,77 @@ void main() {
         }
       },
     );
+  });
+
+  group('An invitation link to sign-up (UC-48)', () {
+    const link = '/sign-up?code=ABCD-1234&scope=fortuna';
+
+    testWidgets('Given a signed-out user '
+        'When they open the invitation link '
+        'Then the code is in the field and the address is /sign-up, with no '
+        'history entry keeping the code (FR-SE-30)', (tester) async {
+      final history = BrowserHistory(tester, initial: link);
+      final registration = inMode(SignUpMode.openWithInvites);
+
+      final (_, router) = await pumpApp(
+        tester,
+        at: link,
+        registration: registration,
+      );
+
+      expect(locationOf(router), Routes.signUp);
+      expect(history.entries, isNotEmpty);
+      expect(history.entries.last, Routes.signUp);
+      expect(history.entries.where((e) => e.contains('code')), isEmpty);
+      final field = tester.widget<TextField>(
+        find.byKey(const Key('signUp.invitationCode')),
+      );
+      expect(field.controller!.text, 'ABCD-1234');
+      // Read once, checked once: taking the code out of the address does not
+      // start the visit again.
+      expect(registration.modeLookups, 1);
+      expect(registration.checkedCodes, ['ABCD-1234']);
+    });
+
+    testWidgets('Given a user already in the application '
+        'When it navigates to the invitation link '
+        'Then no history entry keeps the code', (tester) async {
+      final history = BrowserHistory(tester);
+      final (_, router) = await pumpApp(tester, at: Routes.signIn);
+
+      router.go(link);
+      await tester.pumpAndSettle();
+
+      expect(locationOf(router), Routes.signUp);
+      expect(history.entries.last, Routes.signUp);
+      expect(history.entries.where((e) => e.contains('code')), isEmpty);
+    });
+
+    testWidgets('Given sign-up opened without a code '
+        'When it settles '
+        'Then the address is left as it is', (tester) async {
+      final history = BrowserHistory(tester);
+      final (_, router) = await pumpApp(tester, at: Routes.signUp);
+
+      expect(locationOf(router), Routes.signUp);
+      expect(history.entries, [Routes.signUp]);
+    });
+
+    testWidgets('Given a signed-in owner '
+        'When they open the invitation link '
+        'Then the guard routes them home and the form is never shown '
+        '(AF-15)', (tester) async {
+      final registration = inMode(SignUpMode.openWithInvites);
+      final (_, router) = await pumpApp(
+        tester,
+        session: _owner,
+        at: link,
+        registration: registration,
+      );
+
+      expect(locationOf(router), Routes.home);
+      expect(find.byKey(const Key('signUp.invitationCode')), findsNothing);
+      expect(registration.checkedCodes, isEmpty);
+    });
   });
 }
