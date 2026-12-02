@@ -98,6 +98,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - "Try again" after a Google sign-in that could not reach the instance asks Google again. It submitted the
   password form instead, which with empty fields only answered "Enter the email address for your account." The
   sign-up screen offers the same retry for Google, with the invitation code in its field (UC-05, #159).
+- The screen shown while a session is restored, and the one shown when restoring fails, no longer take the
+  address the application was opened at as a route. A debug build opened from an emailed link logged that
+  address, token included, as a route it could not open; release builds never logged it. On the web, every
+  fresh load also left a stray forward entry at `/` in the browser's history, which is gone (#162).
 
 ## [1.1.1] - 2026-10-30
 
