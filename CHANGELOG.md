@@ -95,6 +95,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   instance that is down, reads as an instance that could not be reached instead of "The request could not be
   completed." Signing in offers a retry for it, and the sign-up's code check says the instance could not be
   reached. A server error the instance words, such as its own 503, still shows its reason (#156).
+- "Try again" after a Google sign-in that could not reach the instance asks Google again. It submitted the
+  password form instead, which with empty fields only answered "Enter the email address for your account." The
+  sign-up screen offers the same retry for Google, with the invitation code in its field (UC-05, #159).
 
 ## [1.1.1] - 2026-10-30
 

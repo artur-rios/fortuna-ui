@@ -160,6 +160,33 @@ void main() {
       expect(find.byKey(const Key('signIn.retry')), findsOneWidget);
     });
 
+    testWidgets('Given credentials that could not reach the instance '
+        'When the retry is used '
+        'Then the form is submitted again, and only then (UC-03 AF-04)', (
+      tester,
+    ) async {
+      final credentials = FakeCredentials(
+        (_, _) => const Failure(
+          message: 'The instance could not be reached.',
+          kind: FailureKind.unreachable,
+        ),
+      );
+      await pumpSignIn(tester, credentials);
+
+      await enterCredentials(tester);
+      await tester.tap(find.byKey(const Key('signIn.submit')));
+      await tester.pumpAndSettle();
+      expect(credentials.submitted, hasLength(1));
+
+      await tester.tap(find.byKey(const Key('signIn.retry')));
+      await tester.pumpAndSettle();
+
+      expect(credentials.submitted, [
+        (email: 'someone@example.com', password: 'secret'),
+        (email: 'someone@example.com', password: 'secret'),
+      ]);
+    });
+
     testWidgets('Given the address is unverified '
         'When the API refuses on it '
         'Then the verification path is offered alongside the reason '

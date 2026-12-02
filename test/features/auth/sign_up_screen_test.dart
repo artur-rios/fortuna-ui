@@ -1176,6 +1176,167 @@ void invitationTests() {
           expect(_underCode(refused), findsNothing);
         },
       );
+
+      testWidgets('Given a code and a Google sign-in that could not reach '
+          'the instance '
+          'When the retry is used '
+          'Then Google is asked again with the code, and the sign-up form is '
+          'not submitted (UC-05 AF-06, #159)', (tester) async {
+        final google = FakeGoogle(const GoogleIdentityObtained('id-token'));
+        final registration = inMode(SignUpMode.openWithInvites);
+        final credentials = googleCredentials()
+          ..googleAnswer = (_) => const Failure(
+            message: 'The instance could not be reached.',
+            kind: FailureKind.unreachable,
+          );
+        await pumpSignUp(
+          tester,
+          registration: registration,
+          google: google,
+          credentials: credentials,
+        );
+
+        await tester.enterText(_codeField(), ' ABCD-1234 ');
+        await tester.tap(find.byKey(const Key('signUp.google')));
+        await tester.pumpAndSettle();
+        expect(find.text('The instance could not be reached.'), findsOneWidget);
+        // The sign-up's own retry is not the one offered.
+        expect(find.byKey(const Key('signUp.retry')), findsNothing);
+        expect(google.attempts, 1);
+
+        await tester.ensureVisible(find.byKey(const Key('signUp.googleRetry')));
+        await tester.tap(find.byKey(const Key('signUp.googleRetry')));
+        await tester.pumpAndSettle();
+
+        expect(google.attempts, 2);
+        expect(credentials.exchangedInvitationCodes, [
+          'ABCD-1234',
+          'ABCD-1234',
+        ]);
+        expect(registration.submitted, isEmpty);
+        expect(credentials.submitted, isEmpty);
+      });
+
+      testWidgets('Given a Google sign-in refused by the API '
+          'When its reason is shown '
+          'Then no retry is offered for it', (tester) async {
+        final credentials = googleCredentials()
+          ..googleAnswer = (_) => const Failure(
+            message: 'That Google account is not permitted.',
+            kind: FailureKind.forbidden,
+          );
+        await pumpSignUp(
+          tester,
+          registration: inMode(SignUpMode.openWithInvites),
+          google: FakeGoogle(const GoogleIdentityObtained('id-token')),
+          credentials: credentials,
+        );
+
+        await tester.tap(find.byKey(const Key('signUp.google')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('That Google account is not permitted.'),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('signUp.googleRetry')), findsNothing);
+      });
+
+      testWidgets('Given a Google sign-in that could not reach the instance '
+          'When a sign-up is in flight '
+          "Then Google's retry is not offered until it ends, and Google is "
+          'asked nothing more (#159)', (tester) async {
+        final answer = Completer<Result<SignUpAnswer>>();
+        final registration = _GatedSubmit(answer.future);
+        final google = FakeGoogle(const GoogleIdentityObtained('id-token'));
+        final credentials = googleCredentials()
+          ..googleAnswer = (_) => const Failure(
+            message: 'The instance could not be reached.',
+            kind: FailureKind.unreachable,
+          );
+        await pumpSignUp(
+          tester,
+          registration: registration,
+          google: google,
+          credentials: credentials,
+        );
+        await fillForm(tester);
+        await tester.enterText(_codeField(), 'ABCD-1234');
+        await tester.tap(find.byKey(const Key('signUp.google')));
+        await tester.pumpAndSettle();
+        final retry = find.byKey(const Key('signUp.googleRetry'));
+        expect(retry, findsOneWidget);
+
+        // Create account does not clear Google's failure: its retry stays.
+        await tester.ensureVisible(find.byKey(const Key('signUp.submit')));
+        await tester.tap(find.byKey(const Key('signUp.submit')));
+        await tester.pump();
+        expect(registration.submitted, hasLength(1));
+
+        // Google's failure is still shown, without a retry beside the
+        // request in flight.
+        expect(find.text('The instance could not be reached.'), findsOneWidget);
+        expect(retry, findsNothing);
+        expect(google.attempts, 1);
+        expect(credentials.exchangedIdTokens, ['id-token']);
+
+        answer.complete(
+          const Failure(
+            message: 'The identity service is temporarily unavailable.',
+            kind: FailureKind.serverError,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(retry, findsOneWidget);
+        expect(google.attempts, 1);
+        expect(registration.submitted, hasLength(1));
+      });
+
+      testWidgets('Given a sign-up that could not reach the instance '
+          'When a Google sign-in is in flight '
+          "Then the sign-up's retry is not offered until it ends, and "
+          'nothing more is submitted (#159)', (tester) async {
+        final registration = inMode(
+          SignUpMode.openWithInvites,
+          () => const Failure(
+            message: 'The instance could not be reached.',
+            kind: FailureKind.unreachable,
+          ),
+        );
+        final google = _GatedGoogle();
+        final credentials = googleCredentials();
+        await pumpSignUp(
+          tester,
+          registration: registration,
+          google: google,
+          credentials: credentials,
+        );
+        await fillForm(tester);
+        await tester.enterText(_codeField(), 'ABCD-1234');
+        await tester.tap(find.byKey(const Key('signUp.submit')));
+        await tester.pumpAndSettle();
+        final retry = find.byKey(const Key('signUp.retry'));
+        expect(retry, findsOneWidget);
+
+        await tester.ensureVisible(find.byKey(const Key('signUp.google')));
+        await tester.tap(find.byKey(const Key('signUp.google')));
+        await tester.pump();
+        expect(google.attempts, 1);
+
+        // The sign-up's failure is still shown, without a retry beside the
+        // Google sign-in in flight.
+        expect(find.text('The instance could not be reached.'), findsOneWidget);
+        expect(retry, findsNothing);
+        expect(registration.submitted, hasLength(1));
+        expect(credentials.exchangedIdTokens, isEmpty);
+
+        google.outcome.complete(const GoogleIdentityCancelled());
+        await tester.pumpAndSettle();
+
+        expect(retry, findsOneWidget);
+        expect(registration.submitted, hasLength(1));
+      });
     });
   });
 }
@@ -1216,5 +1377,17 @@ class _GatedSubmit extends FakeRegistration {
       invitationCode: invitationCode,
     ));
     return answerLater;
+  }
+}
+
+/// Holds Google's answer until the test gives it, counting the asks.
+class _GatedGoogle implements GoogleIdentityService {
+  final outcome = Completer<GoogleIdentityOutcome>();
+  int attempts = 0;
+
+  @override
+  Future<GoogleIdentityOutcome> obtainIdToken() {
+    attempts++;
+    return outcome.future;
   }
 }
