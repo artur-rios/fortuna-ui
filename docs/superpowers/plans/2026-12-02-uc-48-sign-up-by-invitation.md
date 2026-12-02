@@ -45,6 +45,12 @@ UC-47 was built).
 - On the web, a code that arrives in the URL is read once and the address bar is replaced with `/sign-up` (no
   `code` left in the history entry). The invitation link carries `code` and `scope`; `scope` is ignored (fortuna-api
   attaches Fortuna's own scope).
+- fortuna-api's anonymous auth routes share one budget of 10 requests a minute per address (mode, check,
+  register, Google and the sign-in after). The screen reads the mode once per visit and checks a code only on load
+  from the link and when the field loses focus with a changed value — never per keystroke.
+- Which refusal is which comes from the status, and the message is shown as worded: Google's `409` carries
+  Heimdall's own text ("A person with this email already exists."), not register's; in a Closed scope Google
+  answers `401`. No client logic matches on a message.
 - The sign-up link stays absent in desktop offline mode (FR-CF-07); `/sign-up` is unchanged there.
 - Gate per task: `flutter analyze`, then `flutter test` on the touched test files; the last task runs the full
   `flutter test` and `ci/api-client-drift.sh`. One heavy process at a time.
