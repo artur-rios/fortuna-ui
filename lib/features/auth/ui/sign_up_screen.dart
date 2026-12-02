@@ -88,7 +88,8 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     // starts empty: no sign-in complaint left behind by another screen, and no
     // acceptance left over from the last request. Only then does the visit
     // start, on the fresh controller: the mode is read once, and the link's
-    // code checked once it is known.
+    // code checked once it is known — unless this screen has gone by then,
+    // so a visit left early sends nothing more.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ref.read(signInControllerProvider.notifier).reset();
@@ -96,7 +97,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
       unawaited(
         ref
             .read(signUpControllerProvider.notifier)
-            .start(initialCode: linkCode),
+            .start(initialCode: linkCode, visiting: () => mounted),
       );
       if (linkCode != null) widget.onInvitationCodeTaken?.call();
     });
@@ -282,15 +283,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     final busy = state.isBusy || google.isBusy;
     final googleMessage = googleAvailable ? google.message : null;
     final theme = Theme.of(context);
-    // FR-SE-29: required where only invitations open the instance; optional
-    // where they are one way in, or where the mode is not known; absent where
-    // no code is taken at all.
-    final codeOffered = switch (state.mode) {
-      SignUpMode.closed || SignUpMode.openWithoutInvites => false,
-      SignUpMode.inviteOnly ||
-      SignUpMode.openWithInvites ||
-      SignUpMode.unknown => true,
-    };
+    final codeOffered = state.mode.takesInvitationCode;
     final underCode = _underCode(
       state,
       SupportedLocales.tagOf(ref.watch(preferencesProvider).locale),

@@ -201,6 +201,8 @@ class SignInController extends Notifier<SignInFormState> {
     if (google == null) return;
 
     final code = invitationCodeToSend(invitationCode);
+    // A guard: the sign-up screen refuses such a code first, and sign-in
+    // sends none.
     if (code != null && code.length > maximumInvitationCodeLength) {
       state = const SignInInvalid(
         'Use the code as it appears in your invitation.',

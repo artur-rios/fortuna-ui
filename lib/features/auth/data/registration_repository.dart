@@ -34,7 +34,16 @@ enum SignUpMode {
   inviteOnly,
   openWithInvites,
   openWithoutInvites,
-  unknown,
+  unknown;
+
+  /// Whether the sign-up form offers the code field, and so sends a code
+  /// (`FR-SE-29`): required where only invitations open the instance,
+  /// optional where they are one way in or the mode is not known, and
+  /// absent where no code is taken at all (`UC-48 AF-10`, `AF-11`).
+  bool get takesInvitationCode => switch (this) {
+    closed || openWithoutInvites => false,
+    inviteOnly || openWithInvites || unknown => true,
+  };
 }
 
 /// What the API said to an accepted sign-up.

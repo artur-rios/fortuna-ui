@@ -735,6 +735,31 @@ void invitationTests() {
     });
 
     testWidgets('Given a link code and a mode lookup not yet answered '
+        'When the screen is left and the mode then answers '
+        'Then the code is not checked: a visit left sends nothing', (
+      tester,
+    ) async {
+      final mode = Completer<Result<SignUpMode>>();
+      final registration = _GatedMode(mode.future);
+      final container = ProviderContainer(
+        overrides: _overridesFor(registration: registration),
+      );
+      addTearDown(container.dispose);
+      await pumpIn(
+        tester,
+        container,
+        const SignUpScreen(initialInvitationCode: 'ABCD-1234'),
+      );
+
+      await pumpIn(tester, container, const SizedBox());
+      mode.complete(const Success(SignUpMode.inviteOnly));
+      await tester.pumpAndSettle();
+
+      expect(registration.modeLookups, 1);
+      expect(registration.checkedCodes, isEmpty);
+    });
+
+    testWidgets('Given a link code and a mode lookup not yet answered '
         'When the pre-filled field is entered and left unchanged '
         'Then nothing is checked until the mode answers, and then once (U7)', (
       tester,

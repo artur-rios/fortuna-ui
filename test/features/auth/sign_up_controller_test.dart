@@ -288,6 +288,35 @@ void main() {
       await expectLater(pending, completes);
     });
 
+    test('Given a request is pending '
+        'When a visit is started afresh and the answer then arrives '
+        'Then the new visit keeps its empty form', () async {
+      final answer = Completer<Result<SignUpAnswer>>();
+      final container = ProviderContainer(
+        overrides: [
+          registrationRepositoryProvider.overrideWithValue(
+            _HeldRegistration(answer.future),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final pending = container
+          .read(signUpControllerProvider.notifier)
+          .submit(
+            name: 'New Person',
+            email: 'new@example.com',
+            password: 'a-long-secret',
+          );
+      await Future<void>.delayed(Duration.zero);
+
+      container.invalidate(signUpControllerProvider);
+      container.read(signUpControllerProvider);
+      answer.complete(const Success(checkYourEmail));
+      await pending;
+
+      expect(container.read(signUpControllerProvider), isA<SignUpReady>());
+    });
+
     test('Given a 256-character address and an 8-character password '
         'When they are submitted '
         'Then both are accepted and sent', () async {
@@ -477,6 +506,45 @@ void main() {
         container.read(signUpControllerProvider).codeStatus,
         isA<InvitationCodeValid>(),
       );
+    });
+
+    test(
+      'Given a link code and a mode lookup not yet answered '
+      'When the visit is left and the mode then answers '
+      'Then the code is not checked: nothing is sent for a visit left',
+      () async {
+        final repository = _GatedRegistration();
+        final container = containerWith(repository);
+        var visiting = true;
+
+        final starting = container
+            .read(signUpControllerProvider.notifier)
+            .start(initialCode: 'ABCD-1234', visiting: () => visiting);
+        await Future<void>.delayed(Duration.zero);
+        visiting = false;
+        repository.mode.complete(const Success(SignUpMode.inviteOnly));
+        await starting;
+
+        expect(repository.checkedCodes, isEmpty);
+      },
+    );
+
+    test('Given a link code and a mode lookup not yet answered '
+        'When the visit is started afresh and the old lookup then answers '
+        "Then the old visit's code is not checked", () async {
+      final repository = _GatedRegistration();
+      final container = containerWith(repository);
+
+      final starting = container
+          .read(signUpControllerProvider.notifier)
+          .start(initialCode: 'ABCD-1234');
+      await Future<void>.delayed(Duration.zero);
+      container.invalidate(signUpControllerProvider);
+      container.read(signUpControllerProvider);
+      repository.mode.complete(const Success(SignUpMode.inviteOnly));
+      await starting;
+
+      expect(repository.checkedCodes, isEmpty);
     });
 
     test('Given a link with a code and a mode lookup that fails '
@@ -902,20 +970,80 @@ void main() {
       expect(state.codeStatus, isA<InvitationCodeValid>());
     });
 
-    test('Given a code whose check could not complete '
+    for (final failure in [
+      const Failure<InvitationCodeCheck>(
+        message: 'Too many requests. Try again in a minute.',
+        kind: FailureKind.serverError,
+      ),
+      const Failure<InvitationCodeCheck>(
+        message: 'Service unavailable.',
+        kind: FailureKind.serverError,
+      ),
+      const Failure<InvitationCodeCheck>(
+        message: instanceUnreachableMessage,
+        kind: FailureKind.unreachable,
+      ),
+    ]) {
+      test(
+        'Given a code whose check could not complete '
+        '("${failure.message}") '
         'When the same code is checked again '
-        'Then no second request is made: the budget is shared', () async {
+        'Then it is sent again: the failure said nothing of the code',
+        () async {
+          final repository = inMode(SignUpMode.inviteOnly)
+            ..checkAnswer = (_) => failure;
+          final container = containerWith(repository);
+          await checkCode(container, 'ABCD-1234');
+
+          repository.checkAnswer = (_) =>
+              Success(InvitationCodeCheck(valid: true, expiresAt: validUntil));
+          final state = await checkCode(container, 'ABCD-1234');
+
+          expect(repository.checkedCodes, ['ABCD-1234', 'ABCD-1234']);
+          expect(state.codeStatus, isA<InvitationCodeValid>());
+        },
+      );
+    }
+
+    test('Given a code the API answered is not valid '
+        'When the same code is checked again '
+        'Then no second request is made: the answer stands', () async {
       final repository = inMode(SignUpMode.inviteOnly)
-        ..checkAnswer = (_) => const Failure(
-          message: 'Too many requests. Try again in a minute.',
-          kind: FailureKind.serverError,
-        );
+        ..checkAnswer = (_) => const Success(InvitationCodeCheck(valid: false));
       final container = containerWith(repository);
       await checkCode(container, 'ABCD-1234');
 
-      await checkCode(container, 'ABCD-1234');
+      final state = await checkCode(container, 'ABCD-1234');
 
       expect(repository.checkedCodes, ['ABCD-1234']);
+      expect(state.codeStatus, isA<InvitationCodeInvalid>());
+    });
+
+    test('Given a check that failed after a newer code was checked '
+        'When the newer code is checked again '
+        'Then it is not sent again: its own answer stands', () async {
+      final repository = _GatedRegistration();
+      final container = containerWith(repository);
+      final notifier = container.read(signUpControllerProvider.notifier);
+
+      final older = notifier.checkCode('OLD-CODE');
+      final newer = notifier.checkCode('NEW-CODE');
+      await Future<void>.delayed(Duration.zero);
+      repository.checks['NEW-CODE']!.complete(
+        const Success(InvitationCodeCheck(valid: false)),
+      );
+      await newer;
+      repository.checks['OLD-CODE']!.complete(
+        const Failure(
+          message: 'Too many requests. Try again in a minute.',
+          kind: FailureKind.serverError,
+        ),
+      );
+      await older;
+
+      await notifier.checkCode('NEW-CODE');
+
+      expect(repository.checkedCodes, ['OLD-CODE', 'NEW-CODE']);
     });
 
     test('Given a code already checked '
@@ -1071,6 +1199,38 @@ void main() {
       expect(repository.checkedCodes, ['ABCD-1234', 'ABCD-1234']);
       expect(state.codeStatus, isA<InvitationCodeValid>());
     });
+
+    test(
+      'Given a check in flight in the last visit '
+      'When a visit started afresh checks a code and the old answer '
+      'arrives last '
+      "Then the old answer is dropped: it is about the last visit's code",
+      () async {
+        final repository = _GatedRegistration();
+        final container = containerWith(repository);
+        final notifier = container.read(signUpControllerProvider.notifier);
+        final older = notifier.checkCode('OLD-CODE');
+        await Future<void>.delayed(Duration.zero);
+
+        container.invalidate(signUpControllerProvider);
+        container.read(signUpControllerProvider);
+        final newer = notifier.checkCode('NEW-CODE');
+        await Future<void>.delayed(Duration.zero);
+        repository.checks['NEW-CODE']!.complete(
+          const Success(InvitationCodeCheck(valid: false)),
+        );
+        await newer;
+        repository.checks['OLD-CODE']!.complete(
+          Success(InvitationCodeCheck(valid: true, expiresAt: validUntil)),
+        );
+        await older;
+
+        expect(
+          container.read(signUpControllerProvider).codeStatus,
+          isA<InvitationCodeInvalid>(),
+        );
+      },
+    );
   });
 }
 

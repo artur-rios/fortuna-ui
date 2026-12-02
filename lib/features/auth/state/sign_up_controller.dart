@@ -10,7 +10,8 @@
 /// an argument and is never part of the state. The state carries what was
 /// learnt about it — the check's outcome — and the controller remembers only
 /// a fingerprint of the last code it checked, so that the same code is not
-/// checked twice against the address's shared budget of requests.
+/// checked twice against the address's shared budget of requests — unless
+/// its check could not complete, and said nothing of the code.
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -229,19 +230,30 @@ class SignUpController extends Notifier<SignUpState> {
   static const minimumPasswordLength = 8;
 
   /// A fingerprint of the last code sent to the check, so the same code is
-  /// not sent again (the budget is shared with the sign-up itself). Not the
-  /// code: that is held nowhere (`FR-SE-35`).
+  /// not sent again (the budget is shared with the sign-up itself) while the
+  /// check is in flight or once the API has answered for it; cleared when
+  /// the check fails. Not the code: that is held nowhere (`FR-SE-35`).
   int? _checkedCode;
 
   /// Counts the checks, so an answer overtaken by a later check is dropped.
   int _checks = 0;
 
+  /// The visit this controller is on: a new one each time it is built, as
+  /// the screen rebuilds it for every visit. An answer that arrives for an
+  /// earlier visit is dropped. `ref.mounted` cannot tell: the notifier and
+  /// its `ref` outlive a rebuild, and only a disposal unmounts them.
+  Object _visit = Object();
+
   @override
   SignUpState build() {
     _checkedCode = null;
     _checks = 0;
+    _visit = Object();
     return const SignUpReady();
   }
+
+  /// Whether [visit] is still the visit under way.
+  bool _isOn(Object visit) => ref.mounted && identical(visit, _visit);
 
   /// Starts a visit to the sign-up screen (`UC-48` steps 2-4).
   ///
@@ -251,11 +263,17 @@ class SignUpController extends Notifier<SignUpState> {
   /// Once the lookup has answered or failed, [initialCode], the code from the
   /// invitation's link, is checked once, unless the mode takes no code or a
   /// code has been checked in the meantime.
-  Future<void> start({String? initialCode}) async {
+  ///
+  /// [visiting] says whether the visit is still under way — the screen
+  /// passes whether it is still shown. A visit left, or started afresh,
+  /// before the lookup answers does nothing more: the link's code is not
+  /// sent from a screen that has gone, against the address's shared budget.
+  Future<void> start({String? initialCode, bool Function()? visiting}) async {
+    final visit = _visit;
     final result = await ref
         .read(registrationRepositoryProvider)
         .registrationMode();
-    if (!ref.mounted) return;
+    if (!_isOn(visit) || !(visiting?.call() ?? true)) return;
 
     state = state._carrying(
       mode: switch (result) {
@@ -279,9 +297,11 @@ class SignUpController extends Notifier<SignUpState> {
   /// Sends nothing where the mode takes no code, for a blank code or one
   /// longer than an instance ever issues (the outcome of an earlier code is
   /// cleared then, as no longer about the field), and for the code checked
-  /// last, whose outcome stands.
+  /// last, whose answer stands. A check that could not complete — refused
+  /// for the budget, unavailable, unreachable — said nothing of the code,
+  /// so that code can be sent again.
   Future<void> checkCode(String code) async {
-    if (!_takesCode(state.mode)) return;
+    if (!state.mode.takesInvitationCode) return;
 
     final trimmed = code.trim();
     if (trimmed.isEmpty || trimmed.length > maximumInvitationCodeLength) {
@@ -295,14 +315,16 @@ class SignUpController extends Notifier<SignUpState> {
     if (fingerprint == _checkedCode) return;
     _checkedCode = fingerprint;
     final check = ++_checks;
+    final visit = _visit;
 
     _showCode(const InvitationCodeChecking());
 
     final result = await ref
         .read(registrationRepositoryProvider)
         .checkInvitationCode(trimmed);
-    if (!ref.mounted || check != _checks) return;
+    if (!_isOn(visit) || check != _checks) return;
 
+    if (result is Failure) _checkedCode = null;
     _showCode(switch (result) {
       Success(value: InvitationCodeCheck(valid: false)) =>
         const InvitationCodeInvalid(),
@@ -380,7 +402,7 @@ class SignUpController extends Notifier<SignUpState> {
     // UC-48: a code is sent only where the field is offered, trimmed and not
     // blank (FR-SE-32). Closed and open-without-invitations take none
     // (AF-10, AF-11); an unknown mode takes one if given (AF-12).
-    final code = _takesCode(state.mode)
+    final code = state.mode.takesInvitationCode
         ? invitationCodeToSend(invitationCode)
         : null;
     if (code == null && state.mode == SignUpMode.inviteOnly) {
@@ -403,6 +425,7 @@ class SignUpController extends Notifier<SignUpState> {
     }
 
     _show(const SignUpSubmitting());
+    final visit = _visit;
 
     final result = await ref
         .read(registrationRepositoryProvider)
@@ -412,7 +435,7 @@ class SignUpController extends Notifier<SignUpState> {
           password: password,
           invitationCode: code,
         );
-    if (!ref.mounted) return;
+    if (!_isOn(visit)) return;
 
     _show(switch (result) {
       // FR-SE-33: the status decides, never the message.
@@ -434,14 +457,6 @@ class SignUpController extends Notifier<SignUpState> {
       Failure(:final message) => SignUpRefused(message),
     });
   }
-
-  /// Whether the instance's [mode] offers the code field (`FR-SE-29`).
-  static bool _takesCode(SignUpMode mode) => switch (mode) {
-    SignUpMode.closed || SignUpMode.openWithoutInvites => false,
-    SignUpMode.inviteOnly ||
-    SignUpMode.openWithInvites ||
-    SignUpMode.unknown => true,
-  };
 
   /// Moves the form to [next], keeping the mode and the code's outcome.
   void _show(SignUpState next) =>
