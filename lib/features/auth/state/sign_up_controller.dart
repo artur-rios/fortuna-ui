@@ -152,7 +152,7 @@ class SignUpController extends Notifier<SignUpState> {
     if (!ref.mounted) return;
 
     state = switch (result) {
-      Success(:final value) => SignUpAccepted(value),
+      Success(:final value) => SignUpAccepted(value.message),
       // A 503 is Heimdall being down behind a reachable instance — as worth
       // retrying as an instance that did not answer at all.
       Failure(:final message, kind: FailureKind.unreachable) ||

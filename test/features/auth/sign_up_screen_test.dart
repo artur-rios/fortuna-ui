@@ -20,7 +20,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'google_sign_in_test.dart' show FakeGoogle;
 import 'sign_in_controller_test.dart' show FakeCredentials, tokenFor;
-import 'sign_up_controller_test.dart' show FakeRegistration;
+import 'sign_up_controller_test.dart' show FakeRegistration, checkYourEmail;
 
 Future<void> pumpSignUp(
   WidgetTester tester, {
@@ -133,9 +133,7 @@ void main() {
         var backToSignIn = 0;
         await pumpSignUp(
           tester,
-          registration: FakeRegistration(
-            () => const Success('Check your email.'),
-          ),
+          registration: FakeRegistration(() => const Success(checkYourEmail)),
           onSignIn: () => backToSignIn++,
         );
 
@@ -197,7 +195,7 @@ void main() {
     testWidgets('Given a request in flight '
         'When submit is tapped again '
         'Then only one request is sent', (tester) async {
-      final pending = Completer<Result<String>>();
+      final pending = Completer<Result<SignUpAnswer>>();
       final registration = _PendingRegistration(pending.future);
       await pumpSignUp(tester, registration: registration);
 
@@ -211,7 +209,7 @@ void main() {
       await tester.pump();
 
       expect(registration.calls, 1);
-      pending.complete(const Success('Check your email.'));
+      pending.complete(const Success(checkYourEmail));
       await tester.pumpAndSettle();
     });
 
@@ -407,9 +405,7 @@ void sharedStateTests() {
         'Then it shows the empty form, not the old acceptance', (tester) async {
       final container = ProviderContainer(
         overrides: _overridesFor(
-          registration: FakeRegistration(
-            () => const Success('Check your email.'),
-          ),
+          registration: FakeRegistration(() => const Success(checkYourEmail)),
         ),
       );
       addTearDown(container.dispose);
@@ -433,16 +429,25 @@ void sharedStateTests() {
 class _PendingRegistration implements RegistrationRepository {
   _PendingRegistration(this.answer);
 
-  final Future<Result<String>> answer;
+  final Future<Result<SignUpAnswer>> answer;
   int calls = 0;
 
   @override
-  Future<Result<String>> register({
+  Future<Result<SignUpAnswer>> register({
     required String name,
     required String email,
     required String password,
+    String? invitationCode,
   }) {
     calls++;
     return answer;
   }
+
+  @override
+  Future<Result<SignUpMode>> registrationMode() async =>
+      const Success(SignUpMode.openWithoutInvites);
+
+  @override
+  Future<Result<InvitationCodeCheck>> checkInvitationCode(String code) async =>
+      const Success(InvitationCodeCheck(valid: true));
 }

@@ -8,22 +8,60 @@ import 'package:fortuna_ui/features/auth/state/sign_up_controller.dart';
 
 /// Answers as the API would, and remembers what it was handed.
 class FakeRegistration implements RegistrationRepository {
-  FakeRegistration([Result<String> Function()? answer])
-    : answer = answer ?? (() => const Success('Check your email.'));
+  FakeRegistration([Result<SignUpAnswer> Function()? answer])
+    : answer = answer ?? (() => const Success(checkYourEmail));
 
-  Result<String> Function() answer;
-  final List<({String name, String email, String password})> submitted = [];
+  Result<SignUpAnswer> Function() answer;
+  final List<
+    ({String name, String email, String password, String? invitationCode})
+  >
+  submitted = [];
+
+  /// What the mode lookup answers; by default a mode that takes no code, as
+  /// before invitations (UC-47).
+  Result<SignUpMode> Function() modeAnswer = () =>
+      const Success(SignUpMode.openWithoutInvites);
+  int modeLookups = 0;
+
+  /// What a code check answers, and the codes it was handed.
+  Result<InvitationCodeCheck> Function(String code) checkAnswer = (_) =>
+      const Success(InvitationCodeCheck(valid: true));
+  final List<String> checkedCodes = [];
 
   @override
-  Future<Result<String>> register({
+  Future<Result<SignUpAnswer>> register({
     required String name,
     required String email,
     required String password,
+    String? invitationCode,
   }) async {
-    submitted.add((name: name, email: email, password: password));
+    submitted.add((
+      name: name,
+      email: email,
+      password: password,
+      invitationCode: invitationCode,
+    ));
     return answer();
   }
+
+  @override
+  Future<Result<SignUpMode>> registrationMode() async {
+    modeLookups++;
+    return modeAnswer();
+  }
+
+  @override
+  Future<Result<InvitationCodeCheck>> checkInvitationCode(String code) async {
+    checkedCodes.add(code);
+    return checkAnswer(code);
+  }
 }
+
+/// The API's 202: the account waits on the address being confirmed.
+const checkYourEmail = SignUpAnswer(
+  message: 'Check your email.',
+  accountCreated: false,
+);
 
 ProviderContainer containerWith(FakeRegistration repository) {
   final container = ProviderContainer(
@@ -50,9 +88,7 @@ void main() {
     test('Given valid input '
         'When it is submitted '
         'Then the API message is what the user is shown', () async {
-      final repository = FakeRegistration(
-        () => const Success('Check your email.'),
-      );
+      final repository = FakeRegistration(() => const Success(checkYourEmail));
 
       final state = await submit(containerWith(repository));
 
@@ -185,7 +221,7 @@ void main() {
     test('Given a request is pending '
         'When the provider is disposed and the answer arrives '
         'Then nothing is written to it and nothing throws', () async {
-      final answer = Completer<Result<String>>();
+      final answer = Completer<Result<SignUpAnswer>>();
       final container = ProviderContainer(
         overrides: [
           registrationRepositoryProvider.overrideWithValue(
@@ -204,7 +240,7 @@ void main() {
       expect(container.read(signUpControllerProvider), isA<SignUpSubmitting>());
 
       container.dispose();
-      answer.complete(const Success('Check your email.'));
+      answer.complete(const Success(checkYourEmail));
 
       await expectLater(pending, completes);
     });
@@ -244,12 +280,21 @@ void main() {
 class _HeldRegistration implements RegistrationRepository {
   _HeldRegistration(this.answer);
 
-  final Future<Result<String>> answer;
+  final Future<Result<SignUpAnswer>> answer;
 
   @override
-  Future<Result<String>> register({
+  Future<Result<SignUpAnswer>> register({
     required String name,
     required String email,
     required String password,
+    String? invitationCode,
   }) => answer;
+
+  @override
+  Future<Result<SignUpMode>> registrationMode() async =>
+      const Success(SignUpMode.openWithoutInvites);
+
+  @override
+  Future<Result<InvitationCodeCheck>> checkInvitationCode(String code) async =>
+      const Success(InvitationCodeCheck(valid: true));
 }

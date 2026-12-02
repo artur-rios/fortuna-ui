@@ -25,7 +25,7 @@ import 'explicit_nulls.dart';
 import 'ffi_transport.dart';
 
 /// Routes a caller reaches without a session (`UC-03`, `UC-04`, `UC-05`, `UC-09`,
-/// `UC-47`). A 401 from one of them is the API refusing what was submitted — a
+/// `UC-47`, `UC-48`). A 401 from one of them is the API refusing what was submitted — a
 /// password, a code, a confirmation — never the API rejecting a session token,
 /// so it must not end the session (`FR-SE-19` is about the latter).
 ///
@@ -40,6 +40,8 @@ const anonymousAuthPaths = <String>{
   '/api/auth/password-reset',
   '/api/auth/verify-email',
   '/api/auth/register',
+  '/api/auth/registration-mode',
+  '/api/auth/invitations/check',
 };
 
 /// Builds the application's `dio` instance.
