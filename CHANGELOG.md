@@ -81,6 +81,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   stopped at 100, and accounts, cards, investments, valuations, statements, connections, import jobs and the audit
   trail at the instance's default page. Deleted records are found on every page, not only among the first 100
   transactions and accounts.
+- On the web, a link opened from an email reaches its screen: the address verification, password reset and
+  invitation links open their screen with their token or code. They used to open the home address without it, which
+  sent a signed-out user to sign-in (#154). The web build routes on the address's path rather than on a `#/`
+  fragment, so the link bases configured in Heimdall for Fortuna's scope are the path form:
+  `https://<ui host>/verify-email`, `/password-reset` and `/sign-up`, with no `#/`.
 
 ## [1.1.1] - 2026-10-30
 

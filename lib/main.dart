@@ -8,9 +8,11 @@
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app/app.dart';
+import 'app/entry_location.dart';
 import 'core/config/instance_config.dart';
 import 'core/network/offline_capabilities.dart';
 import 'core/session/session_controller.dart';
@@ -19,7 +21,23 @@ import 'core/storage/token_store.dart';
 import 'features/session/ui/startup_gate.dart';
 
 Future<void> main() async {
+  // Route on the path, not the fragment (#154). The links Heimdall e-mails
+  // for this application — `/verify-email?token=…`, `/password-reset?token=…`,
+  // `/sign-up?code=…` — carry no fragment, so under Flutter's default hash
+  // strategy each resolved to `/` and lost its token or code; and
+  // docker/nginx.conf, which falls back to the app on any path and withholds
+  // the Referer by path, is written for these addresses. First, because the
+  // engine refuses a strategy once it has initialised; a no-op off the web.
+  usePathUrlStrategy();
   WidgetsFlutterBinding.ensureInitialized();
+
+  // The address the application was opened at, read before anything
+  // navigates: on the web the engine forgets it then, and the start-up gate's
+  // screen below navigates long before the router is built. The router starts
+  // from it, an emailed link's token or code included.
+  final entry = EntryLocation.opened(
+    WidgetsBinding.instance.platformDispatcher.defaultRouteName,
+  );
 
   final preferences = await SharedPreferencesStore.open();
 
@@ -27,6 +45,7 @@ Future<void> main() async {
     overrides: [
       preferencesStoreProvider.overrideWithValue(preferences),
       tokenStoreProvider.overrideWithValue(SecureTokenStore()),
+      entryLocationProvider.overrideWithValue(entry),
     ],
   );
 

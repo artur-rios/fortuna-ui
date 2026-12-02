@@ -341,10 +341,29 @@ The routing rules and certificate configuration belong to the deployment platfor
 `stacks/fortuna-api.proxy.yml`), which reads the host names and the build arguments from its own
 environment files (`/etc/yggdrasil/<environment>/fortuna-ui.env` on the VPS).
 
-**Invitation links.** The web build uses hash URLs, so the invitation link base that Heimdall needs for
-Fortuna's scope is `https://<ui host>/#/sign-up`; Heimdall appends `?code=…&scope=…` after the fragment, which
-the sign-up screen reads (UC-48). The hash form and the proxy's path rules do not yet agree on every route;
-that is tracked in [#154](https://github.com/artur-rios/fortuna-ui/issues/154).
+**Emailed links.** The web build routes on the path, not the fragment
+([#154](https://github.com/artur-rios/fortuna-ui/issues/154)), so the link bases configured in Heimdall for
+Fortuna's scope are path URLs, with no `#/`:
+
+| Link | Base | Heimdall appends | Read by |
+| --- | --- | --- | --- |
+| Email verification | `https://<ui host>/verify-email` | `?token=…` | UC-09, UC-47 |
+| Password reset | `https://<ui host>/password-reset` | `?token=…` | UC-09 |
+| Invitation | `https://<ui host>/sign-up` | `?code=…&scope=…` | UC-48 |
+
+None of these paths is a file in the image: the `try_files` fallback in `docker/nginx.conf` serves
+`index.html` for each, and the application reads the path and query from the address. The same file's
+referrer map sends `Referrer-Policy: no-referrer` with `/password-reset` and `/verify-email`, so those pages'
+own requests do not carry the token in a `Referer`. `/sign-up` is deliberately not in that map: the sign-up
+page offers Google sign-in, and Google Identity Services needs the browser's default
+`strict-origin-when-cross-origin`, which `no-referrer` would withhold from it.
+
+An emailed link's token or code is in the request line, and the container logs it: the base image's
+`nginx.conf` writes every request to standard output in its `main` format, whose `"$request"` is the whole
+request line, query included, and `docker/nginx.conf` changes that only for `/healthz`. On `/sign-up`, whose
+referrer is not withheld, the page's first requests for its own scripts and assets also carry the code in
+their `Referer`, which the `main` format logs as `"$http_referer"`. The application takes the code out of the
+address once it has it. Heimdall's own web application, on the same base image, accepts the same trade-off.
 
 ### 6.4 Release
 
