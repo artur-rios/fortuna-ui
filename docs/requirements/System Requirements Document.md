@@ -122,6 +122,13 @@ The shape that matters: **features depend on repositories, never on a transport.
 | FR-SE-26 | The system shall check a credential sign-up against the instance's rules before submitting it — a name of at most 200 characters, a plausible address of at most 256 characters, a password of at least 8 characters — and shall show each refusal under its field. |
 | FR-SE-27 | The system shall ask for the password chosen at sign-up when a confirmation link requires it, and submit it only on the user's explicit action. |
 | FR-SE-28 | A 401 from an anonymous authentication route shall not end the session. |
+| FR-SE-29 | The system shall read the instance's registration mode once per visit to the sign-up screen, without holding the form for the answer, and shall offer an invitation code field by it: required where the mode is invite only; optional where it is open with invitations, or where the lookup failed or named a mode this build does not know; absent where the instance is closed or open without invitations. |
+| FR-SE-30 | The system shall take the invitation code from the `code` parameter of a link to the sign-up screen into the code field, shall ignore any `scope` the link carries, and on the web shall replace the address with `/sign-up` so that no history entry keeps the code. |
+| FR-SE-31 | The system shall check an invitation code with the API only when it arrives from a link and when the code field is left with a changed value, never per keystroke, and shall present the result under the field without blocking the sign-up. |
+| FR-SE-32 | The system shall send an invitation code trimmed, and only where the code field is offered and the code is not blank; shall reject in the form a missing code where the mode is invite only and a code longer than 64 characters; and shall present the API's refusal of a code under the code field as worded. |
+| FR-SE-33 | The system shall tell an account created at once (201) from a sign-up awaiting email confirmation (202) by the API's status, never by its message, and on 201 shall present the API's message with a "Sign in" action. |
+| FR-SE-34 | The system shall send the code field's invitation code with a Google sign-in started from the sign-up screen, under FR-SE-32's rules, and shall present the API's refusal as worded. |
+| FR-SE-35 | The system shall never log or store an invitation code, and shall clear it with the other sign-up fields when the screen is left. |
 
 ### 3.2 Configuration and Modes — `CF`
 
@@ -458,7 +465,7 @@ every route passes the single central guard (`FR-AD-06`).
 | --- | --- | --- | --- |
 | `/setup` | Instance and mode configuration | Anonymous | FR-CF-02 |
 | `/sign-in` | Credential and Google sign-in | Anonymous | FR-SE-01, FR-SE-02 |
-| `/sign-up` | Sign-up with Google or with credentials (UC-47) | Anonymous | FR-SE-24, FR-SE-25, FR-SE-26 |
+| `/sign-up` | Sign-up with Google or with credentials (UC-47), and by invitation, `?code=` from the invitation's link (UC-48) | Anonymous | FR-SE-24, FR-SE-25, FR-SE-26, FR-SE-29 … FR-SE-35 |
 | `/sign-in/two-factor` | Two-factor challenge | Challenge held | FR-SE-03 |
 | `/sign-in/local` | Local account sign-in | Anonymous, offline mode | FR-SE-06 |
 | `/sign-in/local/create` | Local account creation | Anonymous, offline mode | FR-SE-05 |
@@ -603,7 +610,7 @@ that the audit trail survives without identifying the user.
 
 | Domain area | Code | Requirements |
 | --- | --- | --- |
-| Session and identity | `SE` | FR-SE-01 … FR-SE-28 |
+| Session and identity | `SE` | FR-SE-01 … FR-SE-35 |
 | Configuration and modes | `CF` | FR-CF-01 … FR-CF-08 |
 | Data access and transport | `DA` | FR-DA-01 … FR-DA-16 |
 | Presentation and preferences | `PS` | FR-PS-01 … FR-PS-13 |
@@ -624,7 +631,7 @@ that the audit trail survives without identifying the user.
 
 | Feature | Requirements |
 | --- | --- |
-| F-01 Sign in and session | FR-SE-01 through FR-SE-09, FR-SE-16 through FR-SE-28 |
+| F-01 Sign in and session | FR-SE-01 through FR-SE-09, FR-SE-16 through FR-SE-35 |
 | F-02 Credential and two-factor management | FR-SE-10 through FR-SE-15 |
 | F-03 Instance and mode configuration | FR-CF-01 through FR-CF-08 |
 | F-04 Holdings | FR-HO-01 through FR-HO-05, FR-HO-10 through FR-HO-13 |
@@ -664,7 +671,7 @@ traced by business rule below and exercised by the use cases that cross it.
 | BR-12 Deleted records are marked | FR-PS-13 |
 | BR-13 Aggregates are drillable and reversible | FR-CH-03, FR-CH-05, FR-CH-06, FR-CH-07 |
 | BR-14 Drill-down is requested, not derived | FR-CH-04 |
-| BR-15 Credentials are never retained | FR-SE-17, NFR-08 |
+| BR-15 Credentials are never retained | FR-SE-17, FR-SE-35, NFR-08 |
 | BR-16 Tokens live in secure storage | FR-SE-16, FR-DA-12, NFR-07 |
 | BR-17 Expiry ends the session | FR-SE-19, FR-SE-20 |
 | BR-18 Sign-out clears everything | FR-SE-21 |

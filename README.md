@@ -249,6 +249,7 @@ it, and made both drift checks real — see [native/README.md](native/README.md)
 | [#46](https://github.com/artur-rios/fortuna-ui/issues/46) | ✅ | UC-45 — View Instance Health | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
 | [#47](https://github.com/artur-rios/fortuna-ui/issues/47) | ✅ | UC-46 — Guard a Route by Session and Role | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
 | [#108](https://github.com/artur-rios/fortuna-ui/issues/108) | ✅ | UC-47 — Sign Up | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
+| [#153](https://github.com/artur-rios/fortuna-ui/issues/153) | ⬜ | UC-48 — Sign Up by Invitation | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
 
 ### M-03 — Holdings
 
