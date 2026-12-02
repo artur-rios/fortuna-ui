@@ -285,6 +285,18 @@ void main() {
       expect(locationOf(router), Routes.home);
       expect(history.entries, [Routes.home]);
     });
+
+    testWidgets('Given a signed-out user who opened an authenticated route '
+        'When the router starts '
+        'Then the guard sends them to sign-in with that route remembered '
+        '(UC-46 AF-02)', (tester) async {
+      final (_, router) = await pumpApp(tester, openedAt: Routes.accounts);
+
+      expect(locationOf(router), '/sign-in?from=%2Faccounts');
+      final uri = Uri.parse(locationOf(router));
+      expect(uri.path, Routes.signIn);
+      expect(uri.queryParameters[Routes.destinationParameter], Routes.accounts);
+    });
   });
 
   group('An invitation link to sign-up (UC-48)', () {

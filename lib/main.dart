@@ -8,6 +8,7 @@
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -31,22 +32,13 @@ Future<void> main() async {
   usePathUrlStrategy();
   WidgetsFlutterBinding.ensureInitialized();
 
-  // The address the application was opened at, read before anything
-  // navigates: on the web the engine forgets it then, and the start-up gate's
-  // screen below navigates long before the router is built. The router starts
-  // from it, an emailed link's token or code included.
-  final entry = EntryLocation.opened(
-    WidgetsBinding.instance.platformDispatcher.defaultRouteName,
-  );
-
   final preferences = await SharedPreferencesStore.open();
 
   final container = ProviderContainer(
-    overrides: [
-      preferencesStoreProvider.overrideWithValue(preferences),
-      tokenStoreProvider.overrideWithValue(SecureTokenStore()),
-      entryLocationProvider.overrideWithValue(entry),
-    ],
+    overrides: startupOverrides(
+      preferences: preferences,
+      tokens: SecureTokenStore(),
+    ),
   );
 
   // The instance has to be resolved before a client can be built against it,
@@ -66,3 +58,26 @@ Future<void> main() async {
     ),
   );
 }
+
+/// What start-up hands the application: the platform stores, and the address
+/// the application was opened at.
+///
+/// Called before [runApp], because it reads that address from the platform's
+/// default route, and on the web the engine forgets it — reports `/` instead —
+/// as soon as anything navigates; the start-up gate's screen does, long before
+/// the router is built. Without the address handed over here, the router
+/// starts at home and every emailed link on the web (`/verify-email?token=…`,
+/// `/password-reset?token=…`, `/sign-up?code=…`) opens without its token or
+/// code (#154).
+List<Override> startupOverrides({
+  required PreferencesStore preferences,
+  required TokenStore tokens,
+}) => [
+  preferencesStoreProvider.overrideWithValue(preferences),
+  tokenStoreProvider.overrideWithValue(tokens),
+  entryLocationProvider.overrideWithValue(
+    EntryLocation.opened(
+      WidgetsBinding.instance.platformDispatcher.defaultRouteName,
+    ),
+  ),
+];

@@ -14,7 +14,7 @@ void main() {
 
     test('Given an address with no path '
         'When it is taken '
-        'Then it is home', () {
+        'Then its path is home', () {
       expect(EntryLocation.opened('').take(), Routes.home);
       expect(
         EntryLocation.opened('?code=ABCD-1234').take(),
