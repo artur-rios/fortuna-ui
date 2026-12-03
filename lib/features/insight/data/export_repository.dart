@@ -17,7 +17,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:fortuna_api_client/export.dart';
+import 'package:fortuna_api_client/api.dart';
 import 'package:meta/meta.dart';
 
 import '../../../core/network/api_client.dart';
@@ -52,11 +52,15 @@ enum ExportState {
 
   final int wire;
 
-  static ExportState from(DataExportStatus? status) => switch (status?.json) {
-    1 => ExportState.pending,
-    2 => ExportState.running,
-    3 => ExportState.completed,
-    4 => ExportState.failed,
+  static ExportState from(DataExportStatus? status) => switch (status) {
+    DataExportStatusKnown(value: DataExportStatusValue.pending) =>
+      ExportState.pending,
+    DataExportStatusKnown(value: DataExportStatusValue.running) =>
+      ExportState.running,
+    DataExportStatusKnown(value: DataExportStatusValue.completed) =>
+      ExportState.completed,
+    DataExportStatusKnown(value: DataExportStatusValue.failed) =>
+      ExportState.failed,
     _ => ExportState.unknown,
   };
 
@@ -167,8 +171,14 @@ final class ExportQueued extends ExportOutcome {
 
 abstract interface class ExportRepository {
   /// Asks the API to produce an export (`FR-EX-02`, `FR-EX-03`).
+  ///
+  /// [columns] are the record set's columns the file is to hold, as the API
+  /// names them. The API asks for them on every export because an export is a
+  /// table query rendered to a file, and a table query names its columns: the
+  /// instance refuses an export that names none.
   Future<Result<ExportOutcome>> request({
     required String recordSet,
+    required List<String> columns,
     required ExportFormat format,
     required List<ExportFilter> filters,
     String? displayCurrencyCode,
@@ -198,6 +208,7 @@ class HttpExportRepository implements ExportRepository {
   @override
   Future<Result<ExportOutcome>> request({
     required String recordSet,
+    required List<String> columns,
     required ExportFormat format,
     required List<ExportFilter> filters,
     String? displayCurrencyCode,
@@ -208,6 +219,7 @@ class HttpExportRepository implements ExportRepository {
         '/api/exports',
         data: RequestDataExportCommand(
           recordSet: recordSet,
+          columns: columns,
           format: format.wireName,
           displayCurrencyCode: displayCurrencyCode,
           locale: locale,
@@ -215,7 +227,7 @@ class HttpExportRepository implements ExportRepository {
             for (final filter in filters)
               DataExportFilterInput(
                 field: filter.field,
-                operatorValue: filter.operator,
+                operator2: filter.operator,
                 value: filter.value,
               ),
           ],
@@ -254,13 +266,15 @@ class HttpExportRepository implements ExportRepository {
       // AF-02 and AF-06 both arrive here: a job the instance refused, and a
       // format it does not produce for this data set, each in its own words.
       return failureFromDioException<ExportOutcome>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<ExportOutcome>(error, stackTrace);
     }
   }
 
   @override
   Future<Result<DataExport>> read(String exportId) async {
     try {
-      final output = (await _client.getApiExportsId(id: exportId)).data;
+      final output = (await _client.getApiExportsById(id: exportId)).data;
 
       if (output == null) {
         return const Failure(
@@ -282,6 +296,8 @@ class HttpExportRepository implements ExportRepository {
       );
     } on DioException catch (exception) {
       return failureFromDioException<DataExport>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<DataExport>(error, stackTrace);
     }
   }
 
@@ -318,6 +334,8 @@ class HttpExportRepository implements ExportRepository {
     } on DioException catch (exception) {
       // AF-04 arrives here where the instance has already discarded it.
       return failureFromDioException<ExportedFile>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<ExportedFile>(error, stackTrace);
     }
   }
 
@@ -349,12 +367,12 @@ class HttpExportRepository implements ExportRepository {
     return const {};
   }
 
-  static ExportFormat _formatFrom(DataExportFormat? format) =>
-      switch (format?.json) {
-        2 => ExportFormat.excel,
-        3 => ExportFormat.pdf,
-        _ => ExportFormat.csv,
-      };
+  static ExportFormat _formatFrom(DataExportFormat? format) => switch (format) {
+    DataExportFormatKnown(value: DataExportFormatValue.excel) =>
+      ExportFormat.excel,
+    DataExportFormatKnown(value: DataExportFormatValue.pdf) => ExportFormat.pdf,
+    _ => ExportFormat.csv,
+  };
 
   static String? _fileNameFrom(Response<Object?> response) {
     final disposition = response.headers.value('content-disposition');

@@ -8,11 +8,13 @@ library;
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:fortuna_api_client/export.dart';
+import 'package:fortuna_api_client/api.dart';
 import 'package:meta/meta.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../core/network/paging.dart';
 import '../../../core/result/result.dart';
+import '../../../core/time/clock.dart';
 
 /// Where a connection stands.
 ///
@@ -34,9 +36,14 @@ enum BankConnectionState {
   unknown;
 
   static BankConnectionState from(ConnectionStatus? status) => switch (status) {
-    ConnectionStatus.value1 => BankConnectionState.active,
-    ConnectionStatus.value2 => BankConnectionState.requiresReauthentication,
-    ConnectionStatus.value3 => BankConnectionState.revoked,
+    ConnectionStatusKnown(value: ConnectionStatusValue.active) =>
+      BankConnectionState.active,
+    ConnectionStatusKnown(
+      value: ConnectionStatusValue.requiresReauthentication,
+    ) =>
+      BankConnectionState.requiresReauthentication,
+    ConnectionStatusKnown(value: ConnectionStatusValue.revoked) =>
+      BankConnectionState.revoked,
     _ => BankConnectionState.unknown,
   };
 }
@@ -84,31 +91,51 @@ abstract interface class ConnectionRepository {
 }
 
 class HttpConnectionRepository implements ConnectionRepository {
-  HttpConnectionRepository(this._connections, this._sync);
+  HttpConnectionRepository(
+    this._connections,
+    this._sync, {
+    this._clock = systemClock,
+  });
 
-  factory HttpConnectionRepository.fromDio(Dio dio) => HttpConnectionRepository(
+  factory HttpConnectionRepository.fromDio(
+    Dio dio, {
+    Clock clock = systemClock,
+  }) => HttpConnectionRepository(
     ConnectionsClient(dio),
     ConnectionSynchronizationClient(dio),
+    clock: clock,
   );
 
   final ConnectionsClient _connections;
   final ConnectionSynchronizationClient _sync;
+  final Clock _clock;
 
   @override
   Future<Result<List<Connection>>> list() async {
     try {
-      final response = await _connections.getApiConnections();
+      final connections = await readEveryPage((pageNumber, pageSize) async {
+        final page = await _connections.getApiConnections(
+          pageNumber: pageNumber,
+          pageSize: pageSize,
+        );
+        return (
+          items: page.data ?? const <ConnectionOutput>[],
+          totalPages: page.totalPages,
+        );
+      });
       return Success([
-        for (final connection in response.data ?? const <ConnectionOutput>[])
+        for (final connection in connections)
           Connection(
             id: connection.id ?? '',
             state: BankConnectionState.from(connection.status),
-            connectedAt: connection.createdAt ?? DateTime.now(),
+            connectedAt: connection.createdAt ?? _clock(),
             externalReference: connection.externalReference,
           ),
       ]);
     } on DioException catch (exception) {
       return failureFromDioException<List<Connection>>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<List<Connection>>(error, stackTrace);
     }
   }
 
@@ -136,7 +163,7 @@ class HttpConnectionRepository implements ConnectionRepository {
         Connection(
           id: output.id ?? '',
           state: BankConnectionState.from(output.status),
-          connectedAt: output.createdAt ?? DateTime.now(),
+          connectedAt: output.createdAt ?? _clock(),
           externalReference: output.externalReference ?? externalReference,
         ),
       );
@@ -145,13 +172,19 @@ class HttpConnectionRepository implements ConnectionRepository {
       // and an aggregator it could not reach. The screen decides which of the
       // two it is showing by the failure's kind.
       return failureFromDioException<Connection>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<Connection>(error, stackTrace);
     }
   }
 
   @override
   Future<Result<String?>> synchronize(String id) async {
     try {
-      final response = await _sync.postApiConnectionsIdSync(id: id);
+      final response = await _sync.postApiConnectionsByIdSync(
+        id: id,
+        // No period, an empty object, as the 1.x client sent it.
+        body: const SynchronizeConnectionCommand(),
+      );
       final data = response.data;
 
       return Success(_jobIdFrom(data?.toJson()));
@@ -159,16 +192,23 @@ class HttpConnectionRepository implements ConnectionRepository {
       // AF-03: the aggregator being unavailable is the API's answer, presented
       // with its reason rather than reworded.
       return failureFromDioException<String?>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<String?>(error, stackTrace);
     }
   }
 
   @override
-  Future<Result<void>> reauthenticate(String id) =>
-      _run(() => _connections.postApiConnectionsIdReauthenticate(id: id));
+  Future<Result<void>> reauthenticate(String id) => _run(
+    () => _connections.postApiConnectionsByIdReauthenticate(
+      id: id,
+      // An empty object, as the 1.x client sent it.
+      body: const ReauthenticateConnectionCommand(),
+    ),
+  );
 
   @override
   Future<Result<void>> revoke(String id) =>
-      _run(() => _connections.postApiConnectionsIdRevoke(id: id));
+      _run(() => _connections.postApiConnectionsByIdRevoke(id: id));
 
   Future<Result<void>> _run(Future<Object?> Function() call) async {
     try {
@@ -176,6 +216,8 @@ class HttpConnectionRepository implements ConnectionRepository {
       return const Success(null);
     } on DioException catch (exception) {
       return failureFromDioException<void>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<void>(error, stackTrace);
     }
   }
 
@@ -189,5 +231,8 @@ class HttpConnectionRepository implements ConnectionRepository {
 }
 
 final connectionRepositoryProvider = Provider<ConnectionRepository>(
-  (ref) => HttpConnectionRepository.fromDio(ref.watch(dioProvider)),
+  (ref) => HttpConnectionRepository.fromDio(
+    ref.watch(dioProvider),
+    clock: ref.watch(clockProvider),
+  ),
 );

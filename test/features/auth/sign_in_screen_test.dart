@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/app/routes.dart';
@@ -12,6 +11,7 @@ import 'package:fortuna_ui/core/storage/token_store.dart';
 import 'package:fortuna_ui/features/auth/data/credentials_repository.dart';
 import 'package:fortuna_ui/features/auth/ui/sign_in_screen.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'sign_in_controller_test.dart' show FakeCredentials, tokenFor;
 
@@ -158,6 +158,33 @@ void main() {
 
       expect(find.text('The instance could not be reached.'), findsOneWidget);
       expect(find.byKey(const Key('signIn.retry')), findsOneWidget);
+    });
+
+    testWidgets('Given credentials that could not reach the instance '
+        'When the retry is used '
+        'Then the form is submitted again, and only then (UC-03 AF-04)', (
+      tester,
+    ) async {
+      final credentials = FakeCredentials(
+        (_, _) => const Failure(
+          message: 'The instance could not be reached.',
+          kind: FailureKind.unreachable,
+        ),
+      );
+      await pumpSignIn(tester, credentials);
+
+      await enterCredentials(tester);
+      await tester.tap(find.byKey(const Key('signIn.submit')));
+      await tester.pumpAndSettle();
+      expect(credentials.submitted, hasLength(1));
+
+      await tester.tap(find.byKey(const Key('signIn.retry')));
+      await tester.pumpAndSettle();
+
+      expect(credentials.submitted, [
+        (email: 'someone@example.com', password: 'secret'),
+        (email: 'someone@example.com', password: 'secret'),
+      ]);
     });
 
     testWidgets('Given the address is unverified '

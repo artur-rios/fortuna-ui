@@ -5,21 +5,30 @@
 /// rather than once at sign-in.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fortuna_ui/app/entry_location.dart';
 import 'package:fortuna_ui/app/router.dart';
 import 'package:fortuna_ui/app/routes.dart';
 import 'package:fortuna_ui/core/config/app_config.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
+import 'package:fortuna_ui/core/navigation/document_navigator.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
 import 'package:fortuna_ui/features/administration/data/health_repository.dart';
+import 'package:fortuna_ui/features/auth/data/account_recovery_repository.dart';
+import 'package:fortuna_ui/features/auth/data/registration_repository.dart';
 import 'package:fortuna_ui/features/preferences/data/currency_repository.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../features/auth/account_recovery_test.dart' show FakeRecovery;
+import '../features/auth/sign_up_controller_test.dart' show inMode;
+import '../support/fake_document_navigator.dart';
 
 class _Health implements HealthRepository {
   @override
@@ -54,9 +63,15 @@ Future<(ProviderContainer, GoRouter)> pumpApp(
   WidgetTester tester, {
   SessionState session = const SignedOut(),
   String? at,
+  String? openedAt,
+  RegistrationRepository? registration,
+  AccountRecoveryRepository? recovery,
+  DocumentNavigator? document,
 }) async {
   final container = ProviderContainer(
     overrides: [
+      if (openedAt != null)
+        entryLocationProvider.overrideWithValue(EntryLocation.opened(openedAt)),
       appConfigProvider.overrideWithValue(
         const AppConfig(
           apiBaseUrl: 'https://fortuna.example',
@@ -69,6 +84,13 @@ Future<(ProviderContainer, GoRouter)> pumpApp(
       tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
       healthRepositoryProvider.overrideWithValue(_Health()),
       currencyRepositoryProvider.overrideWithValue(_Currencies()),
+      registrationRepositoryProvider.overrideWithValue(
+        registration ?? inMode(SignUpMode.openWithInvites),
+      ),
+      if (recovery != null)
+        accountRecoveryRepositoryProvider.overrideWithValue(recovery),
+      // None unless a test is in a browser: these tests run on the VM.
+      documentNavigatorProvider.overrideWithValue(document),
     ],
   );
   addTearDown(container.dispose);
@@ -95,6 +117,35 @@ Future<(ProviderContainer, GoRouter)> pumpApp(
 
 String locationOf(GoRouter router) =>
     router.routerDelegate.currentConfiguration.uri.toString();
+
+/// The browser's history as the router's reports to the platform leave it:
+/// a report that replaces overwrites the current entry, any other adds one.
+///
+/// Starts from [initial], the entry the browser holds for the address the
+/// application was opened at.
+class BrowserHistory {
+  BrowserHistory(WidgetTester tester, {String? initial}) {
+    if (initial != null) entries.add(initial);
+    final messenger = tester.binding.defaultBinaryMessenger
+      ..setMockMethodCallHandler(SystemChannels.navigation, (call) async {
+        if (call.method == 'routeInformationUpdated') {
+          final arguments = call.arguments as Map<Object?, Object?>;
+          final uri = arguments['uri']! as String;
+          if (arguments['replace'] == true && entries.isNotEmpty) {
+            entries.last = uri;
+          } else {
+            entries.add(uri);
+          }
+        }
+        return null;
+      });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.navigation, null),
+    );
+  }
+
+  final List<String> entries = [];
+}
 
 void main() {
   group('The router applies the guard', () {
@@ -192,5 +243,368 @@ void main() {
         }
       },
     );
+  });
+
+  group('The address the application was opened at (#154)', () {
+    // On the web the engine stops reporting the opening address as its
+    // default route once anything has navigated, and the start-up gate's own
+    // screen has by the time the router is built: here, the default route is
+    // `/` as it would be by then.
+    testWidgets('Given the application opened at a verification link '
+        'When the router starts '
+        'Then it starts there, token and all, not at home', (tester) async {
+      final (_, router) = await pumpApp(
+        tester,
+        openedAt: '${Routes.verifyEmail}?token=abc',
+      );
+
+      expect(tester.binding.platformDispatcher.defaultRouteName, Routes.home);
+      expect(locationOf(router), '${Routes.verifyEmail}?token=abc');
+    });
+
+    testWidgets('Given the application opened at an invitation link '
+        'When the router starts '
+        'Then the code is in the field and no history entry keeps it '
+        '(UC-48, FR-SE-30)', (tester) async {
+      const link = '/sign-up?code=ABCD-1234';
+      final history = BrowserHistory(tester, initial: link);
+
+      final (_, router) = await pumpApp(tester, openedAt: link);
+
+      expect(locationOf(router), Routes.signUp);
+      expect(history.entries, [Routes.signUp]);
+      final field = tester.widget<TextField>(
+        find.byKey(const Key('signUp.invitationCode')),
+      );
+      expect(field.controller!.text, 'ABCD-1234');
+    });
+
+    testWidgets('Given a signed-in owner who opened an invitation link '
+        'When the router starts '
+        'Then the guard routes them home over the entry that held the code '
+        '(AF-15)', (tester) async {
+      const link = '/sign-up?code=ABCD-1234';
+      final history = BrowserHistory(tester, initial: link);
+
+      final (_, router) = await pumpApp(
+        tester,
+        session: _owner,
+        openedAt: link,
+      );
+
+      expect(locationOf(router), Routes.home);
+      expect(history.entries, [Routes.home]);
+    });
+
+    testWidgets('Given a signed-out user who opened an authenticated route '
+        'When the router starts '
+        'Then the guard sends them to sign-in with that route remembered '
+        '(UC-46 AF-02)', (tester) async {
+      final (_, router) = await pumpApp(tester, openedAt: Routes.accounts);
+
+      expect(locationOf(router), '/sign-in?from=%2Faccounts');
+      final uri = Uri.parse(locationOf(router));
+      expect(uri.path, Routes.signIn);
+      expect(uri.queryParameters[Routes.destinationParameter], Routes.accounts);
+    });
+  });
+
+  group('An invitation link to sign-up (UC-48)', () {
+    const link = '/sign-up?code=ABCD-1234&scope=fortuna';
+
+    testWidgets('Given a signed-out user '
+        'When they open the invitation link '
+        'Then the code is in the field and the address is /sign-up, with no '
+        'history entry keeping the code (FR-SE-30)', (tester) async {
+      final history = BrowserHistory(tester, initial: link);
+      final registration = inMode(SignUpMode.openWithInvites);
+
+      final (_, router) = await pumpApp(
+        tester,
+        at: link,
+        registration: registration,
+      );
+
+      expect(locationOf(router), Routes.signUp);
+      expect(history.entries, isNotEmpty);
+      expect(history.entries.last, Routes.signUp);
+      expect(history.entries.where((e) => e.contains('code')), isEmpty);
+      final field = tester.widget<TextField>(
+        find.byKey(const Key('signUp.invitationCode')),
+      );
+      expect(field.controller!.text, 'ABCD-1234');
+      // Read once, checked once: taking the code out of the address does not
+      // start the visit again.
+      expect(registration.modeLookups, 1);
+      expect(registration.checkedCodes, ['ABCD-1234']);
+    });
+
+    testWidgets('Given the sign-up screen opened from one invitation link '
+        'When a second link arrives in the same tab '
+        'Then its code replaces the first, is checked, and leaves no history '
+        'entry with it', (tester) async {
+      final history = BrowserHistory(tester, initial: link);
+      final registration = inMode(SignUpMode.openWithInvites);
+      final (_, router) = await pumpApp(
+        tester,
+        at: link,
+        registration: registration,
+      );
+
+      router.go('/sign-up?code=WXYZ-5678');
+      await tester.pumpAndSettle();
+
+      expect(locationOf(router), Routes.signUp);
+      expect(history.entries.last, Routes.signUp);
+      expect(history.entries.where((e) => e.contains('code')), isEmpty);
+      final field = tester.widget<TextField>(
+        find.byKey(const Key('signUp.invitationCode')),
+      );
+      expect(field.controller!.text, 'WXYZ-5678');
+      expect(registration.modeLookups, 1);
+      expect(registration.checkedCodes, ['ABCD-1234', 'WXYZ-5678']);
+    });
+
+    testWidgets('Given a user already in the application '
+        'When it navigates to the invitation link '
+        'Then no history entry keeps the code', (tester) async {
+      final history = BrowserHistory(tester);
+      final (_, router) = await pumpApp(tester, at: Routes.signIn);
+
+      router.go(link);
+      await tester.pumpAndSettle();
+
+      expect(locationOf(router), Routes.signUp);
+      expect(history.entries.last, Routes.signUp);
+      expect(history.entries.where((e) => e.contains('code')), isEmpty);
+    });
+
+    testWidgets('Given sign-up opened without a code '
+        'When it settles '
+        'Then the address is left as it is', (tester) async {
+      final history = BrowserHistory(tester);
+      final (_, router) = await pumpApp(tester, at: Routes.signUp);
+
+      expect(locationOf(router), Routes.signUp);
+      expect(history.entries, [Routes.signUp]);
+    });
+
+    testWidgets('Given a signed-in owner '
+        'When they open the invitation link '
+        'Then the guard routes them home and the form is never shown '
+        '(AF-15)', (tester) async {
+      final registration = inMode(SignUpMode.openWithInvites);
+      final (_, router) = await pumpApp(
+        tester,
+        session: _owner,
+        at: link,
+        registration: registration,
+      );
+
+      expect(locationOf(router), Routes.home);
+      expect(find.byKey(const Key('signUp.invitationCode')), findsNothing);
+      expect(registration.checkedCodes, isEmpty);
+    });
+  });
+
+  group('Leaving a page opened with a token (#157)', () {
+    // docker/nginx.conf serves these pages with `Referrer-Policy: no-referrer`,
+    // and the policy stays with the document. On the web, every way out of
+    // them loads a new document so the next page gets the default policy that
+    // Google sign-in needs; elsewhere there is no document and the router goes.
+    const reset = '${Routes.passwordReset}?token=tok';
+    const verify = '${Routes.verifyEmail}?token=tok';
+
+    Future<void> submitReset(WidgetTester tester) async {
+      await tester.enterText(find.byKey(const Key('reset.password')), 'secret');
+      await tester.enterText(
+        find.byKey(const Key('reset.confirmation')),
+        'secret',
+      );
+      await tester.tap(find.byKey(const Key('reset.submit')));
+      await tester.pumpAndSettle();
+    }
+
+    FakeRecovery confirmed() => FakeRecovery(
+      onVerify: (_, _) => const Success(VerifyEmailConfirmed('Verified.')),
+    );
+
+    FakeRecovery refused() => FakeRecovery(
+      onVerify: (_, _) => const Failure(
+        message: 'That link is no longer valid.',
+        kind: FailureKind.invalidInput,
+      ),
+    );
+
+    testWidgets('Given a password reset link opened in a browser '
+        'When the reset succeeds '
+        'Then sign-in is loaded as a new document, and the router stays', (
+      tester,
+    ) async {
+      final document = FakeDocumentNavigator();
+      final (_, router) = await pumpApp(
+        tester,
+        openedAt: reset,
+        recovery: FakeRecovery(onReset: (_, _) => const Success('Updated.')),
+        document: document,
+      );
+      expect(document.loaded, isEmpty);
+      // No other way out: nothing to go back to inside the application.
+      expect(find.byType(BackButton), findsNothing);
+
+      await submitReset(tester);
+
+      expect(document.loaded, [Routes.signIn]);
+      expect(locationOf(router), reset);
+    });
+
+    testWidgets('Given a password reset link opened in a browser '
+        'When the reset has succeeded and the new page is still loading '
+        'Then the form is held, and another attempt sends nothing', (
+      tester,
+    ) async {
+      final document = FakeDocumentNavigator();
+      final recovery = FakeRecovery(
+        onReset: (_, _) => const Success('Updated.'),
+      );
+      await pumpApp(
+        tester,
+        openedAt: reset,
+        recovery: recovery,
+        document: document,
+      );
+
+      await submitReset(tester);
+      expect(recovery.resets, hasLength(1));
+
+      final button = tester.widget<FilledButton>(
+        find.byKey(const Key('reset.submit')),
+      );
+      expect(button.onPressed, isNull);
+      for (final key in ['reset.password', 'reset.confirmation']) {
+        expect(tester.widget<TextField>(find.byKey(Key(key))).enabled, false);
+      }
+
+      await tester.tap(find.byKey(const Key('reset.submit')));
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(recovery.resets, hasLength(1));
+      expect(document.loaded, [Routes.signIn]);
+    });
+
+    testWidgets('Given a password reset link opened in a browser '
+        'When the reset is refused '
+        'Then no new document is loaded', (tester) async {
+      final document = FakeDocumentNavigator();
+      await pumpApp(
+        tester,
+        openedAt: reset,
+        recovery: FakeRecovery(
+          onReset: (_, _) => const Failure(
+            message: 'That reset link has expired.',
+            kind: FailureKind.notFound,
+          ),
+        ),
+        document: document,
+      );
+
+      await submitReset(tester);
+
+      expect(document.loaded, isEmpty);
+    });
+
+    testWidgets('Given a password reset link opened outside a browser '
+        'When the reset succeeds '
+        'Then the router goes to sign-in', (tester) async {
+      final (_, router) = await pumpApp(
+        tester,
+        openedAt: reset,
+        recovery: FakeRecovery(onReset: (_, _) => const Success('Updated.')),
+      );
+
+      await submitReset(tester);
+
+      expect(locationOf(router), Routes.signIn);
+    });
+
+    testWidgets('Given a verification link opened in a browser '
+        'When the address is confirmed and "Sign in" is tapped '
+        'Then sign-in is loaded as a new document, and only on the tap', (
+      tester,
+    ) async {
+      final document = FakeDocumentNavigator();
+      final recovery = confirmed();
+      final (_, router) = await pumpApp(
+        tester,
+        openedAt: verify,
+        recovery: recovery,
+        document: document,
+      );
+      // The link was acted on by itself; leaving waits for the user.
+      expect(recovery.verified, ['tok']);
+      expect(document.loaded, isEmpty);
+      expect(find.byType(BackButton), findsNothing);
+
+      await tester.tap(find.byKey(const Key('verify.signIn')));
+      await tester.pumpAndSettle();
+
+      expect(document.loaded, [Routes.signIn]);
+      expect(locationOf(router), verify);
+    });
+
+    for (final (key, destination) in [
+      ('verify.signIn', Routes.signIn),
+      ('verify.signUp', Routes.signUp),
+    ]) {
+      testWidgets('Given a refused verification link opened in a browser '
+          'When "$key" is tapped '
+          'Then $destination is loaded as a new document', (tester) async {
+        final document = FakeDocumentNavigator();
+        final (_, router) = await pumpApp(
+          tester,
+          openedAt: verify,
+          recovery: refused(),
+          document: document,
+        );
+        expect(document.loaded, isEmpty);
+
+        await tester.tap(find.byKey(Key(key)));
+        await tester.pumpAndSettle();
+
+        expect(document.loaded, [destination]);
+        expect(locationOf(router), verify);
+      });
+
+      testWidgets('Given a refused verification link opened outside a browser '
+          'When "$key" is tapped '
+          'Then the router goes to $destination', (tester) async {
+        final (_, router) = await pumpApp(
+          tester,
+          openedAt: verify,
+          recovery: refused(),
+        );
+
+        await tester.tap(find.byKey(Key(key)));
+        await tester.pumpAndSettle();
+
+        expect(locationOf(router), destination);
+      });
+    }
+
+    testWidgets('Given a verification link opened outside a browser '
+        'When the address is confirmed and "Sign in" is tapped '
+        'Then the router goes to sign-in', (tester) async {
+      final (_, router) = await pumpApp(
+        tester,
+        openedAt: verify,
+        recovery: confirmed(),
+      );
+
+      await tester.tap(find.byKey(const Key('verify.signIn')));
+      await tester.pumpAndSettle();
+
+      expect(locationOf(router), Routes.signIn);
+    });
   });
 }

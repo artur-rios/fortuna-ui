@@ -15,11 +15,13 @@ library;
 import 'package:decimal/decimal.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:fortuna_api_client/export.dart';
+import 'package:fortuna_api_client/api.dart';
 import 'package:meta/meta.dart';
 
 import '../../../core/format/money.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/network/date_only_fields.dart';
+import '../../../core/network/paging.dart';
 import '../../../core/result/result.dart';
 
 /// How far along a goal is, as the API computed it.
@@ -73,6 +75,8 @@ class Goal {
     required this.targetDate,
     required this.accountNames,
     required this.investmentNames,
+    this.accountIds = const [],
+    this.investmentIds = const [],
     this.progress,
   });
 
@@ -87,6 +91,11 @@ class Goal {
   /// What the goal draws on, named for display.
   final List<String> accountNames;
   final List<String> investmentNames;
+
+  /// What the goal draws on, by id: sent back with every update, because the
+  /// API replaces the links with whatever an update names.
+  final List<String> accountIds;
+  final List<String> investmentIds;
 
   final GoalProgress? progress;
 
@@ -150,20 +159,29 @@ class HttpGoalRepository implements GoalRepository {
   @override
   Future<Result<List<Goal>>> list() async {
     try {
-      final output = (await _client.getApiGoals()).data;
+      final goals = await readEveryPage((pageNumber, pageSize) async {
+        final page = (await _client.getApiGoals(
+          pageNumber: pageNumber,
+          pageSize: pageSize,
+        )).data;
+        return (
+          items: page?.goals ?? const <GoalOutput>[],
+          totalPages: page?.totalPages,
+        );
+      });
 
-      return Success([
-        for (final goal in output?.goals ?? const <GoalOutput>[]) _from(goal),
-      ]);
+      return Success([for (final goal in goals) _from(goal)]);
     } on DioException catch (exception) {
       return failureFromDioException<List<Goal>>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<List<Goal>>(error, stackTrace);
     }
   }
 
   @override
   Future<Result<Goal>> read(String id) async {
     try {
-      final output = (await _client.getApiGoalsId(id: id)).data;
+      final output = (await _client.getApiGoalsById(id: id)).data;
 
       // AF-05.
       if (output == null) {
@@ -176,6 +194,8 @@ class HttpGoalRepository implements GoalRepository {
       return Success(_from(output));
     } on DioException catch (exception) {
       return failureFromDioException<Goal>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<Goal>(error, stackTrace);
     }
   }
 
@@ -195,14 +215,18 @@ class HttpGoalRepository implements GoalRepository {
           // The string as typed. Never parsed to a number on the way out.
           targetAmount: targetAmount,
           currencyCode: currencyCode,
-          targetDate: targetDate,
-          accountIds: accountIds.isEmpty ? null : accountIds,
-          investmentIds: investmentIds.isEmpty ? null : investmentIds,
+          targetDate: wireDate(targetDate),
+          // Empty lists, never null: the API counts both, and a null list
+          // is a failure on its side rather than a refusal it can explain.
+          accountIds: accountIds,
+          investmentIds: investmentIds,
         ),
       );
       return const Success(null);
     } on DioException catch (exception) {
       return failureFromDioException<void>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<void>(error, stackTrace);
     }
   }
 
@@ -217,30 +241,36 @@ class HttpGoalRepository implements GoalRepository {
     List<String> investmentIds = const [],
   }) async {
     try {
-      await _client.putApiGoalsId(
+      await _client.putApiGoalsById(
         id: id,
         body: UpdateGoalCommand(
           name: name,
           targetAmount: targetAmount,
           currencyCode: currencyCode,
-          targetDate: targetDate,
-          accountIds: accountIds.isEmpty ? null : accountIds,
-          investmentIds: investmentIds.isEmpty ? null : investmentIds,
+          targetDate: wireDate(targetDate),
+          // Empty lists, never null: the API counts both, and a null list
+          // is a failure on its side rather than a refusal it can explain.
+          accountIds: accountIds,
+          investmentIds: investmentIds,
         ),
       );
       return const Success(null);
     } on DioException catch (exception) {
       return failureFromDioException<void>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<void>(error, stackTrace);
     }
   }
 
   @override
   Future<Result<void>> delete(String id) async {
     try {
-      await _client.deleteApiGoalsId(id: id);
+      await _client.deleteApiGoalsById(id: id);
       return const Success(null);
     } on DioException catch (exception) {
       return failureFromDioException<void>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<void>(error, stackTrace);
     }
   }
 
@@ -255,7 +285,7 @@ class HttpGoalRepository implements GoalRepository {
       id: output.id ?? '',
       name: output.name ?? '',
       targetAmount: Money.parse(output.targetAmount ?? '0', currency),
-      targetDate: output.targetDate ?? DateTime(1970),
+      targetDate: dateFromWire(output.targetDate) ?? DateTime(1970),
       accountNames: [
         for (final account in output.accounts ?? const <GoalResourceOutput>[])
           account.name ?? '',
@@ -264,6 +294,15 @@ class HttpGoalRepository implements GoalRepository {
         for (final investment
             in output.investments ?? const <GoalResourceOutput>[])
           investment.name ?? '',
+      ],
+      accountIds: [
+        for (final account in output.accounts ?? const <GoalResourceOutput>[])
+          ?account.id,
+      ],
+      investmentIds: [
+        for (final investment
+            in output.investments ?? const <GoalResourceOutput>[])
+          ?investment.id,
       ],
       progress: progress == null
           ? null

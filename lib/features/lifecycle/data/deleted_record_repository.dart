@@ -18,11 +18,13 @@ library;
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:fortuna_api_client/export.dart';
+import 'package:fortuna_api_client/api.dart';
 import 'package:meta/meta.dart';
 
 import '../../../core/format/money.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/network/date_only_fields.dart';
+import '../../../core/network/paging.dart';
 import '../../../core/result/result.dart';
 
 /// What kind of thing was deleted.
@@ -127,6 +129,11 @@ class HttpDeletedRecordRepository implements DeletedRecordRepository {
       return Success(records);
     } on DioException catch (exception) {
       return failureFromDioException<List<DeletedRecord>>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<List<DeletedRecord>>(
+        error,
+        stackTrace,
+      );
     }
   }
 
@@ -135,16 +142,18 @@ class HttpDeletedRecordRepository implements DeletedRecordRepository {
     try {
       switch (record.kind) {
         case RecordKind.transaction:
-          await _transactions.postApiTransactionsIdRestore(id: record.id);
+          await _transactions.postApiTransactionsByIdRestore(id: record.id);
         case RecordKind.account:
-          await _accounts.postApiAccountsIdRestore(id: record.id);
+          await _accounts.postApiAccountsByIdRestore(id: record.id);
         case RecordKind.category:
-          await _categories.postApiCategoriesIdRestore(id: record.id);
+          await _categories.postApiCategoriesByIdRestore(id: record.id);
       }
       return const Success(null);
     } on DioException catch (exception) {
       // AF-02 and AF-03: a refusal and a not-found, each in the API's words.
       return failureFromDioException<void>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<void>(error, stackTrace);
     }
   }
 
@@ -153,11 +162,11 @@ class HttpDeletedRecordRepository implements DeletedRecordRepository {
     try {
       switch (record.kind) {
         case RecordKind.transaction:
-          await _transactions.deleteApiTransactionsIdHard(id: record.id);
+          await _transactions.deleteApiTransactionsByIdHard(id: record.id);
         case RecordKind.account:
-          await _accounts.deleteApiAccountsIdHard(id: record.id);
+          await _accounts.deleteApiAccountsByIdHard(id: record.id);
         case RecordKind.category:
-          await _categories.deleteApiCategoriesIdHard(id: record.id);
+          await _categories.deleteApiCategoriesByIdHard(id: record.id);
       }
       return const Success(null);
     } on DioException catch (exception) {
@@ -165,17 +174,30 @@ class HttpDeletedRecordRepository implements DeletedRecordRepository {
       // what the user reads. The control is not hidden on a guess about
       // whether the removal would be allowed.
       return failureFromDioException<void>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<void>(error, stackTrace);
     }
   }
 
   Future<List<DeletedRecord>> _deletedTransactions() async {
-    final output = (await _transactions.getApiTransactions(
-      includeDeleted: true,
-      pageSize: 100,
-    )).data;
+    // Only the deleted ones are asked for, so the read grows with what was
+    // deleted rather than with every record kept. The check on each item
+    // below stays: a record not marked deleted is not offered for removal
+    // whatever the answer says.
+    final items = await readEveryPage((pageNumber, pageSize) async {
+      final page = (await _transactions.getApiTransactions(
+        deletedOnly: true,
+        pageNumber: pageNumber,
+        pageSize: pageSize,
+      )).data;
+      return (
+        items: page?.items ?? const <TransactionOutput>[],
+        totalPages: page?.totalPages,
+      );
+    });
 
     return [
-      for (final item in output?.items ?? const <TransactionOutput>[])
+      for (final item in items)
         if (item.isDeleted ?? false)
           DeletedRecord(
             id: item.id ?? '',
@@ -187,19 +209,26 @@ class HttpDeletedRecordRepository implements DeletedRecordRepository {
               (final amount?, final currency?) => Money.parse(amount, currency),
               _ => null,
             },
-            occurredOn: item.occurredOn,
+            occurredOn: dateFromWire(item.occurredOn),
           ),
     ];
   }
 
   Future<List<DeletedRecord>> _deletedAccounts() async {
-    final output = (await _accounts.getApiAccounts(
-      includeDeleted: true,
-      pageSize: 100,
-    )).data;
+    final items = await readEveryPage((pageNumber, pageSize) async {
+      final page = await _accounts.getApiAccounts(
+        deletedOnly: true,
+        pageNumber: pageNumber,
+        pageSize: pageSize,
+      );
+      return (
+        items: page.data ?? const <FinancialAccountOutput>[],
+        totalPages: page.totalPages,
+      );
+    });
 
     return [
-      for (final item in output ?? const <FinancialAccountOutput>[])
+      for (final item in items)
         if (item.isDeleted ?? false)
           DeletedRecord(
             id: item.id ?? '',

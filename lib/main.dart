@@ -7,10 +7,13 @@
 /// screen holding financial data is built.
 library;
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_web_plugins/url_strategy.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'app/app.dart';
+import 'app/entry_location.dart';
 import 'core/config/instance_config.dart';
 import 'core/network/offline_capabilities.dart';
 import 'core/session/session_controller.dart';
@@ -19,15 +22,23 @@ import 'core/storage/token_store.dart';
 import 'features/session/ui/startup_gate.dart';
 
 Future<void> main() async {
+  // Route on the path, not the fragment (#154). The links Heimdall e-mails
+  // for this application — `/verify-email?token=…`, `/password-reset?token=…`,
+  // `/sign-up?code=…` — carry no fragment, so under Flutter's default hash
+  // strategy each resolved to `/` and lost its token or code; and
+  // docker/nginx.conf, which falls back to the app on any path and withholds
+  // the Referer by path, is written for these addresses. First, because the
+  // engine refuses a strategy once it has initialised; a no-op off the web.
+  usePathUrlStrategy();
   WidgetsFlutterBinding.ensureInitialized();
 
   final preferences = await SharedPreferencesStore.open();
 
   final container = ProviderContainer(
-    overrides: [
-      preferencesStoreProvider.overrideWithValue(preferences),
-      tokenStoreProvider.overrideWithValue(SecureTokenStore()),
-    ],
+    overrides: startupOverrides(
+      preferences: preferences,
+      tokens: SecureTokenStore(),
+    ),
   );
 
   // The instance has to be resolved before a client can be built against it,
@@ -47,3 +58,27 @@ Future<void> main() async {
     ),
   );
 }
+
+/// What start-up hands the application: the platform stores, and the address
+/// the application was opened at.
+///
+/// Called before [runApp], because it reads that address from the platform's
+/// default route, and on the web the engine forgets it — reports `/` instead —
+/// as soon as anything navigates, and the router is built only once the
+/// session is restored. Without the address handed over here, anything that
+/// navigated first — the start-up gate's screens did until #162 — would start
+/// the router at home, and every emailed link on the web
+/// (`/verify-email?token=…`, `/password-reset?token=…`, `/sign-up?code=…`)
+/// would open without its token or code (#154).
+List<Override> startupOverrides({
+  required PreferencesStore preferences,
+  required TokenStore tokens,
+}) => [
+  preferencesStoreProvider.overrideWithValue(preferences),
+  tokenStoreProvider.overrideWithValue(tokens),
+  entryLocationProvider.overrideWithValue(
+    EntryLocation.opened(
+      WidgetsBinding.instance.platformDispatcher.defaultRouteName,
+    ),
+  ),
+];

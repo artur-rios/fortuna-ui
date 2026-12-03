@@ -164,8 +164,9 @@ Two pipelines, each a single command, each rerun by CI and compared against what
 dart run tool/generate_api_client.dart
 ```
 
-Runs `swagger_parser` over `api/fortuna.json`, then `build_runner` inside the generated package to
-emit the `.g.dart` bodies, then `dart format` over the package — because the generators' own line
+Empties `packages/fortuna_api_client/lib`, runs `swagger_parser` over `api/fortuna.json` into it,
+then `build_runner` inside the generated package to emit the `.g.dart` bodies, then `dart format`
+over the package — because the generators' own line
 breaking differs from what a repository-root format would produce, and a difference there would fail
 the drift check for no real reason.
 
@@ -339,6 +340,34 @@ The routing rules and certificate configuration belong to the deployment platfor
 [yggdrasil](https://github.com/artur-rios/yggdrasil) (`stacks/fortuna-ui.proxy.yml` and
 `stacks/fortuna-api.proxy.yml`), which reads the host names and the build arguments from its own
 environment files (`/etc/yggdrasil/<environment>/fortuna-ui.env` on the VPS).
+
+**Emailed links.** The web build routes on the path, not the fragment
+([#154](https://github.com/artur-rios/fortuna-ui/issues/154)), so the link bases configured in Heimdall for
+Fortuna's scope are path URLs, with no `#/`:
+
+| Link | Base | Heimdall appends | Read by |
+| --- | --- | --- | --- |
+| Email verification | `https://<ui host>/verify-email` | `?token=…` | UC-09, UC-47 |
+| Password reset | `https://<ui host>/password-reset` | `?token=…` | UC-09 |
+| Invitation | `https://<ui host>/sign-up` | `?code=…&scope=…` | UC-48 |
+
+None of these paths is a file in the image: the `try_files` fallback in `docker/nginx.conf` serves
+`index.html` for each, and the application reads the path and query from the address. The same file's
+referrer map sends `Referrer-Policy: no-referrer` with `/password-reset` and `/verify-email`, so those pages'
+own requests do not carry the token in a `Referer`. A browser keeps that policy for the whole document, so on the
+web the application leaves those pages by loading the next one (sign-in or sign-up) as a new document, in place of
+the token page's history entry, and the pages after them get the default policy
+([#157](https://github.com/artur-rios/fortuna-ui/issues/157)); only a user already signed in, whom the route guard
+sends home within the same document, keeps `no-referrer` until the page is reloaded. `/sign-up` is deliberately
+not in that map: the sign-up page offers Google sign-in, and Google Identity Services needs the browser's default
+`strict-origin-when-cross-origin`, which `no-referrer` would withhold from it.
+
+An emailed link's token or code is in the request line, and the container logs it: the base image's
+`nginx.conf` writes every request to standard output in its `main` format, whose `"$request"` is the whole
+request line, query included, and `docker/nginx.conf` changes that only for `/healthz`. On `/sign-up`, whose
+referrer is not withheld, the page's first requests for its own scripts and assets also carry the code in
+their `Referer`, which the `main` format logs as `"$http_referer"`. The application takes the code out of the
+address once it has it. Heimdall's own web application, on the same base image, accepts the same trade-off.
 
 ### 6.4 Release
 

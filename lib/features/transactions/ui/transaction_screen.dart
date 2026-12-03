@@ -14,9 +14,9 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../core/format/supported_locales.dart';
 import '../../../core/network/offline_capabilities.dart';
@@ -489,12 +489,4 @@ class _Field extends StatelessWidget {
       ],
     ),
   );
-}
-
-/// A failure that the detail screen reports without losing the record.
-void showTransactionFailure(BuildContext context, Result<void> result) {
-  if (result case Failure(:final message)) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
-  }
 }

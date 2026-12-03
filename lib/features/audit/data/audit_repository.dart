@@ -8,11 +8,13 @@ library;
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:fortuna_api_client/export.dart';
+import 'package:fortuna_api_client/api.dart';
 import 'package:meta/meta.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../core/network/paging.dart';
 import '../../../core/result/result.dart';
+import '../../../core/time/clock.dart';
 
 /// Whether the attempt the entry records went through.
 ///
@@ -24,8 +26,9 @@ enum AuditResult {
   unknown;
 
   static AuditResult from(AuditOutcome? outcome) => switch (outcome) {
-    AuditOutcome.value1 => AuditResult.succeeded,
-    AuditOutcome.value2 => AuditResult.refused,
+    AuditOutcomeKnown(value: AuditOutcomeValue.succeeded) =>
+      AuditResult.succeeded,
+    AuditOutcomeKnown(value: AuditOutcomeValue.refused) => AuditResult.refused,
     _ => AuditResult.unknown,
   };
 }
@@ -62,10 +65,13 @@ class AuditEntry {
   final String? reason;
 }
 
-/// What the trail is filtered to (`step 3`).
+/// What the trail is filtered to (`step 3`), and which page of it is shown.
+///
+/// The trail grows with every write and never shrinks (`BR-41`), so it is
+/// read a page at a time, the way the transaction grid is (UC-25).
 @immutable
 class AuditFilter {
-  const AuditFilter({this.from, this.to, this.operation});
+  const AuditFilter({this.from, this.to, this.operation, this.pageNumber = 1});
 
   final DateTime? from;
   final DateTime? to;
@@ -73,12 +79,17 @@ class AuditFilter {
   /// The kind of action, as the API names it.
   final String? operation;
 
+  final int pageNumber;
+
+  /// Whether any filter narrows the trail. The page is a position, not a
+  /// filter.
   bool get isEmpty => from == null && to == null && operation == null;
 
   AuditFilter copyWith({
     DateTime? from,
     DateTime? to,
     String? operation,
+    int? pageNumber,
     bool clearFrom = false,
     bool clearTo = false,
     bool clearOperation = false,
@@ -86,34 +97,51 @@ class AuditFilter {
     from: clearFrom ? null : from ?? this.from,
     to: clearTo ? null : to ?? this.to,
     operation: clearOperation ? null : operation ?? this.operation,
+    pageNumber: pageNumber ?? this.pageNumber,
   );
+
+  @override
+  bool operator ==(Object other) =>
+      other is AuditFilter &&
+      other.from == from &&
+      other.to == to &&
+      other.operation == operation &&
+      other.pageNumber == pageNumber;
+
+  @override
+  int get hashCode => Object.hash(from, to, operation, pageNumber);
 }
 
 abstract interface class AuditRepository {
-  Future<Result<List<AuditEntry>>> read(AuditFilter filter);
+  /// The page [AuditFilter.pageNumber] of the entries matching [filter].
+  Future<Result<PagedList<AuditEntry>>> read(AuditFilter filter);
 }
 
 class HttpAuditRepository implements AuditRepository {
-  HttpAuditRepository(this._client);
+  HttpAuditRepository(this._client, {this._clock = systemClock});
 
-  factory HttpAuditRepository.fromDio(Dio dio) =>
-      HttpAuditRepository(AuditEntriesClient(dio));
+  factory HttpAuditRepository.fromDio(Dio dio, {Clock clock = systemClock}) =>
+      HttpAuditRepository(AuditEntriesClient(dio), clock: clock);
 
   final AuditEntriesClient _client;
+  final Clock _clock;
 
   @override
-  Future<Result<List<AuditEntry>>> read(AuditFilter filter) async {
+  Future<Result<PagedList<AuditEntry>>> read(AuditFilter filter) async {
     try {
-      final response = await _client.getApiAuditEntries(
-        from: filter.from,
-        to: filter.to,
+      final page = await _client.getApiAuditEntries(
+        // Instants, written as the 1.x client wrote them.
+        from: filter.from?.toIso8601String(),
+        to: filter.to?.toIso8601String(),
         operation: filter.operation,
+        pageNumber: filter.pageNumber,
+        pageSize: browsePageSize,
       );
 
       final entries = [
-        for (final entry in response.data ?? const <AuditEntryOutput>[])
+        for (final entry in page.data ?? const <AuditEntryOutput>[])
           AuditEntry(
-            occurredAt: entry.occurredAt ?? DateTime.now(),
+            occurredAt: entry.occurredAt ?? _clock(),
             operation: entry.operation ?? 'Unknown action',
             entityType: entry.entityType ?? 'Unknown record',
             result: AuditResult.from(entry.outcome),
@@ -122,18 +150,32 @@ class HttpAuditRepository implements AuditRepository {
           ),
       ];
 
-      // Reverse chronological, as step 4 requires. Sorted here rather than
-      // trusted: the order a reader depends on should not rest on an
-      // undocumented default.
+      // Reverse chronological, as step 4 requires. The API serves the pages
+      // newest first; each page is sorted here as well, so the order a reader
+      // depends on does not rest on the page alone.
       return Success(
-        entries..sort((a, b) => b.occurredAt.compareTo(a.occurredAt)),
+        PagedList(
+          items: entries..sort((a, b) => b.occurredAt.compareTo(a.occurredAt)),
+          // AF-05: the page the API answered with.
+          pageNumber: page.pageNumber ?? filter.pageNumber,
+          totalItems: page.totalItems ?? entries.length,
+          totalPages: page.totalPages ?? 1,
+        ),
       );
     } on DioException catch (exception) {
-      return failureFromDioException<List<AuditEntry>>(exception);
+      return failureFromDioException<PagedList<AuditEntry>>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<PagedList<AuditEntry>>(
+        error,
+        stackTrace,
+      );
     }
   }
 }
 
 final auditRepositoryProvider = Provider<AuditRepository>(
-  (ref) => HttpAuditRepository.fromDio(ref.watch(dioProvider)),
+  (ref) => HttpAuditRepository.fromDio(
+    ref.watch(dioProvider),
+    clock: ref.watch(clockProvider),
+  ),
 );

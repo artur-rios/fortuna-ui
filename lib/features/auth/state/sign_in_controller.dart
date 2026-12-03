@@ -21,6 +21,8 @@ import '../../../core/session/session_controller.dart';
 import '../../../core/session/token_claims.dart';
 import '../data/credentials_repository.dart';
 import '../data/google_identity.dart';
+import '../data/registration_repository.dart'
+    show invitationCodeToSend, maximumInvitationCodeLength;
 
 /// Where the sign-in form is in its work.
 @immutable
@@ -67,15 +69,30 @@ final class SignInRefused extends SignInFormState {
   final String reason;
 }
 
-/// `AF-04`: the instance could not be reached, and a retry is offered.
-@immutable
-final class SignInUnreachable extends SignInFormState {
-  const SignInUnreachable(this.reason);
+/// Which way of signing in an attempt took, so that a retry repeats it.
+enum SignInAttempt {
+  /// The email address and password of the form (`UC-03`).
+  password,
 
-  final String reason;
+  /// Google's ID token, exchanged with the API (`UC-05`).
+  google,
 }
 
-/// `AF-06`: the API refused because the address is unverified.
+/// `AF-04` (`UC-03`), `AF-06` (`UC-05`): the instance could not be reached,
+/// and a retry is offered.
+///
+/// [attempt] is what the retry repeats, and all it says: not the credential,
+/// not Google's token, not the invitation code. A password retry submits
+/// what the form holds then; a Google retry asks Google again (`#159`).
+@immutable
+final class SignInUnreachable extends SignInFormState {
+  const SignInUnreachable(this.reason, this.attempt);
+
+  final String reason;
+  final SignInAttempt attempt;
+}
+
+/// `AF-06` (`UC-03`): the API refused because the address is unverified.
 @immutable
 final class SignInNeedsVerification extends SignInFormState {
   const SignInNeedsVerification(this.reason);
@@ -147,7 +164,10 @@ class SignInController extends Notifier<SignInFormState> {
         state = switch (kind) {
           // AF-04. The credential is not kept for the retry — the user types it
           // again, which is the price of not holding a password in memory.
-          FailureKind.unreachable => SignInUnreachable(message),
+          FailureKind.unreachable => SignInUnreachable(
+            message,
+            SignInAttempt.password,
+          ),
           // AF-06. Presented as the API worded it, with the verification path
           // offered alongside rather than instead.
           FailureKind.forbidden => SignInNeedsVerification(message),
@@ -186,9 +206,27 @@ class SignInController extends Notifier<SignInFormState> {
   ///
   /// Only ever called where the option was offered, which is only where this
   /// build carries a client id (`AF-04`).
-  Future<void> signInWithGoogle() async {
+  ///
+  /// From the sign-up screen, [invitationCode] is the code field's, sent
+  /// along under the form's rules (`UC-48 AF-07`, `FR-SE-34`): trimmed, not at
+  /// all when blank, and refused here, before Google is asked, when longer
+  /// than an instance ever issues. A missing code is not refused: a Google
+  /// user who already has an account signs in without one, and the API says
+  /// so itself where a first sign-in needs one (`UC-48 AF-09`). Like the
+  /// password, the code is an argument only and is held nowhere.
+  Future<void> signInWithGoogle({String? invitationCode}) async {
     final google = ref.read(googleIdentityServiceProvider);
     if (google == null) return;
+
+    final code = invitationCodeToSend(invitationCode);
+    // A guard: the sign-up screen refuses such a code first, and sign-in
+    // sends none.
+    if (code != null && code.length > maximumInvitationCodeLength) {
+      state = const SignInInvalid(
+        'Use the code as it appears in your invitation.',
+      );
+      return;
+    }
 
     state = const SignInSubmitting();
 
@@ -211,14 +249,17 @@ class SignInController extends Notifier<SignInFormState> {
 
         final result = await ref
             .read(credentialsRepositoryProvider)
-            .exchangeGoogleIdToken(idToken);
+            .exchangeGoogleIdToken(idToken, invitationCode: code);
 
         switch (result) {
-          // AF-03 and AF-05: the API's own reason, unaltered.
+          // AF-03 and AF-05: the API's own reason, unaltered. AF-06: an
+          // instance out of reach is offered a retry, of Google and not of
+          // the password form beside it. Neither the token nor the code is
+          // kept for it: the retry asks Google again.
           case Failure<SignInGranted>(:final message, :final kind):
             ref.read(sessionProvider.notifier).challengeAbandoned();
             state = kind == FailureKind.unreachable
-                ? SignInUnreachable(message)
+                ? SignInUnreachable(message, SignInAttempt.google)
                 : SignInRefused(message);
 
           case Success<SignInGranted>(:final value):

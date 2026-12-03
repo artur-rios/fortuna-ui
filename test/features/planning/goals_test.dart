@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:decimal/decimal.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -9,13 +8,20 @@ import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/format/money.dart';
 import 'package:fortuna_ui/core/format/money_parser.dart';
 import 'package:fortuna_ui/core/result/result.dart';
+import 'package:fortuna_ui/core/session/session_teardown.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
+import 'package:fortuna_ui/core/time/clock.dart';
+import 'package:fortuna_ui/features/holdings/data/account_repository.dart';
+import 'package:fortuna_ui/features/holdings/data/investment_repository.dart';
 import 'package:fortuna_ui/features/planning/data/goal_repository.dart';
 import 'package:fortuna_ui/features/planning/state/goal_providers.dart';
 import 'package:fortuna_ui/features/planning/ui/goals_screen.dart';
 import 'package:fortuna_ui/features/preferences/data/currency_repository.dart';
+import 'package:material_ui/material_ui.dart';
 
-import '../holdings/accounts_test.dart' show FakeCurrencies;
+import '../holdings/accounts_test.dart'
+    show FakeAccounts, FakeCurrencies, account;
+import '../holdings/investments_test.dart' show FakeInvestments, investment;
 
 class FakeGoals implements GoalRepository {
   FakeGoals({this.onList, this.onCreate, this.onUpdate, this.onDelete});
@@ -53,6 +59,8 @@ class FakeGoals implements GoalRepository {
       'targetAmount': targetAmount,
       'currencyCode': currencyCode,
       'targetDate': targetDate,
+      'accountIds': accountIds,
+      'investmentIds': investmentIds,
     });
     return onCreate?.call() ?? const Success(null);
   }
@@ -67,7 +75,15 @@ class FakeGoals implements GoalRepository {
     List<String> accountIds = const [],
     List<String> investmentIds = const [],
   }) async {
-    updated.add({'id': id, 'name': name, 'targetAmount': targetAmount});
+    updated.add({
+      'id': id,
+      'name': name,
+      'targetAmount': targetAmount,
+      'currencyCode': currencyCode,
+      'targetDate': targetDate,
+      'accountIds': accountIds,
+      'investmentIds': investmentIds,
+    });
     return onUpdate?.call() ?? const Success(null);
   }
 
@@ -76,6 +92,16 @@ class FakeGoals implements GoalRepository {
     deleted.add(id);
     return onDelete?.call() ?? const Success(null);
   }
+}
+
+/// A currency list the instance cannot supply.
+class _UnavailableCurrencies implements CurrencyRepository {
+  @override
+  Future<Result<List<SupportedCurrency>>> listSupported() async =>
+      const Failure(
+        message: 'Currencies could not be read.',
+        kind: FailureKind.serverError,
+      );
 }
 
 /// Answers only when the test lets it, so the loading state is observable.
@@ -99,6 +125,8 @@ Goal goal({
   DateTime? targetDate,
   bool withProgress = true,
   List<String> accountNames = const [],
+  List<String> accountIds = const [],
+  List<String> investmentIds = const [],
 }) => Goal(
   id: id,
   name: name,
@@ -106,6 +134,8 @@ Goal goal({
   targetDate: targetDate ?? DateTime(2027),
   accountNames: accountNames,
   investmentNames: const [],
+  accountIds: accountIds,
+  investmentIds: investmentIds,
   progress: withProgress
       ? GoalProgress(
           currentAmount: saved == null ? null : Money.parse(saved, 'BRL'),
@@ -132,6 +162,9 @@ ProviderContainer containerWith(FakeGoals fake) {
 Future<void> pumpGoals(
   WidgetTester tester,
   FakeGoals fake, {
+  CurrencyRepository? currencies,
+  AccountRepository? accounts,
+  InvestmentRepository? investments,
   List<Override> extra = const [],
 }) async {
   tester.view.physicalSize = const Size(1000, 2400);
@@ -142,7 +175,16 @@ Future<void> pumpGoals(
     ProviderScope(
       overrides: [
         goalRepositoryProvider.overrideWithValue(fake),
-        currencyRepositoryProvider.overrideWithValue(FakeCurrencies()),
+        currencyRepositoryProvider.overrideWithValue(
+          currencies ?? FakeCurrencies(),
+        ),
+        // One of each to choose from, unless a test says otherwise.
+        accountRepositoryProvider.overrideWithValue(
+          accounts ?? FakeAccounts(onList: () => Success([account()])),
+        ),
+        investmentRepositoryProvider.overrideWithValue(
+          investments ?? FakeInvestments(onList: () => Success([investment()])),
+        ),
         preferencesStoreProvider.overrideWithValue(InMemoryPreferencesStore()),
         ...extra,
       ],
@@ -255,10 +297,12 @@ void main() {
       String name = 'New laptop',
       String amountText = '5000.00',
       DateTime? targetDate,
+      int holdingCount = 1,
     }) => GoalRules.validate(
       name: name,
       amountText: amountText,
       targetDate: targetDate ?? DateTime(2026, 12),
+      holdingCount: holdingCount,
       now: now,
       isReadableAmount: (text) => parser.parse(text) != null,
       isPositiveAmount: parser.isPositive,
@@ -316,12 +360,20 @@ void main() {
           name: 'New laptop',
           amountText: '5000.00',
           targetDate: null,
+          holdingCount: 1,
           now: now,
           isReadableAmount: (text) => parser.parse(text) != null,
           isPositiveAmount: parser.isPositive,
         ),
         GoalProblem.missingTargetDate,
       );
+    });
+
+    test('Given no account or investment to track '
+        'When it is validated '
+        'Then it is refused, since there is nothing to measure progress '
+        'by (AF-07)', () {
+      expect(validate(holdingCount: 0), GoalProblem.missingHoldings);
     });
 
     test('Given every problem '
@@ -355,6 +407,26 @@ void main() {
         ),
       );
     });
+
+    test('Given goals read in a session '
+        'When the session ends '
+        'Then they are forgotten and read afresh next time', () async {
+      var reads = 0;
+      final fake = FakeGoals(
+        onList: () {
+          reads++;
+          return Success([goal()]);
+        },
+      );
+      final container = containerWith(fake);
+      await container.read(goalsProvider.future);
+
+      await container.read(sessionTeardownProvider).runAll();
+      await container.read(goalsProvider.future);
+
+      expect(container.read(sessionTeardownProvider).registered, ['goals']);
+      expect(reads, 2);
+    });
   });
 
   group('GoalActions', () {
@@ -385,6 +457,87 @@ void main() {
 
       expect(fake.deleted, ['g1']);
     });
+
+    test('Given an existing goal '
+        'When it is updated '
+        'Then every field reaches the repository and the list is read '
+        'again for the progress the API recomputed', () async {
+      var reads = 0;
+      final fake = FakeGoals(
+        onList: () {
+          reads++;
+          return Success([goal()]);
+        },
+      );
+      final container = containerWith(fake);
+      await container.read(goalsProvider.future);
+
+      final result = await container
+          .read(goalActionsProvider)
+          .update(
+            id: 'g1',
+            name: 'Faster laptop',
+            targetAmount: '6000.50',
+            currencyCode: 'BRL',
+            targetDate: DateTime(2028),
+            accountIds: const ['a1'],
+            investmentIds: const ['i1'],
+          );
+      await container.read(goalsProvider.future);
+
+      expect(result, const Success<void>(null));
+      expect(fake.updated.single, {
+        'id': 'g1',
+        'name': 'Faster laptop',
+        'targetAmount': '6000.50',
+        'currencyCode': 'BRL',
+        'targetDate': DateTime(2028),
+        'accountIds': ['a1'],
+        'investmentIds': ['i1'],
+      });
+      expect(reads, 2);
+    });
+
+    test(
+      'Given the API refuses an update '
+      'When it is carried back '
+      'Then the refusal is returned and the list is not read again',
+      () async {
+        var reads = 0;
+        final fake = FakeGoals(
+          onList: () {
+            reads++;
+            return Success([goal()]);
+          },
+          onUpdate: () => const Failure(
+            message: 'A goal with that name already exists.',
+            kind: FailureKind.conflict,
+          ),
+        );
+        final container = containerWith(fake);
+        await container.read(goalsProvider.future);
+
+        final result = await container
+            .read(goalActionsProvider)
+            .update(
+              id: 'g1',
+              name: 'New laptop',
+              targetAmount: '5000.00',
+              currencyCode: 'BRL',
+              targetDate: DateTime(2028),
+            );
+        await container.read(goalsProvider.future);
+
+        expect(
+          result,
+          const Failure<void>(
+            message: 'A goal with that name already exists.',
+            kind: FailureKind.conflict,
+          ),
+        );
+        expect(reads, 1);
+      },
+    );
   });
 
   group('GoalsScreen', () {
@@ -528,6 +681,28 @@ void main() {
       expect(find.byKey(const Key('goals.saved.g1')), findsOneWidget);
     });
 
+    testWidgets('Given a goal due yesterday and one due today by the clock '
+        'When they are listed '
+        'Then only the one due yesterday is shown as elapsed (AF-04)', (
+      tester,
+    ) async {
+      await pumpGoals(
+        tester,
+        FakeGoals(
+          onList: () => Success([
+            goal(id: 'g1', targetDate: DateTime(2031, 3, 9)),
+            goal(id: 'g2', targetDate: DateTime(2031, 3, 10)),
+          ]),
+        ),
+        extra: [
+          clockProvider.overrideWithValue(() => DateTime(2031, 3, 10, 23, 59)),
+        ],
+      );
+
+      expect(find.byKey(const Key('goals.elapsed.g1')), findsOneWidget);
+      expect(find.byKey(const Key('goals.elapsed.g2')), findsNothing);
+    });
+
     testWidgets('Given an elapsed goal that was reached '
         'When it is listed '
         'Then it says the target was met', (tester) async {
@@ -553,6 +728,42 @@ void main() {
 
       expect(find.byKey(const Key('goals.elapsed.g1')), findsNothing);
     });
+
+    testWidgets('Given a goal tracked from accounts '
+        'When it is listed '
+        'Then the accounts it draws from are named', (tester) async {
+      await pumpGoals(
+        tester,
+        FakeGoals(
+          onList: () => Success([
+            goal(accountNames: const ['Everyday', 'Savings']),
+          ]),
+        ),
+      );
+
+      expect(find.text('From Everyday, Savings'), findsOneWidget);
+    });
+
+    testWidgets('Given a goal tracked from nothing in particular '
+        'When it is listed '
+        'Then no source line is shown', (tester) async {
+      await pumpGoals(tester, FakeGoals(onList: () => Success([goal()])));
+
+      expect(find.textContaining(RegExp('^From ')), findsNothing);
+    });
+
+    testWidgets('Given goals already listed '
+        'When the new-goal button is pressed '
+        'Then an empty editor opens', (tester) async {
+      await pumpGoals(tester, FakeGoals(onList: () => Success([goal()])));
+
+      await tester.tap(find.byKey(const Key('goals.add')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.byKey(const Key('goalEditor.currency')), findsOneWidget);
+      expect(find.byKey(const Key('goalEditor.delete')), findsNothing);
+    });
   });
 
   group('GoalEditor', () {
@@ -561,9 +772,22 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    // Typed rather than accepted as the picker's default: the default is
+    // tomorrow by the real clock, and a run that crosses midnight between
+    // opening the picker and saving would submit a target date that is
+    // today by then, which the rule refuses (AF-02).
     Future<void> chooseTargetDate(WidgetTester tester) async {
       await tester.tap(find.byKey(const Key('goalEditor.targetDate')));
       await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.edit_outlined));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(InputDatePickerFormField),
+          matching: find.byType(TextField),
+        ),
+        '03/01/2099',
+      );
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
     }
@@ -650,12 +874,104 @@ void main() {
       await tester.tap(find.text('BRL').last);
       await tester.pumpAndSettle();
       await chooseTargetDate(tester);
+      await tester.tap(find.byKey(const Key('goalEditor.account.a1')));
+      await tester.tap(find.byKey(const Key('goalEditor.investment.i1')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('goalEditor.save')));
       await tester.pumpAndSettle();
 
       expect(fake.created.single['targetAmount'], '5000');
       expect(fake.created.single['name'], 'New laptop');
       expect(fake.created.single['currencyCode'], 'BRL');
+      expect(fake.created.single['targetDate'], DateTime(2099, 3));
+      expect(fake.created.single['accountIds'], ['a1']);
+      expect(fake.created.single['investmentIds'], ['i1']);
+    });
+
+    testWidgets('Given a new goal with no account or investment chosen '
+        'When it is submitted '
+        'Then it is refused in the form and nothing is sent (AF-07)', (
+      tester,
+    ) async {
+      final fake = FakeGoals(onList: () => const Success([]));
+
+      await pumpGoals(tester, fake);
+      await openEditor(tester);
+      await tester.enterText(
+        find.byKey(const Key('goalEditor.name')),
+        'New laptop',
+      );
+      await tester.enterText(
+        find.byKey(const Key('goalEditor.amount')),
+        '5000.00',
+      );
+      await tester.tap(find.byKey(const Key('goalEditor.currency')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('BRL').last);
+      await tester.pumpAndSettle();
+      await chooseTargetDate(tester);
+      await tester.tap(find.byKey(const Key('goalEditor.save')));
+      await tester.pumpAndSettle();
+
+      expect(find.text(GoalProblem.missingHoldings.message), findsOneWidget);
+      expect(fake.created, isEmpty);
+    });
+
+    testWidgets('Given no account or investment exists '
+        'When a new goal is started '
+        'Then the editor says one is needed first (AF-08)', (tester) async {
+      await pumpGoals(
+        tester,
+        FakeGoals(onList: () => const Success([])),
+        accounts: FakeAccounts(onList: () => const Success([])),
+        investments: FakeInvestments(onList: () => const Success([])),
+      );
+      await openEditor(tester);
+
+      expect(find.byKey(const Key('goalEditor.noHoldings')), findsOneWidget);
+    });
+
+    testWidgets('Given a deleted account '
+        'When a new goal is started '
+        'Then it is not offered to track', (tester) async {
+      await pumpGoals(
+        tester,
+        FakeGoals(onList: () => const Success([])),
+        accounts: FakeAccounts(
+          onList: () => Success([
+            account(),
+            account(id: 'a2', name: 'Closed', isDeleted: true),
+          ]),
+        ),
+      );
+      await openEditor(tester);
+
+      expect(find.byKey(const Key('goalEditor.account.a1')), findsOneWidget);
+      expect(find.byKey(const Key('goalEditor.account.a2')), findsNothing);
+    });
+
+    testWidgets('Given the accounts cannot be read '
+        'When a new goal is started '
+        'Then the editor says so instead of offering nothing to choose', (
+      tester,
+    ) async {
+      await pumpGoals(
+        tester,
+        FakeGoals(onList: () => const Success([])),
+        accounts: FakeAccounts(
+          onList: () => const Failure(
+            message: 'Accounts could not be read.',
+            kind: FailureKind.serverError,
+          ),
+        ),
+      );
+      await openEditor(tester);
+
+      expect(
+        find.byKey(const Key('goalEditor.holdingsFailed')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('goalEditor.noHoldings')), findsNothing);
     });
 
     testWidgets('Given an existing goal '
@@ -698,12 +1014,197 @@ void main() {
       await tester.tap(find.text('BRL').last);
       await tester.pumpAndSettle();
       await chooseTargetDate(tester);
+      await tester.tap(find.byKey(const Key('goalEditor.account.a1')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('goalEditor.save')));
       await tester.pumpAndSettle();
 
       expect(
         find.text('A goal with that name already exists.'),
         findsOneWidget,
+      );
+    });
+
+    testWidgets('Given a new goal with no currency chosen '
+        'When it is submitted '
+        'Then it is refused in the form and nothing is sent', (tester) async {
+      final fake = FakeGoals(onList: () => const Success([]));
+
+      await pumpGoals(tester, fake);
+      await openEditor(tester);
+      await tester.enterText(
+        find.byKey(const Key('goalEditor.name')),
+        'New laptop',
+      );
+      await tester.enterText(
+        find.byKey(const Key('goalEditor.amount')),
+        '5000.00',
+      );
+      await chooseTargetDate(tester);
+      await tester.tap(find.byKey(const Key('goalEditor.account.a1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('goalEditor.save')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Choose the currency this goal is set in.'),
+        findsOneWidget,
+      );
+      expect(fake.created, isEmpty);
+    });
+
+    testWidgets('Given the supported currencies cannot be read '
+        'When a new goal is started '
+        'Then the editor says so instead of offering an empty picker', (
+      tester,
+    ) async {
+      await pumpGoals(
+        tester,
+        FakeGoals(onList: () => const Success([])),
+        currencies: _UnavailableCurrencies(),
+      );
+      await openEditor(tester);
+
+      expect(
+        find.text(
+          'The supported currencies could not be read: '
+          'Currencies could not be read.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('goalEditor.currency')), findsNothing);
+    });
+
+    testWidgets('Given an existing goal '
+        'When its name and target are changed and saved '
+        'Then the update keeps its id, currency and date and the editor '
+        'closes', (tester) async {
+      final fake = FakeGoals(
+        onList: () => Success([
+          goal(targetDate: DateTime(2099, 6, 30), accountIds: ['a1']),
+        ]),
+      );
+
+      await pumpGoals(tester, fake);
+      await tester.tap(find.byKey(const Key('goals.item.g1')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('goalEditor.name')),
+        '  Faster laptop  ',
+      );
+      await tester.enterText(
+        find.byKey(const Key('goalEditor.amount')),
+        '6000',
+      );
+      await tester.tap(find.byKey(const Key('goalEditor.save')));
+      await tester.pumpAndSettle();
+
+      expect(fake.created, isEmpty);
+      expect(fake.updated.single, {
+        'id': 'g1',
+        'name': 'Faster laptop',
+        'targetAmount': '6000',
+        'currencyCode': 'BRL',
+        'targetDate': DateTime(2099, 6, 30),
+        'accountIds': ['a1'],
+        'investmentIds': const <String>[],
+      });
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testWidgets('Given an existing goal drawing on an account and an '
+        'investment '
+        'When it is edited and saved '
+        'Then what it draws on is sent back, so the edit keeps it (UC-29)', (
+      tester,
+    ) async {
+      final fake = FakeGoals(
+        onList: () => Success([
+          goal(
+            targetDate: DateTime(2099, 6, 30),
+            accountIds: ['a1'],
+            investmentIds: ['i1'],
+          ),
+        ]),
+      );
+
+      await pumpGoals(tester, fake);
+      await tester.tap(find.byKey(const Key('goals.item.g1')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('goalEditor.amount')),
+        '6000',
+      );
+      await tester.tap(find.byKey(const Key('goalEditor.save')));
+      await tester.pumpAndSettle();
+
+      expect(fake.updated.single['accountIds'], ['a1']);
+      expect(fake.updated.single['investmentIds'], ['i1']);
+    });
+
+    testWidgets('Given an existing goal tracking an account '
+        'When an investment is added, the account dropped and it is saved '
+        'Then the update names only the investment', (tester) async {
+      final fake = FakeGoals(
+        onList: () => Success([
+          goal(targetDate: DateTime(2099, 6, 30), accountIds: ['a1']),
+        ]),
+      );
+
+      await pumpGoals(tester, fake);
+      await tester.tap(find.byKey(const Key('goals.item.g1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('goalEditor.investment.i1')));
+      await tester.tap(find.byKey(const Key('goalEditor.account.a1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('goalEditor.save')));
+      await tester.pumpAndSettle();
+
+      expect(fake.updated.single['accountIds'], isEmpty);
+      expect(fake.updated.single['investmentIds'], ['i1']);
+    });
+
+    testWidgets('Given an existing goal '
+        'When it is deleted '
+        'Then the deletion is sent and the editor closes', (tester) async {
+      final fake = FakeGoals(onList: () => Success([goal()]));
+
+      await pumpGoals(tester, fake);
+      await tester.tap(find.byKey(const Key('goals.item.g1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('goalEditor.delete')));
+      await tester.pumpAndSettle();
+
+      expect(fake.deleted, ['g1']);
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testWidgets('Given the API refuses a deletion '
+        'When it is attempted '
+        "Then the API's reason is shown and the editor stays usable", (
+      tester,
+    ) async {
+      final fake = FakeGoals(
+        onList: () => Success([goal()]),
+        onDelete: () => const Failure(
+          message: 'That goal could not be deleted.',
+          kind: FailureKind.serverError,
+        ),
+      );
+
+      await pumpGoals(tester, fake);
+      await tester.tap(find.byKey(const Key('goals.item.g1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('goalEditor.delete')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('That goal could not be deleted.'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(
+        tester
+            .widget<TextButton>(find.byKey(const Key('goalEditor.delete')))
+            .onPressed,
+        isNotNull,
       );
     });
   });

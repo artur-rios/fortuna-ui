@@ -8,8 +8,9 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../state/session_restore_controller.dart';
 
@@ -57,9 +58,8 @@ class _RestoringScreen extends StatelessWidget {
   const _RestoringScreen();
 
   @override
-  Widget build(BuildContext context) => const MaterialApp(
-    debugShowCheckedModeBanner: false,
-    home: Scaffold(
+  Widget build(BuildContext context) => _StartupApp(
+    builder: (context) => const Scaffold(
       body: Center(
         child: SizedBox(
           width: 32,
@@ -86,9 +86,8 @@ class _FailedScreen extends StatelessWidget {
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    debugShowCheckedModeBanner: false,
-    home: Scaffold(
+  Widget build(BuildContext context) => _StartupApp(
+    builder: (context) => Scaffold(
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
@@ -115,6 +114,60 @@ class _FailedScreen extends StatelessWidget {
           ),
         ),
       ),
+    ),
+  );
+}
+
+/// What the start-up screens are shown in: a [MaterialApp] for its theme,
+/// media query, localizations, shortcuts and scaffold messenger, given a
+/// [MaterialApp.builder] and no home or routes, so that it builds no
+/// [Navigator] (#162).
+///
+/// An application's Navigator starts at the platform's default route, which is
+/// the address the application was opened at: an emailed link with its token
+/// (`/verify-email?token=…`). A debug build logs that address when no route
+/// matches it, token and all; and on the web the Navigator switches the
+/// browser to its single-entry history and reports its route, which leaves a
+/// stray history entry at `/` on every load. These screens are not places
+/// anyone navigates to, so they have no route to start at or report.
+///
+/// What the Navigator gave them is put back by hand where they need it: the
+/// focus scope [WidgetsApp] wraps around its Navigator, which autofocuses, so
+/// that Tab reaches Retry and Enter or Space presses it; and the edge
+/// behaviour a page's route gives it, leaving the Flutter view on the web.
+/// Without a Navigator there is also no [Overlay], so nothing that needs one
+/// may be added to these screens: a [Tooltip], an [IconButton] with a
+/// tooltip, a menu, a dialog or [SelectableText].
+class _StartupApp extends StatefulWidget {
+  const _StartupApp({required this.builder});
+
+  final WidgetBuilder builder;
+
+  @override
+  State<_StartupApp> createState() => _StartupAppState();
+}
+
+class _StartupAppState extends State<_StartupApp> {
+  final _focus = FocusScopeNode(
+    debugLabel: 'Start-up screen',
+    traversalEdgeBehavior: kIsWeb
+        ? TraversalEdgeBehavior.leaveFlutterView
+        : TraversalEdgeBehavior.closedLoop,
+  );
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    debugShowCheckedModeBanner: false,
+    builder: (context, _) => FocusScope(
+      node: _focus,
+      autofocus: true,
+      child: Builder(builder: widget.builder),
     ),
   );
 }

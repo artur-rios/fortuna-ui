@@ -7,11 +7,13 @@ library;
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:fortuna_api_client/export.dart';
+import 'package:fortuna_api_client/api.dart';
 import 'package:meta/meta.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../core/network/paging.dart';
 import '../../../core/result/result.dart';
+import '../../../core/time/clock.dart';
 
 /// Where a job has got to.
 ///
@@ -29,10 +31,13 @@ enum JobState {
   unknown;
 
   static JobState from(ImportJobStatus? status) => switch (status) {
-    ImportJobStatus.value1 => JobState.pending,
-    ImportJobStatus.value2 => JobState.running,
-    ImportJobStatus.value3 => JobState.completed,
-    ImportJobStatus.value4 => JobState.failed,
+    ImportJobStatusKnown(value: ImportJobStatusValue.pending) =>
+      JobState.pending,
+    ImportJobStatusKnown(value: ImportJobStatusValue.running) =>
+      JobState.running,
+    ImportJobStatusKnown(value: ImportJobStatusValue.completed) =>
+      JobState.completed,
+    ImportJobStatusKnown(value: ImportJobStatusValue.failed) => JobState.failed,
     _ => JobState.unknown,
   };
 
@@ -80,7 +85,18 @@ class ImportJob {
 }
 
 abstract interface class ImportJobRepository {
-  Future<Result<List<ImportJob>>> list();
+  /// One page of the user's jobs, newest first.
+  ///
+  /// Jobs accumulate with every import and synchronization, so they are read
+  /// a page at a time, the way the transaction grid is (UC-25).
+  Future<Result<PagedList<ImportJob>>> page(int pageNumber);
+
+  /// Every job still pending or running, wherever it sits in the full list.
+  ///
+  /// What `UC-31 AF-06` needs: whether a connection already has a
+  /// synchronization going cannot depend on which page that job is on.
+  Future<Result<List<ImportJob>>> unfinished();
+
   Future<Result<ImportJob>> read(String id);
 
   /// Starts a fresh job from a failed one (`AF-03`).
@@ -88,30 +104,84 @@ abstract interface class ImportJobRepository {
 }
 
 class HttpImportJobRepository implements ImportJobRepository {
-  HttpImportJobRepository(this._client);
+  HttpImportJobRepository(this._client, {this._clock = systemClock});
 
-  factory HttpImportJobRepository.fromDio(Dio dio) =>
-      HttpImportJobRepository(ImportJobsClient(dio));
+  factory HttpImportJobRepository.fromDio(
+    Dio dio, {
+    Clock clock = systemClock,
+  }) => HttpImportJobRepository(ImportJobsClient(dio), clock: clock);
 
   final ImportJobsClient _client;
+  final Clock _clock;
 
   @override
-  Future<Result<List<ImportJob>>> list() async {
+  Future<Result<PagedList<ImportJob>>> page(int pageNumber) async {
     try {
-      final response = await _client.getApiImportJobs();
-      return Success([
-        for (final job in response.data ?? const <ImportJobOutput>[])
-          _from(job),
-      ]);
+      final page = await _client.getApiImportJobs(
+        // Newest first, asked for rather than left to the API's default.
+        sortBy: 'CreatedAt',
+        descending: true,
+        pageNumber: pageNumber,
+        pageSize: browsePageSize,
+      );
+      final jobs = [
+        for (final job in page.data ?? const <ImportJobOutput>[]) _from(job),
+      ];
+
+      return Success(
+        PagedList(
+          items: jobs,
+          // UC-25 AF-05: the page the API answered with.
+          pageNumber: page.pageNumber ?? pageNumber,
+          totalItems: page.totalItems ?? jobs.length,
+          totalPages: page.totalPages ?? 1,
+        ),
+      );
+    } on DioException catch (exception) {
+      return failureFromDioException<PagedList<ImportJob>>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<PagedList<ImportJob>>(
+        error,
+        stackTrace,
+      );
+    }
+  }
+
+  @override
+  Future<Result<List<ImportJob>>> unfinished() async {
+    try {
+      // The API filters by one state at a time; these two are few, so each
+      // is read whole.
+      final jobs = <ImportJobOutput>[
+        for (final status in const [
+          ImportJobStatus.pending,
+          ImportJobStatus.running,
+        ])
+          ...await readEveryPage((pageNumber, pageSize) async {
+            final page = await _client.getApiImportJobs(
+              status: status,
+              pageNumber: pageNumber,
+              pageSize: pageSize,
+            );
+            return (
+              items: page.data ?? const <ImportJobOutput>[],
+              totalPages: page.totalPages,
+            );
+          }),
+      ];
+
+      return Success([for (final job in jobs) _from(job)]);
     } on DioException catch (exception) {
       return failureFromDioException<List<ImportJob>>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<List<ImportJob>>(error, stackTrace);
     }
   }
 
   @override
   Future<Result<ImportJob>> read(String id) async {
     try {
-      final response = await _client.getApiImportJobsId(id: id);
+      final response = await _client.getApiImportJobsById(id: id);
       final job = response.data;
 
       if (job == null) {
@@ -126,16 +196,20 @@ class HttpImportJobRepository implements ImportJobRepository {
       return Success(_from(job));
     } on DioException catch (exception) {
       return failureFromDioException<ImportJob>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<ImportJob>(error, stackTrace);
     }
   }
 
   @override
   Future<Result<void>> retry(String id) async {
     try {
-      await _client.postApiImportJobsIdRetry(id: id);
+      await _client.postApiImportJobsByIdRetry(id: id);
       return const Success(null);
     } on DioException catch (exception) {
       return failureFromDioException<void>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<void>(error, stackTrace);
     }
   }
 
@@ -146,12 +220,15 @@ class HttpImportJobRepository implements ImportJobRepository {
     imported: output.importedCount ?? 0,
     duplicates: output.duplicateCount ?? 0,
     rejected: output.rejectedCount ?? 0,
-    startedAt: output.createdAt ?? DateTime.now(),
+    startedAt: output.createdAt ?? _clock(),
     failureReason: output.failureReason,
     connectionId: output.connectionId,
   );
 }
 
 final importJobRepositoryProvider = Provider<ImportJobRepository>(
-  (ref) => HttpImportJobRepository.fromDio(ref.watch(dioProvider)),
+  (ref) => HttpImportJobRepository.fromDio(
+    ref.watch(dioProvider),
+    clock: ref.watch(clockProvider),
+  ),
 );

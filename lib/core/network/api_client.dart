@@ -11,6 +11,8 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:json_annotation/json_annotation.dart'
+    show BadKeyException, CheckedFromJsonException;
 
 import '../bindings/core_dispatcher.dart';
 import '../config/instance_config.dart';
@@ -19,10 +21,11 @@ import '../session/session.dart';
 import '../session/session_controller.dart';
 import '../storage/token_store.dart';
 import 'date_only_fields.dart';
+import 'explicit_nulls.dart';
 import 'ffi_transport.dart';
 
 /// Routes a caller reaches without a session (`UC-03`, `UC-04`, `UC-05`, `UC-09`,
-/// `UC-47`). A 401 from one of them is the API refusing what was submitted — a
+/// `UC-47`, `UC-48`). A 401 from one of them is the API refusing what was submitted — a
 /// password, a code, a confirmation — never the API rejecting a session token,
 /// so it must not end the session (`FR-SE-19` is about the latter).
 ///
@@ -37,6 +40,8 @@ const anonymousAuthPaths = <String>{
   '/api/auth/password-reset',
   '/api/auth/verify-email',
   '/api/auth/register',
+  '/api/auth/registration-mode',
+  '/api/auth/invitations/check',
 };
 
 /// Builds the application's `dio` instance.
@@ -85,12 +90,20 @@ class ApiClientFactory {
           if (token != null && token.isNotEmpty) {
             options.headers['Authorization'] = 'Bearer $token';
           }
-          // Calendar dates in the contract's own shape, on either transport
-          // (see date_only_fields.dart).
-          if (options.data is Map || options.data is List) {
-            options.data = normalizeDateOnlyFields(options.data);
-          }
           handler.next(options);
+        },
+        onResponse: (response, handler) {
+          // A success with no body (a 204, or a 200 with nothing in it) to a
+          // call that reads the API's envelope: the generated client would
+          // fail on the missing map with a TypeError no repository catches.
+          // It reads instead as an envelope with no data, which every
+          // repository already answers.
+          final body = response.data;
+          if (response.requestOptions.responseType == ResponseType.json &&
+              (body == null || body == '')) {
+            response.data = <String, Object?>{};
+          }
+          handler.next(response);
         },
         onError: (error, handler) {
           final anonymous = anonymousAuthPaths.contains(
@@ -104,15 +117,41 @@ class ApiClientFactory {
       ),
     );
 
+    dio.interceptors.add(const RequestBodyInterceptor());
+
     return dio;
   }
 }
+
+/// Puts every request body into the contract's shape, on either transport:
+/// calendar dates as `yyyy-MM-dd` (see date_only_fields.dart) and the
+/// explicit nulls of an update (see explicit_nulls.dart).
+class RequestBodyInterceptor extends Interceptor {
+  const RequestBodyInterceptor();
+
+  @override
+  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+    if (options.data is Map || options.data is List) {
+      options.data = withExplicitNulls(
+        options.method,
+        options.path,
+        normalizeDateOnlyFields(options.data),
+      );
+    }
+    handler.next(options);
+  }
+}
+
+/// The application's usual text for an instance that did not answer, for a
+/// screen that has a failure to show but no message of the API's own.
+const instanceUnreachableMessage = 'The instance could not be reached.';
 
 /// Translates a `dio` failure into a [Failure], preserving the API's own
 /// message wherever it sent one (`FR-DA-14`).
 ///
 /// The message is only invented where the API said nothing at all — a timeout,
-/// a DNS failure — because in those cases there is no API reason to show.
+/// a DNS failure, a 5xx that is not the API's — because in those cases there
+/// is no API reason to show.
 Failure<T> failureFromDioException<T>(DioException exception) {
   final status = exception.response?.statusCode;
   final apiMessage = _messageFromResponse(exception.response?.data);
@@ -125,9 +164,17 @@ Failure<T> failureFromDioException<T>(DioException exception) {
     409 => FailureKind.conflict,
     // The offline core's FORTUNA_STATUS_NOT_IMPLEMENTED, and the adapter's own
     // refusal of a route the core does not export. The API itself never
-    // answers 501, so over HTTP this changes nothing.
+    // answers 501, so over HTTP this changes nothing. Ahead of the 5xx below,
+    // with or without a reason.
     501 => FailureKind.unavailableOffline,
     null => FailureKind.unreachable,
+    // A 5xx with no message of the API's own is not the API's answer: the API
+    // and the offline core state a reason with every failure they send. It is
+    // whatever stands in front of the API answering for it — a reverse
+    // proxy's 502, 503 or 504 page while fortuna-api is down — so the
+    // instance could not be reached. The API's own 5xx (its 503 for Heimdall
+    // being down) keeps its reason, and stays a server error.
+    >= 500 when apiMessage == null => FailureKind.unreachable,
     _ => FailureKind.serverError,
   };
 
@@ -138,13 +185,47 @@ Failure<T> failureFromDioException<T>(DioException exception) {
         DioExceptionType.sendTimeout ||
         DioExceptionType.receiveTimeout =>
           'The instance did not respond in time.',
-        DioExceptionType.connectionError =>
-          'The instance could not be reached.',
+        DioExceptionType.connectionError => instanceUnreachableMessage,
+        // The bare 5xx above.
+        DioExceptionType.badResponse when kind == FailureKind.unreachable =>
+          instanceUnreachableMessage,
         _ => 'The request could not be completed.',
       };
 
   return Failure<T>(message: message, kind: kind);
 }
+
+/// Translates an answer the generated client could not read into a
+/// [Failure] (`UC-02 AF-07`), and rethrows anything else.
+///
+/// The generated client decodes strictly: a key the contract does not declare
+/// (every DTO is `additionalProperties: false`), a null where a value is
+/// required, or a value of the wrong type fails the parse — with a
+/// [BadKeyException], a [CheckedFromJsonException], a [TypeError], an
+/// [ArgumentError] or a [FormatException], never a [DioException]. Such an
+/// answer fails the way a body that is not JSON at all already does: dio
+/// reports that as an `unknown` [DioException] with no response, so this is
+/// that failure.
+///
+/// Any other [error] is not an unreadable answer, and is rethrown with its
+/// [stackTrace] rather than reported as one.
+Failure<T> failureFromUnreadableAnswer<T>(Object error, StackTrace stackTrace) {
+  if (!isUnreadableAnswer(error)) {
+    Error.throwWithStackTrace(error, stackTrace);
+  }
+  return failureFromDioException<T>(
+    DioException(requestOptions: RequestOptions(), error: error),
+  );
+}
+
+/// Whether [error] is what the generated decoders throw for an answer that
+/// does not match the contract (see [failureFromUnreadableAnswer]).
+bool isUnreadableAnswer(Object error) =>
+    error is BadKeyException ||
+    error is CheckedFromJsonException ||
+    error is TypeError ||
+    error is ArgumentError ||
+    error is FormatException;
 
 /// Reads the reason out of the API's `DataOutput` envelope.
 ///
@@ -152,7 +233,8 @@ Failure<T> failureFromDioException<T>(DioException exception) {
 /// offline core put them, and what the envelope's `success` is computed from.
 /// `messages` carries informational text and is only a fallback, for an answer
 /// that failed without stating an error.
-String? _messageFromResponse(Object? data) {
+String? _messageFromResponse(Object? body) {
+  final data = _decodedBody(body);
   if (data is! Map) return null;
 
   for (final key in const ['errors', 'messages']) {
@@ -168,6 +250,26 @@ String? _messageFromResponse(Object? data) {
 
   final message = data['message'];
   return message is String && message.isNotEmpty ? message : null;
+}
+
+/// The body of a failed answer as JSON, where it arrived undecoded.
+///
+/// A download asks for `ResponseType.bytes`, and `dio` hands a refusal's body
+/// back the same way, so the envelope with the API's reason is still bytes
+/// here. Anything that is not JSON is no reason to show.
+Object? _decodedBody(Object? body) {
+  final text = switch (body) {
+    final List<int> bytes => utf8.decode(bytes, allowMalformed: true),
+    final String text => text,
+    _ => null,
+  };
+  if (text == null) return body;
+
+  try {
+    return jsonDecode(text);
+  } on FormatException {
+    return null;
+  }
 }
 
 /// The core dispatcher, in desktop offline mode only (`UC-02`).

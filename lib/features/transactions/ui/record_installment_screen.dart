@@ -8,16 +8,17 @@
 /// application for reasons nothing here explains (`AF-04`).
 library;
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../app/routes.dart';
 import '../../../core/format/money_parser.dart';
 import '../../../core/format/supported_locales.dart';
 import '../../../core/network/offline_capabilities.dart';
 import '../../../core/result/result.dart';
+import '../../../core/time/clock.dart';
 import '../../../shared/widgets/money_text.dart';
 import '../../../shared/widgets/offline_unavailable.dart';
 import '../../categories/data/category_repository.dart';
@@ -42,7 +43,7 @@ class _RecordInstallmentScreenState
   final _count = TextEditingController(text: '$minimumInstallments');
   final _counterparty = TextEditingController();
 
-  DateTime _date = DateTime.now();
+  late DateTime _date = ref.now();
   String? _cardId;
   String? _categoryId;
   String _currencyCode = '';
@@ -119,7 +120,7 @@ class _RecordInstallmentScreenState
       context: context,
       initialDate: _date,
       firstDate: DateTime(2000),
-      lastDate: DateTime.now().add(const Duration(days: 1)),
+      lastDate: ref.now().add(const Duration(days: 1)),
     );
 
     if (picked != null) setState(() => _date = picked);

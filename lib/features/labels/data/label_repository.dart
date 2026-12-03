@@ -8,10 +8,11 @@ library;
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:fortuna_api_client/export.dart';
+import 'package:fortuna_api_client/api.dart';
 import 'package:meta/meta.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../core/network/paging.dart';
 import '../../../core/result/result.dart';
 
 /// Which of the two a repository serves.
@@ -71,6 +72,8 @@ mixin _CommandRunner {
       return const Success(null);
     } on DioException catch (exception) {
       return failureFromDioException<void>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<void>(error, stackTrace);
     }
   }
 }
@@ -89,9 +92,18 @@ class HttpTagRepository with _CommandRunner implements LabelRepository {
   @override
   Future<Result<List<Label>>> list() async {
     try {
-      final response = await _client.getApiTags();
+      final tags = await readEveryPage((pageNumber, pageSize) async {
+        final page = (await _client.getApiTags(
+          pageNumber: pageNumber,
+          pageSize: pageSize,
+        )).data;
+        return (
+          items: page?.tags ?? const <TagOutput>[],
+          totalPages: page?.totalPages,
+        );
+      });
       return Success([
-        for (final tag in response.data?.tags ?? const <TagOutput>[])
+        for (final tag in tags)
           Label(
             id: tag.id ?? '',
             name: tag.name ?? '',
@@ -100,6 +112,8 @@ class HttpTagRepository with _CommandRunner implements LabelRepository {
       ]);
     } on DioException catch (exception) {
       return failureFromDioException<List<Label>>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<List<Label>>(error, stackTrace);
     }
   }
 
@@ -110,7 +124,7 @@ class HttpTagRepository with _CommandRunner implements LabelRepository {
   @override
   Future<Result<void>> rename({required String id, required String name}) =>
       run(
-        () => _client.putApiTagsId(
+        () => _client.putApiTagsById(
           id: id,
           body: UpdateTagCommand(name: name),
         ),
@@ -118,7 +132,7 @@ class HttpTagRepository with _CommandRunner implements LabelRepository {
 
   @override
   Future<Result<void>> delete(String id) =>
-      run(() => _client.deleteApiTagsId(id: id));
+      run(() => _client.deleteApiTagsById(id: id));
 }
 
 class HttpCounterpartyRepository
@@ -137,10 +151,18 @@ class HttpCounterpartyRepository
   @override
   Future<Result<List<Label>>> list() async {
     try {
-      final response = await _client.getApiCounterparties();
+      final counterparties = await readEveryPage((pageNumber, pageSize) async {
+        final page = (await _client.getApiCounterparties(
+          pageNumber: pageNumber,
+          pageSize: pageSize,
+        )).data;
+        return (
+          items: page?.counterparties ?? const <CounterpartyOutput>[],
+          totalPages: page?.totalPages,
+        );
+      });
       return Success([
-        for (final counterparty
-            in response.data?.counterparties ?? const <CounterpartyOutput>[])
+        for (final counterparty in counterparties)
           Label(
             id: counterparty.id ?? '',
             name: counterparty.name ?? '',
@@ -149,6 +171,8 @@ class HttpCounterpartyRepository
       ]);
     } on DioException catch (exception) {
       return failureFromDioException<List<Label>>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<List<Label>>(error, stackTrace);
     }
   }
 
@@ -162,7 +186,7 @@ class HttpCounterpartyRepository
   @override
   Future<Result<void>> rename({required String id, required String name}) =>
       run(
-        () => _client.putApiCounterpartiesId(
+        () => _client.putApiCounterpartiesById(
           id: id,
           body: UpdateCounterpartyCommand(name: name),
         ),
@@ -170,7 +194,7 @@ class HttpCounterpartyRepository
 
   @override
   Future<Result<void>> delete(String id) =>
-      run(() => _client.deleteApiCounterpartiesId(id: id));
+      run(() => _client.deleteApiCounterpartiesById(id: id));
 }
 
 /// One repository per kind, selected by the family's argument.

@@ -17,11 +17,13 @@ library;
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:fortuna_api_client/export.dart';
+import 'package:fortuna_api_client/api.dart';
 import 'package:meta/meta.dart';
 
 import '../../../core/format/money.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/network/date_only_fields.dart';
+import '../../../core/network/paging.dart';
 import '../../../core/result/result.dart';
 
 /// Where a statement is in its life.
@@ -182,28 +184,37 @@ class HttpStatementRepository implements StatementRepository {
   @override
   Future<Result<List<CardStatement>>> listForCard(String creditCardId) async {
     try {
-      final page = await _cards.getApiCreditCardsIdStatements(
-        id: creditCardId,
-        sortBy: 'periodEnd',
-        descending: true,
-      );
+      final statements = await readEveryPage((pageNumber, pageSize) async {
+        final page = await _cards.getApiCreditCardsByIdStatements(
+          id: creditCardId,
+          sortBy: 'periodEnd',
+          descending: true,
+          pageNumber: pageNumber,
+          pageSize: pageSize,
+        );
+        return (
+          items: page.data ?? const <CreditCardStatementOutput>[],
+          totalPages: page.totalPages,
+        );
+      });
 
-      return Success([
-        for (final statement
-            in page.data ?? const <CreditCardStatementOutput>[])
-          _from(statement),
-      ]);
+      return Success([for (final statement in statements) _from(statement)]);
     } on DioException catch (exception) {
       // AF-05: a card that is not yours is not found, and the API makes the
       // two indistinguishable on purpose.
       return failureFromDioException<List<CardStatement>>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<List<CardStatement>>(
+        error,
+        stackTrace,
+      );
     }
   }
 
   @override
   Future<Result<CardStatement>> read(String statementId) async {
     try {
-      final output = (await _statements.getApiStatementsId(id: statementId))
+      final output = (await _statements.getApiStatementsById(id: statementId))
           .data;
 
       // AF-05.
@@ -217,18 +228,22 @@ class HttpStatementRepository implements StatementRepository {
       return Success(_from(output));
     } on DioException catch (exception) {
       return failureFromDioException<CardStatement>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<CardStatement>(error, stackTrace);
     }
   }
 
   @override
   Future<Result<void>> close(String statementId) async {
     try {
-      await _statements.postApiStatementsIdClose(id: statementId);
+      await _statements.postApiStatementsByIdClose(id: statementId);
       return const Success(null);
     } on DioException catch (exception) {
       // AF-01: closing before the closing date is refused in the API's words,
       // on the instance's clock rather than this device's.
       return failureFromDioException<void>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<void>(error, stackTrace);
     }
   }
 
@@ -240,14 +255,14 @@ class HttpStatementRepository implements StatementRepository {
     required DateTime paymentDate,
   }) async {
     try {
-      await _statements.postApiStatementsIdSettle(
+      await _statements.postApiStatementsByIdSettle(
         id: statementId,
         body: SettleCreditCardStatementCommand(
           id: statementId,
           financialAccountId: financialAccountId,
           // The amount as a string, all the way out. Never parsed to a number.
           amount: amount,
-          paymentDate: paymentDate,
+          paymentDate: wireDate(paymentDate),
         ),
       );
       return const Success(null);
@@ -256,6 +271,8 @@ class HttpStatementRepository implements StatementRepository {
       // account in another currency. No conversion is attempted locally —
       // inventing a rate is exactly what `BR-07` forbids.
       return failureFromDioException<void>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<void>(error, stackTrace);
     }
   }
 
@@ -269,10 +286,10 @@ class HttpStatementRepository implements StatementRepository {
       creditCardId: output.creditCardId ?? '',
       currencyCode: currency,
       status: StatementStatus.parse(output.status),
-      periodStart: output.periodStart ?? DateTime(1970),
-      periodEnd: output.periodEnd ?? DateTime(1970),
-      closingDate: output.closingDate ?? DateTime(1970),
-      dueDate: output.dueDate ?? DateTime(1970),
+      periodStart: dateFromWire(output.periodStart) ?? DateTime(1970),
+      periodEnd: dateFromWire(output.periodEnd) ?? DateTime(1970),
+      closingDate: dateFromWire(output.closingDate) ?? DateTime(1970),
+      dueDate: dateFromWire(output.dueDate) ?? DateTime(1970),
       previousBalance: money(output.previousBalance),
       purchaseTotal: money(output.purchaseTotal),
       paymentsReceived: money(output.paymentsReceived),
@@ -298,7 +315,7 @@ class HttpStatementRepository implements StatementRepository {
 
     return StatementCharge(
       id: output.id ?? '',
-      occurredOn: output.occurredOn ?? DateTime(1970),
+      occurredOn: dateFromWire(output.occurredOn) ?? DateTime(1970),
       amount: Money.parse(output.amount ?? '0', statementCurrency),
       isLateArriving: output.isLateArriving ?? false,
       direction: output.direction,
@@ -308,7 +325,7 @@ class HttpStatementRepository implements StatementRepository {
           ? Money.parse(originalAmount, originalCurrency)
           : null,
       appliedRate: output.appliedRate,
-      rateDate: output.rateDate,
+      rateDate: dateFromWire(output.rateDate),
     );
   }
 }

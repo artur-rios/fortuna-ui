@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
 
 import '../../../core/result/result.dart';
+import '../../../core/time/clock.dart';
 import '../data/export_repository.dart';
 import '../data/export_saver.dart';
 
@@ -83,6 +84,7 @@ class ExportController extends Notifier<ExportProgress> {
   /// Steps 3 and 4.
   Future<void> produce({
     required String recordSet,
+    required List<String> columns,
     required ExportFormat format,
     required List<ExportFilter> filters,
     String? displayCurrencyCode,
@@ -94,6 +96,7 @@ class ExportController extends Notifier<ExportProgress> {
         .read(exportRepositoryProvider)
         .request(
           recordSet: recordSet,
+          columns: columns,
           format: format,
           filters: filters,
           displayCurrencyCode: displayCurrencyCode,
@@ -136,7 +139,7 @@ class ExportController extends Notifier<ExportProgress> {
   Future<void> retrieve(DataExport export) async {
     // AF-04: asked before the request, so an export the instance has already
     // discarded is reported as expired rather than as a failure to download.
-    if (export.hasExpired(now: DateTime.now())) {
+    if (export.hasExpired(now: ref.now())) {
       state = const ExportExpired();
       return;
     }

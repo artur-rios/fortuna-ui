@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/bindings/core_library.dart';
@@ -13,8 +12,17 @@ import 'package:fortuna_ui/features/auth/data/credentials_repository.dart';
 import 'package:fortuna_ui/features/auth/data/google_identity.dart';
 import 'package:fortuna_ui/features/auth/state/sign_in_controller.dart';
 import 'package:fortuna_ui/features/auth/ui/sign_in_screen.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mocktail/mocktail.dart';
 
 import 'sign_in_controller_test.dart' show FakeCredentials, tokenFor;
+
+/// The platform's Google sign-in, without its platform channel.
+class _MockGoogleSignIn extends Mock implements GoogleSignIn {}
+
+/// An account the platform sign-in hands back.
+class _MockGoogleAccount extends Mock implements GoogleSignInAccount {}
 
 /// Answers as the platform sheet would, without one.
 class FakeGoogle implements GoogleIdentityService {
@@ -124,6 +132,181 @@ void main() {
       );
 
       expect(container.read(googleIdentityServiceProvider), isNotNull);
+    });
+  });
+
+  group('PlatformGoogleIdentityService.obtainIdToken', () {
+    late _MockGoogleSignIn signIn;
+
+    setUp(() {
+      signIn = _MockGoogleSignIn();
+      when(() => signIn.initialize(clientId: any(named: 'clientId')))
+          .thenAnswer((_) async {});
+    });
+
+    PlatformGoogleIdentityService service() => PlatformGoogleIdentityService(
+      clientId: 'client-id.apps.googleusercontent.com',
+      signIn: signIn,
+    );
+
+    void signsInWith(String? idToken) {
+      final account = _MockGoogleAccount();
+      when(() => account.authentication)
+          .thenReturn(GoogleSignInAuthentication(idToken: idToken));
+      when(() => signIn.authenticate()).thenAnswer((_) async => account);
+    }
+
+    void refusesWith(GoogleSignInException exception) =>
+        when(() => signIn.authenticate()).thenThrow(exception);
+
+    test('Given Google completes the sign-in with an ID token '
+        'When a token is asked for '
+        'Then that token is obtained, after initializing with the client id '
+        '(UC-05 main flow)', () async {
+      signsInWith('google-id-token');
+
+      final outcome = await service().obtainIdToken();
+
+      expect(
+        outcome,
+        isA<GoogleIdentityObtained>().having(
+          (obtained) => obtained.idToken,
+          'idToken',
+          'google-id-token',
+        ),
+      );
+      verify(
+        () =>
+            signIn.initialize(clientId: 'client-id.apps.googleusercontent.com'),
+      ).called(1);
+    });
+
+    test('Given a sign-in that already ran '
+        'When a token is asked for again '
+        'Then Google is not initialized a second time', () async {
+      signsInWith('google-id-token');
+      final google = service();
+
+      await google.obtainIdToken();
+      await google.obtainIdToken();
+
+      verify(() => signIn.initialize(clientId: any(named: 'clientId')))
+          .called(1);
+      verify(() => signIn.authenticate()).called(2);
+    });
+
+    test('Given Google completes the sign-in without a usable ID token '
+        'When a token is asked for '
+        'Then Google is unavailable, rather than an empty token being sent '
+        '(UC-05 AF-02)', () async {
+      for (final idToken in [null, '']) {
+        signsInWith(idToken);
+
+        final outcome = await service().obtainIdToken();
+
+        expect(
+          outcome,
+          isA<GoogleIdentityUnavailable>().having(
+            (unavailable) => unavailable.reason,
+            'reason',
+            'Google did not return a usable sign-in token.',
+          ),
+        );
+      }
+    });
+
+    test('Given the user closes the Google sheet '
+        'When a token is asked for '
+        'Then it is a cancellation, not a failure, and the next attempt needs '
+        'no new initialization (UC-05 AF-01)', () async {
+      refusesWith(
+        const GoogleSignInException(code: GoogleSignInExceptionCode.canceled),
+      );
+      final google = service();
+
+      final outcome = await google.obtainIdToken();
+      await google.obtainIdToken();
+
+      expect(outcome, isA<GoogleIdentityCancelled>());
+      verify(() => signIn.initialize(clientId: any(named: 'clientId')))
+          .called(1);
+    });
+
+    test('Given Google refuses for any other reason '
+        'When a token is asked for '
+        "Then Google is unavailable with Google's description, and the next "
+        'attempt initializes again (UC-05 AF-02)', () async {
+      refusesWith(
+        const GoogleSignInException(
+          code: GoogleSignInExceptionCode.clientConfigurationError,
+          description: 'The client id is not configured for this app.',
+        ),
+      );
+      final google = service();
+
+      final outcome = await google.obtainIdToken();
+      await google.obtainIdToken();
+
+      expect(
+        outcome,
+        isA<GoogleIdentityUnavailable>().having(
+          (unavailable) => unavailable.reason,
+          'reason',
+          'The client id is not configured for this app.',
+        ),
+      );
+      verify(() => signIn.initialize(clientId: any(named: 'clientId')))
+          .called(2);
+    });
+
+    test('Given Google refuses without a description '
+        'When a token is asked for '
+        'Then Google is unavailable with a plain sentence', () async {
+      refusesWith(
+        const GoogleSignInException(
+          code: GoogleSignInExceptionCode.unknownError,
+        ),
+      );
+
+      final outcome = await service().obtainIdToken();
+
+      expect(
+        outcome,
+        isA<GoogleIdentityUnavailable>().having(
+          (unavailable) => unavailable.reason,
+          'reason',
+          'Google sign-in could not be completed.',
+        ),
+      );
+    });
+
+    test('Given Google cannot even be initialized '
+        'When a token is asked for '
+        'Then Google is unavailable with the error, and the next attempt '
+        'initializes again rather than staying stuck', () async {
+      var initializations = 0;
+      when(() => signIn.initialize(clientId: any(named: 'clientId')))
+          .thenAnswer((_) async {
+            initializations++;
+            if (initializations == 1) throw StateError('no platform plugin');
+          });
+      signsInWith('google-id-token');
+      final google = service();
+
+      final first = await google.obtainIdToken();
+      final second = await google.obtainIdToken();
+
+      expect(
+        first,
+        isA<GoogleIdentityUnavailable>().having(
+          (unavailable) => unavailable.reason,
+          'reason',
+          'Google sign-in could not be completed '
+              '(Bad state: no platform plugin).',
+        ),
+      );
+      expect(second, isA<GoogleIdentityObtained>());
+      expect(initializations, 2);
     });
   });
 
@@ -242,6 +425,44 @@ void main() {
       expect(container.read(sessionProvider).isAuthenticated, isFalse);
     });
 
+    test('Given the instance cannot be reached '
+        'When the Google token is exchanged '
+        'Then a lost connection is reported, as a failure of the Google '
+        'attempt (UC-05 AF-06, #159)', () async {
+      final credentials =
+          FakeCredentials(
+              (_, _) =>
+                  const Failure(message: 'x', kind: FailureKind.serverError),
+            )
+            ..googleAnswer = (_) => const Failure(
+              message: 'The instance could not be reached.',
+              kind: FailureKind.unreachable,
+            );
+      final container = containerWith(
+        credentials: credentials,
+        google: FakeGoogle(const GoogleIdentityObtained('google-id-token')),
+      );
+
+      await container
+          .read(signInControllerProvider.notifier)
+          .signInWithGoogle();
+
+      final state = container.read(signInControllerProvider);
+      expect(
+        state,
+        isA<SignInUnreachable>().having(
+          (unreachable) => unreachable.attempt,
+          'attempt',
+          SignInAttempt.google,
+        ),
+      );
+      expect(state.message, 'The instance could not be reached.');
+      expect(container.read(sessionProvider).isAuthenticated, isFalse);
+      // Nothing is replayed by itself (UC-05 AF-06).
+      expect(credentials.exchangedIdTokens, ['google-id-token']);
+      expect(credentials.submitted, isEmpty);
+    });
+
     test(
       'Given the account already has a password and will not be linked '
       'When the API refuses '
@@ -288,6 +509,98 @@ void main() {
       expect(container.read(signInControllerProvider), isA<SignInReady>());
       expect(credentials.exchangedIdTokens, isEmpty);
     });
+
+    // UC-48 AF-07: Google started from the sign-up screen carries the
+    // invitation field's code, under the form's rules (FR-SE-34).
+    for (final (given, code, sent) in [
+      ('surrounding spaces', '  ABCD-1234 ', 'ABCD-1234'),
+      ('no code', null, null),
+      ('a blank code', '   ', null),
+      ('a code of 64 characters', 'A' * 64, 'A' * 64),
+    ]) {
+      test(
+        'Given $given '
+        'When Google sign-in is chosen '
+        'Then the exchange carries ${sent == null ? 'no code' : 'it trimmed'}',
+        () async {
+          final credentials =
+              FakeCredentials(
+                  (_, _) => const Failure(
+                    message: 'x',
+                    kind: FailureKind.serverError,
+                  ),
+                )
+                ..googleAnswer = (_) => Success(
+                  SignInGranted(token: tokenFor(), emailVerified: true),
+                );
+          final container = containerWith(
+            credentials: credentials,
+            google: FakeGoogle(const GoogleIdentityObtained('google-id-token')),
+          );
+
+          await container
+              .read(signInControllerProvider.notifier)
+              .signInWithGoogle(invitationCode: code);
+
+          expect(credentials.exchangedIdTokens, ['google-id-token']);
+          expect(credentials.exchangedInvitationCodes, [sent]);
+          expect(container.read(signInControllerProvider), isA<SignInDone>());
+        },
+      );
+    }
+
+    test('Given a code of 65 characters '
+        'When Google sign-in is chosen '
+        'Then it is refused in the form and Google is not asked', () async {
+      final credentials = FakeCredentials(
+        (_, _) => const Failure(message: 'x', kind: FailureKind.serverError),
+      );
+      final google = FakeGoogle(
+        const GoogleIdentityObtained('google-id-token'),
+      );
+      final container = containerWith(credentials: credentials, google: google);
+
+      await container
+          .read(signInControllerProvider.notifier)
+          .signInWithGoogle(invitationCode: 'A' * 65);
+
+      final state = container.read(signInControllerProvider);
+      expect(state, isA<SignInInvalid>());
+      expect(state.message, 'Use the code as it appears in your invitation.');
+      expect(google.attempts, 0);
+      expect(credentials.exchangedIdTokens, isEmpty);
+    });
+
+    for (final (kind, reason) in [
+      (FailureKind.invalidInput, 'This invitation code is not valid.'),
+      (
+        FailureKind.forbidden,
+        'This scope accepts registrations by invitation only.',
+      ),
+      (FailureKind.conflict, 'A person with this email already exists.'),
+    ]) {
+      test('Given a code Google sign-in carried '
+          'When the API refuses it (${kind.name}) '
+          "Then its message is shown where Google's failures show "
+          '(UC-48 AF-05, AF-08, AF-09)', () async {
+        final credentials = FakeCredentials(
+          (_, _) => const Failure(message: 'x', kind: FailureKind.serverError),
+        )..googleAnswer = (_) => Failure(message: reason, kind: kind);
+        final container = containerWith(
+          credentials: credentials,
+          google: FakeGoogle(const GoogleIdentityObtained('google-id-token')),
+        );
+
+        await container
+            .read(signInControllerProvider.notifier)
+            .signInWithGoogle(invitationCode: 'ABCD-1234');
+
+        final state = container.read(signInControllerProvider);
+        expect(state, isA<SignInRefused>());
+        expect(state.message, reason);
+        expect(container.read(sessionProvider).isAuthenticated, isFalse);
+      });
+    }
   });
 
   group('SignInScreen with Google', () {
@@ -339,6 +652,46 @@ void main() {
       expect(find.byType(TextButton), findsWidgets);
       expect(find.textContaining('could not'), findsNothing);
       expect(find.byKey(const Key('signIn.submit')), findsOneWidget);
+    });
+
+    testWidgets('Given a Google sign-in that could not reach the instance '
+        'When the retry is used '
+        'Then Google is asked again and the password form is not submitted '
+        '(UC-05 AF-06, #159)', (tester) async {
+      final google = FakeGoogle(
+        const GoogleIdentityObtained('google-id-token'),
+      );
+      final credentials =
+          FakeCredentials(
+              (_, _) =>
+                  const Failure(message: 'x', kind: FailureKind.serverError),
+            )
+            ..googleAnswer = (_) => const Failure(
+              message: 'The instance could not be reached.',
+              kind: FailureKind.unreachable,
+            );
+      await pumpSignIn(tester, credentials: credentials, google: google);
+
+      await tester.tap(find.byKey(const Key('signIn.google')));
+      await tester.pumpAndSettle();
+      expect(find.text('The instance could not be reached.'), findsOneWidget);
+      // Nothing is retried until the user asks.
+      expect(google.attempts, 1);
+
+      await tester.tap(find.byKey(const Key('signIn.retry')));
+      await tester.pumpAndSettle();
+
+      expect(google.attempts, 2);
+      expect(credentials.exchangedIdTokens, [
+        'google-id-token',
+        'google-id-token',
+      ]);
+      expect(credentials.submitted, isEmpty);
+      expect(
+        find.textContaining('email address for your account'),
+        findsNothing,
+      );
+      expect(find.text('The instance could not be reached.'), findsOneWidget);
     });
   });
 }

@@ -137,8 +137,8 @@ arguments live in yggdrasil's, at `/etc/yggdrasil/<environment>/fortuna-ui.env` 
 
 ## Container image (web)
 
-`Dockerfile` builds the web target into a production image: a pinned Flutter SDK (3.47.4 — the
-first 3.47 release is 3.47.2, the earliest Flutter whose Dart satisfies `sdk: ^3.13.2`) compiles
+`Dockerfile` builds the web target into a production image: a pinned Flutter SDK (3.50.1; 3.47.2,
+the first 3.47 release, is the earliest Flutter whose Dart satisfies `sdk: ^3.13.2`) compiles
 `build/web`, and `nginxinc/nginx-unprivileged:alpine` serves it as a non-root user on port
 **8080**, with a deep-link fallback to `index.html` and a `/healthz` probe. The server
 configuration is [`docker/nginx.conf`](docker/nginx.conf). It expects TLS to be terminated in front
@@ -249,6 +249,7 @@ it, and made both drift checks real — see [native/README.md](native/README.md)
 | [#46](https://github.com/artur-rios/fortuna-ui/issues/46) | ✅ | UC-45 — View Instance Health | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
 | [#47](https://github.com/artur-rios/fortuna-ui/issues/47) | ✅ | UC-46 — Guard a Route by Session and Role | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
 | [#108](https://github.com/artur-rios/fortuna-ui/issues/108) | ✅ | UC-47 — Sign Up | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
+| [#153](https://github.com/artur-rios/fortuna-ui/issues/153) | ✅ | UC-48 — Sign Up by Invitation | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
 
 ### M-03 — Holdings
 

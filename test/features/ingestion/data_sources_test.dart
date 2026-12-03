@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
@@ -11,6 +10,7 @@ import 'package:fortuna_ui/features/ingestion/data/data_source_repository.dart';
 import 'package:fortuna_ui/features/ingestion/state/data_source_providers.dart';
 import 'package:fortuna_ui/features/ingestion/ui/data_sources_screen.dart';
 import 'package:fortuna_ui/features/privacy/data/consent_repository.dart';
+import 'package:material_ui/material_ui.dart';
 
 class FakeDataSources implements DataSourceRepository {
   FakeDataSources({this.onList});
@@ -699,6 +699,188 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const Key('sources.connectFailed')), findsNothing);
+    });
+    testWidgets('Given the disclosure is agreed to '
+        'When the decision cannot be recorded '
+        'Then the dialog says nothing was started, and no connection form '
+        'opens', (tester) async {
+      final consents = FakeConsents(consents: [consent()], grantFails: true);
+
+      await pumpSources(tester, consents: consents);
+      await tester.tap(find.byKey(const Key('sources.connect.pluggy')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('sources.disclosure.agree')));
+      await tester.pumpAndSettle();
+
+      expect(consents.granted, hasLength(1));
+      expect(
+        find.text(
+          'The decision could not be recorded, so nothing was started.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('sources.disclosure')), findsOneWidget);
+      expect(find.byKey(const Key('sources.connect.reference')), findsNothing);
+    });
+
+    testWidgets('Given the connection form '
+        'When it is submitted with no institution '
+        'Then it is refused in the form and nothing is sent', (tester) async {
+      final connections = ConnectableConnections();
+
+      await pumpSources(
+        tester,
+        connections: connections,
+        consents: FakeConsents(
+          consents: [
+            consent(version: 'v2', grantedVersion: 'v2', isCurrent: true),
+          ],
+        ),
+      );
+      await tester.tap(find.byKey(const Key('sources.connect.pluggy')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('sources.connect.reference')),
+        '   ',
+      );
+      await tester.tap(find.byKey(const Key('sources.connect.submit')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Name the institution to connect.'), findsOneWidget);
+      expect(connections.connected, isEmpty);
+    });
+
+    testWidgets('Given a source that requires named inputs '
+        'When its connection form opens '
+        'Then the inputs are named under the field', (tester) async {
+      await pumpSources(
+        tester,
+        sources: FakeDataSources(
+          onList: () => Success([
+            source(requiredInputs: ['institution id', 'branch']),
+          ]),
+        ),
+        consents: FakeConsents(
+          consents: [
+            consent(version: 'v2', grantedVersion: 'v2', isCurrent: true),
+          ],
+        ),
+      );
+
+      await tester.tap(find.byKey(const Key('sources.connect.pluggy')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Required: institution id, branch'), findsOneWidget);
+    });
+
+    testWidgets('Given a connection was made '
+        'When the user is done '
+        'Then the dialog closes', (tester) async {
+      await pumpSources(
+        tester,
+        consents: FakeConsents(
+          consents: [
+            consent(version: 'v2', grantedVersion: 'v2', isCurrent: true),
+          ],
+        ),
+      );
+      await tester.tap(find.byKey(const Key('sources.connect.pluggy')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('sources.connect.reference')),
+        'A Bank',
+      );
+      await tester.tap(find.byKey(const Key('sources.connect.submit')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('sources.connected.done')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('sources.connected')), findsNothing);
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testWidgets('Given the API refused for want of a consent the client '
+        'thought it held '
+        'When the disclosure is reviewed and agreed to '
+        "Then the API's current version is recorded and the connection is "
+        'tried again (AF-03)', (tester) async {
+      var attempts = 0;
+      final connections = ConnectableConnections(
+        onConnect: () => ++attempts == 1
+            ? const Failure(
+                message: 'No current consent for external processing.',
+                kind: FailureKind.forbidden,
+              )
+            : Success(connection(externalReference: 'A Bank')),
+      );
+      final consents = FakeConsents(
+        consents: [
+          consent(version: 'v2', grantedVersion: 'v2', isCurrent: true),
+        ],
+      );
+      await pumpSources(tester, connections: connections, consents: consents);
+      await tester.tap(find.byKey(const Key('sources.connect.pluggy')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('sources.connect.reference')),
+        'A Bank',
+      );
+      await tester.tap(find.byKey(const Key('sources.connect.submit')));
+      await tester.pumpAndSettle();
+      consents.consents = [
+        consent(version: 'v3', grantedVersion: 'v2', isCurrent: false),
+      ];
+
+      await tester.tap(find.byKey(const Key('sources.consentMissing.review')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('sources.disclosure.agree')));
+      await tester.pumpAndSettle();
+
+      expect(consents.granted, [
+        {'purpose': externalProcessingPurpose, 'version': 'v3'},
+      ]);
+      expect(connections.connected, hasLength(2));
+      expect(find.byKey(const Key('sources.connected')), findsOneWidget);
+    });
+
+    testWidgets('Given the API refused for want of a consent '
+        'When the disclosure is reviewed and declined '
+        'Then nothing is sent again and the refusal stays (AF-03, AF-01)', (
+      tester,
+    ) async {
+      final connections = ConnectableConnections(
+        onConnect: () => const Failure(
+          message: 'No current consent for external processing.',
+          kind: FailureKind.forbidden,
+        ),
+      );
+      await pumpSources(
+        tester,
+        connections: connections,
+        consents: FakeConsents(
+          consents: [
+            consent(version: 'v2', grantedVersion: 'v2', isCurrent: true),
+          ],
+        ),
+      );
+      await tester.tap(find.byKey(const Key('sources.connect.pluggy')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('sources.connect.reference')),
+        'A Bank',
+      );
+      await tester.tap(find.byKey(const Key('sources.connect.submit')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('sources.consentMissing.review')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('sources.disclosure')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('sources.disclosure.decline')));
+      await tester.pumpAndSettle();
+
+      expect(connections.connected, hasLength(1));
+      expect(find.byKey(const Key('sources.consentMissing')), findsOneWidget);
     });
   });
 }
