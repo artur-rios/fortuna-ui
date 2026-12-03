@@ -7,6 +7,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-02
+
+### Upgrading from 1.x to 2.0
+
+- **Requires fortuna-api 4.3.0 or later**, which in turn needs heimdall-api 7.0.0 for sign-up by invitation. The
+  deleted records screen asks for `DeletedOnly`, the sign-up screen reads the registration mode and checks invitation
+  codes, and the client is generated from the 4.3.0 contract, which refuses an answer whose fields it does not know.
+  Deploy fortuna-api first.
+- **Operators:** the web build routes on paths, not on a `#/` fragment (#154). Set the links Heimdall mails for
+  Fortuna's scope to `https://<ui host>/verify-email`, `/password-reset` and `/sign-up`, with no `#/`.
+
 ### Added
 
 - The goal editor asks which accounts and investments a goal tracks, and refuses a goal that tracks neither, as
@@ -187,7 +198,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The bindings generator reports how many routes it wrote, instead of printing the literal
   `${matches.length}`.
 
-[Unreleased]: https://github.com/artur-rios/fortuna-ui/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/artur-rios/fortuna-ui/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/artur-rios/fortuna-ui/compare/v1.1.1...v2.0.0
 [1.1.1]: https://github.com/artur-rios/fortuna-ui/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/artur-rios/fortuna-ui/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/artur-rios/fortuna-ui/releases/tag/v1.0.0
