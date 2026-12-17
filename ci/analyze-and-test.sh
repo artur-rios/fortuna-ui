@@ -20,6 +20,7 @@ dart run tool/check_boundaries.dart
 
 # The suite runs as four bundles side by side (tool/test_bundles.dart says why): `flutter test` compiles one entry
 # point at a time whatever its concurrency, so one entry point per test file spent most of the step compiling and
-# loading 100-odd files in a row. The concurrency is set, not left at half the agent's cores.
+# loading 100-odd files in a row. The concurrency is set, not left at half the agent's cores: 4, or YGG_CPUS when
+# yggdrasil sets it (the processors the check may use; `flutter test` counts the host's, not the container's share).
 dart run tool/test_bundles.dart build/test-bundles 4
-flutter test --coverage --concurrency 4 build/test-bundles
+flutter test --coverage --concurrency "${YGG_CPUS:-4}" build/test-bundles

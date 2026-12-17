@@ -9,6 +9,7 @@ import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/app/entry_location.dart';
+import 'package:fortuna_ui/app/navigation_shell.dart';
 import 'package:fortuna_ui/app/router.dart';
 import 'package:fortuna_ui/app/routes.dart';
 import 'package:fortuna_ui/core/config/app_config.dart';
@@ -22,6 +23,7 @@ import 'package:fortuna_ui/core/storage/token_store.dart';
 import 'package:fortuna_ui/features/administration/data/health_repository.dart';
 import 'package:fortuna_ui/features/auth/data/account_recovery_repository.dart';
 import 'package:fortuna_ui/features/auth/data/registration_repository.dart';
+import 'package:fortuna_ui/features/insight/ui/projections_screen.dart';
 import 'package:fortuna_ui/features/preferences/data/currency_repository.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -404,6 +406,100 @@ void main() {
       expect(locationOf(router), Routes.home);
       expect(find.byKey(const Key('signUp.invitationCode')), findsNothing);
       expect(registration.checkedCodes, isEmpty);
+    });
+  });
+
+  group('Navigation (#111)', () {
+    void useWindow(WidgetTester tester, double width) {
+      tester.view
+        ..physicalSize = Size(width, 900)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+    }
+
+    testWidgets('Given a signed-in owner '
+        'When the application opens '
+        'Then the overview is the net position screen (UC-38), not a '
+        'placeholder', (tester) async {
+      await pumpApp(tester, session: _owner);
+
+      expect(find.byType(ProjectionsScreen), findsOneWidget);
+      expect(find.textContaining('is routed and guarded'), findsNothing);
+    });
+
+    testWidgets('Given an owner in a wide window '
+        'When they choose a destination in the side navigation '
+        'Then that screen opens', (tester) async {
+      useWindow(tester, 1280);
+      final (_, router) = await pumpApp(
+        tester,
+        session: _owner,
+        at: Routes.accounts,
+      );
+
+      expect(find.byType(NavigationDrawer), findsOneWidget);
+      // The list scrolls: the last destinations are built below the fold.
+      for (final destination in ownerDestinations) {
+        expect(find.text(destination.label, skipOffstage: false), findsWidgets);
+      }
+
+      await tester.tap(find.text('Budgets'));
+      await tester.pumpAndSettle();
+
+      expect(locationOf(router), Routes.budgets);
+    });
+
+    testWidgets('Given an owner in a compact window '
+        'When they open More and choose a destination '
+        'Then that screen opens', (tester) async {
+      useWindow(tester, 400);
+      final (_, router) = await pumpApp(tester, session: _owner);
+
+      expect(find.byType(NavigationBar), findsOneWidget);
+      await tester.tap(find.text('More'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, 'Labels'));
+      await tester.pumpAndSettle();
+
+      expect(locationOf(router), Routes.labels);
+    });
+
+    testWidgets('Given an instance administrator '
+        'When the navigation is shown '
+        'Then it offers the administrative area and no financial screen '
+        '(FR-AD-03)', (tester) async {
+      useWindow(tester, 1280);
+      await pumpApp(tester, session: _admin);
+
+      expect(find.text('Instance health'), findsWidgets);
+      expect(find.text('Settings'), findsWidgets);
+      expect(find.text('Transactions'), findsNothing);
+    });
+  });
+
+  group('The destination a location is in', () {
+    test('Given a screen under a destination '
+        'When its destination is looked up '
+        'Then the destination is selected', () {
+      final index = selectedIndexOf(
+        ownerDestinations,
+        Routes.statementOf(creditCardId: '7', statementId: '3'),
+      );
+
+      expect(ownerDestinations[index!].route, Routes.creditCards);
+    });
+
+    test('Given any address but the overview '
+        'When its destination is looked up '
+        'Then the overview is not selected', () {
+      final index = selectedIndexOf(ownerDestinations, '/nowhere');
+
+      expect(index, isNull);
+      expect(
+        ownerDestinations[selectedIndexOf(ownerDestinations, Routes.home)!]
+            .route,
+        Routes.home,
+      );
     });
   });
 

@@ -7,6 +7,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-17
+
+### Fixed
+
+- Most screens could not be reached: there was no navigation, and the home screen was a placeholder (#111). Every
+  signed-in screen now has the navigation of the signed-in role: a list beside the screen in a window 840 pixels wide
+  or more, and a bottom bar with the most used screens and **More** in a narrower one. An account owner reaches the
+  financial screens, an instance administrator the instance's health, and both settings and privacy; the guard still
+  refuses a route the role may not open. The home screen, `/`, is now the net position, projections and obligations
+  (UC-38), whose horizon choice moves under its title on a phone instead of overflowing it.
+
 ## [2.0.0] - 2026-12-02
 
 ### Upgrading from 1.x to 2.0
@@ -198,7 +209,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The bindings generator reports how many routes it wrote, instead of printing the literal
   `${matches.length}`.
 
-[Unreleased]: https://github.com/artur-rios/fortuna-ui/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/artur-rios/fortuna-ui/compare/v2.0.1...HEAD
+[2.0.1]: https://github.com/artur-rios/fortuna-ui/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/artur-rios/fortuna-ui/compare/v1.1.1...v2.0.0
 [1.1.1]: https://github.com/artur-rios/fortuna-ui/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/artur-rios/fortuna-ui/compare/v1.0.0...v1.1.0

@@ -19,15 +19,60 @@ checks:
     image: ghcr.io/cirruslabs/flutter:3.44.0@sha256:46691e311715845de03a3ba4753a475476936805b29431b1f00f1816981033f8
     run: ci/analyze-and-test.sh
     archive: "coverage/lcov.info"        # read, not gated: there is no coverage threshold
+    # Every Dart file (flutter analyze reads them all, packages/ and tool/ included), the packages' manifests and the
+    # analyzer's configuration, the tests and what they read (api/fortuna.json, the vendored header, config/), and
+    # ci/. Not docs, the Markdown files, the platform folders (android/, linux/, windows/, web/), the Dockerfile and
+    # docker/, .github/ or renovate.json.
+    paths:
+      - "**/*.dart"
+      - "**/pubspec*"
+      - "**/analysis_options.yaml"
+      - "lib/**"
+      - "test/**"
+      - "tool/**"
+      - "packages/**"
+      - "api/**"
+      - "native/**"
+      - "config/**"
+      - "ci/**"
+      - "l10n.yaml"
+      - "build.yaml"
+      - "dart_test.yaml"
   api-client-drift:                      # the generated API client matches api/fortuna.json (check-generated.yml)
     image: ghcr.io/cirruslabs/flutter:3.44.0@sha256:46691e311715845de03a3ba4753a475476936805b29431b1f00f1816981033f8
     run: ci/api-client-drift.sh
+    # What tool/generate_api_client.dart reads and writes: the contract, swagger_parser's configuration, the generated
+    # package (its manifest, lock and build_runner configuration included), the generator and the versions of
+    # swagger_parser and build_runner (the manifests and locks), dart format's configuration, and ci/.
+    paths:
+      - "api/**"
+      - "swagger_parser.yaml"
+      - "packages/**"
+      - "tool/**"
+      - "**/pubspec*"
+      - "**/analysis_options.yaml"
+      - "build.yaml"
+      - "ci/**"
+      - ".gitattributes"
   header-drift:                          # the vendored C header is the one fortuna-api publishes (check-generated.yml)
+    # No paths: it compares with fortuna-api's develop, which changes without any file here changing.
     image: ghcr.io/cirruslabs/flutter:3.44.0@sha256:46691e311715845de03a3ba4753a475476936805b29431b1f00f1816981033f8
     run: ci/header-drift.sh
   bindings-drift:                        # the FFI bindings match the vendored header (check-generated.yml)
     image: ghcr.io/cirruslabs/flutter:3.44.0@sha256:46691e311715845de03a3ba4753a475476936805b29431b1f00f1816981033f8
     run: ci/bindings-drift.sh
+    # What tool/generate_bindings.dart reads and writes: the vendored header, ffigen's configuration, the generated
+    # bindings and route table, the generator and ffigen's version (the manifests and locks), dart format's
+    # configuration, and ci/. The libclang that parses the header comes with the image, in this file.
+    paths:
+      - "native/**"
+      - "ffigen.yaml"
+      - "lib/core/bindings/**"
+      - "tool/**"
+      - "**/pubspec*"
+      - "**/analysis_options.yaml"
+      - "ci/**"
+      - ".gitattributes"
 
 release:
   # build.yml's Linux jobs (web, android, linux), on the release agent from the release's tag. There is no
