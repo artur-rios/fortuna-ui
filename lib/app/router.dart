@@ -52,6 +52,7 @@ import '../features/transactions/ui/record_transfer_screen.dart';
 import '../features/transactions/ui/transaction_screen.dart';
 import '../features/transactions/ui/transactions_screen.dart';
 import 'entry_location.dart';
+import 'navigation_shell.dart';
 import 'route_guard.dart';
 import 'routes.dart';
 import 'shell.dart';
@@ -155,129 +156,136 @@ final routerProvider = Provider<GoRouter>((ref) {
           onSignUp: () => leaveTokenPage(context, Routes.signUp),
         ),
       ),
-      GoRoute(
-        path: Routes.home,
-        builder: (context, state) => const PlaceholderScreen(
-          title: 'Overview',
-          route: Routes.home,
-          implementedBy: 'UC-38',
-        ),
-      ),
-      GoRoute(
-        path: Routes.accounts,
-        builder: (context, state) => const AccountsScreen(),
-      ),
-      GoRoute(
-        path: Routes.creditCards,
-        builder: (context, state) => const CreditCardsScreen(),
-      ),
-      GoRoute(
-        path: Routes.cardStatements,
-        builder: (context, state) => CardStatementsScreen(
-          creditCardId: state.pathParameters['id'] ?? '',
-        ),
-      ),
-      GoRoute(
-        path: Routes.cardStatement,
-        builder: (context, state) => StatementScreen(
-          creditCardId: state.pathParameters['id'] ?? '',
-          statementId: state.pathParameters['statementId'] ?? '',
-        ),
-      ),
-      GoRoute(
-        path: Routes.investments,
-        builder: (context, state) => const InvestmentsScreen(),
-      ),
-      GoRoute(
-        path: Routes.investment,
-        builder: (context, state) =>
-            InvestmentScreen(investmentId: state.pathParameters['id'] ?? ''),
-      ),
-      GoRoute(
-        path: Routes.transactions,
-        builder: (context, state) => const TransactionsScreen(),
-      ),
-      GoRoute(
-        path: Routes.recordTransaction,
-        builder: (context, state) => const RecordTransactionScreen(),
-      ),
-      GoRoute(
-        path: Routes.transaction,
-        builder: (context, state) =>
-            TransactionScreen(transactionId: state.pathParameters['id'] ?? ''),
-      ),
-      GoRoute(
-        path: Routes.recordTransfer,
-        builder: (context, state) => const RecordTransferScreen(),
-      ),
-      GoRoute(
-        path: Routes.recordInstallment,
-        builder: (context, state) => const RecordInstallmentScreen(),
-      ),
-      GoRoute(
-        path: Routes.budgets,
-        builder: (context, state) => const BudgetsScreen(),
-      ),
-      GoRoute(
-        path: Routes.goals,
-        builder: (context, state) => const GoalsScreen(),
-      ),
-      GoRoute(
-        path: Routes.categories,
-        builder: (context, state) => const CategoriesScreen(),
-      ),
-      GoRoute(
-        path: Routes.insight,
-        builder: (context, state) => const InsightScreen(),
-      ),
-      GoRoute(
-        path: Routes.projections,
-        builder: (context, state) => const ProjectionsScreen(),
-      ),
-      GoRoute(
-        path: Routes.deleted,
-        builder: (context, state) => const DeletedRecordsScreen(),
-      ),
-      GoRoute(
-        path: Routes.audit,
-        builder: (context, state) => const AuditTrailScreen(),
-      ),
-      GoRoute(
-        path: Routes.dataSources,
-        builder: (context, state) => const DataSourcesScreen(),
-      ),
-      GoRoute(
-        path: Routes.connections,
-        builder: (context, state) => const ConnectionsScreen(),
-      ),
-      GoRoute(
-        path: Routes.imports,
-        builder: (context, state) => const ImportJobsScreen(),
-      ),
-      GoRoute(
-        path: Routes.importRecords,
-        builder: (context, state) =>
-            ImportedRecordsScreen(jobId: state.pathParameters['id'] ?? ''),
-      ),
-      GoRoute(
-        path: Routes.importFile,
-        builder: (context, state) => const ImportFileScreen(),
-      ),
-      GoRoute(
-        path: Routes.labels,
-        builder: (context, state) => const LabelsScreen(),
-      ),
-      GoRoute(
-        path: Routes.settings,
-        builder: (context, state) => const SettingsScreen(),
-      ),
-      GoRoute(
-        path: Routes.privacy,
-        builder: (context, state) => const PrivacyScreen(),
-      ),
-      GoRoute(
-        path: Routes.admin,
-        builder: (context, state) => const InstanceHealthScreen(),
+      // Every signed-in screen, inside the navigation for the signed-in role
+      // (#111). The guard above still decides who may open each one.
+      ShellRoute(
+        builder: (context, state, child) =>
+            NavigationShell(location: state.uri.path, child: child),
+        routes: [
+          // The overview is the net position, projections and obligations (UC-38).
+          GoRoute(
+            path: Routes.home,
+            builder: (context, state) => const ProjectionsScreen(),
+          ),
+          GoRoute(
+            path: Routes.accounts,
+            builder: (context, state) => const AccountsScreen(),
+          ),
+          GoRoute(
+            path: Routes.creditCards,
+            builder: (context, state) => const CreditCardsScreen(),
+          ),
+          GoRoute(
+            path: Routes.cardStatements,
+            builder: (context, state) => CardStatementsScreen(
+              creditCardId: state.pathParameters['id'] ?? '',
+            ),
+          ),
+          GoRoute(
+            path: Routes.cardStatement,
+            builder: (context, state) => StatementScreen(
+              creditCardId: state.pathParameters['id'] ?? '',
+              statementId: state.pathParameters['statementId'] ?? '',
+            ),
+          ),
+          GoRoute(
+            path: Routes.investments,
+            builder: (context, state) => const InvestmentsScreen(),
+          ),
+          GoRoute(
+            path: Routes.investment,
+            builder: (context, state) => InvestmentScreen(
+              investmentId: state.pathParameters['id'] ?? '',
+            ),
+          ),
+          GoRoute(
+            path: Routes.transactions,
+            builder: (context, state) => const TransactionsScreen(),
+          ),
+          GoRoute(
+            path: Routes.recordTransaction,
+            builder: (context, state) => const RecordTransactionScreen(),
+          ),
+          GoRoute(
+            path: Routes.transaction,
+            builder: (context, state) => TransactionScreen(
+              transactionId: state.pathParameters['id'] ?? '',
+            ),
+          ),
+          GoRoute(
+            path: Routes.recordTransfer,
+            builder: (context, state) => const RecordTransferScreen(),
+          ),
+          GoRoute(
+            path: Routes.recordInstallment,
+            builder: (context, state) => const RecordInstallmentScreen(),
+          ),
+          GoRoute(
+            path: Routes.budgets,
+            builder: (context, state) => const BudgetsScreen(),
+          ),
+          GoRoute(
+            path: Routes.goals,
+            builder: (context, state) => const GoalsScreen(),
+          ),
+          GoRoute(
+            path: Routes.categories,
+            builder: (context, state) => const CategoriesScreen(),
+          ),
+          GoRoute(
+            path: Routes.insight,
+            builder: (context, state) => const InsightScreen(),
+          ),
+          GoRoute(
+            path: Routes.projections,
+            builder: (context, state) => const ProjectionsScreen(),
+          ),
+          GoRoute(
+            path: Routes.deleted,
+            builder: (context, state) => const DeletedRecordsScreen(),
+          ),
+          GoRoute(
+            path: Routes.audit,
+            builder: (context, state) => const AuditTrailScreen(),
+          ),
+          GoRoute(
+            path: Routes.dataSources,
+            builder: (context, state) => const DataSourcesScreen(),
+          ),
+          GoRoute(
+            path: Routes.connections,
+            builder: (context, state) => const ConnectionsScreen(),
+          ),
+          GoRoute(
+            path: Routes.imports,
+            builder: (context, state) => const ImportJobsScreen(),
+          ),
+          GoRoute(
+            path: Routes.importRecords,
+            builder: (context, state) =>
+                ImportedRecordsScreen(jobId: state.pathParameters['id'] ?? ''),
+          ),
+          GoRoute(
+            path: Routes.importFile,
+            builder: (context, state) => const ImportFileScreen(),
+          ),
+          GoRoute(
+            path: Routes.labels,
+            builder: (context, state) => const LabelsScreen(),
+          ),
+          GoRoute(
+            path: Routes.settings,
+            builder: (context, state) => const SettingsScreen(),
+          ),
+          GoRoute(
+            path: Routes.privacy,
+            builder: (context, state) => const PrivacyScreen(),
+          ),
+          GoRoute(
+            path: Routes.admin,
+            builder: (context, state) => const InstanceHealthScreen(),
+          ),
+        ],
       ),
     ],
   );

@@ -65,14 +65,18 @@ class _ProjectionsScreenState extends ConsumerState<ProjectionsScreen> {
           const _NetPositionSection(),
           const SizedBox(height: 24),
 
-          // Step 2: the period is the user's to choose.
-          Row(
+          // Step 2: the period is the user's to choose. A wrap rather than a
+          // row, so that on a phone the choice moves under the title instead
+          // of overflowing it (#111: this is the home screen now).
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 16,
             children: [
               Text(
                 'Looking ahead',
                 style: Theme.of(context).textTheme.titleMedium,
               ),
-              const Spacer(),
               DropdownButton<Horizon>(
                 key: const Key('projections.horizon'),
                 value: _horizon,

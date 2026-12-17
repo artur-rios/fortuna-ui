@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Most screens could not be reached: there was no navigation, and the home screen was a placeholder (#111). Every
+  signed-in screen now has the navigation of the signed-in role: a list beside the screen in a window 840 pixels wide
+  or more, and a bottom bar with the most used screens and **More** in a narrower one. An account owner reaches the
+  financial screens, an instance administrator the instance's health, and both settings and privacy; the guard still
+  refuses a route the role may not open. The home screen, `/`, is now the net position, projections and obligations
+  (UC-38), whose horizon choice moves under its title on a phone instead of overflowing it.
+
 ## [2.0.0] - 2026-12-02
 
 ### Upgrading from 1.x to 2.0
