@@ -34,6 +34,30 @@ abstract final class Routes {
   static const passwordReset = '/password-reset';
   static const verifyEmail = '/verify-email';
 
+  /// Signing in to the desktop local account (`UC-07`): offline, the sign-in.
+  ///
+  /// The local-account routes exist only in desktop offline mode; the guard
+  /// sends a signed-out user here instead of [signIn] there, and refuses all
+  /// three elsewhere (`FR-CF-07`).
+  static const localSignIn = '$signIn/local';
+
+  /// Creating the desktop local account (`UC-06`).
+  static const createLocalAccount = '$localSignIn/create';
+
+  /// Recovering the desktop local account with a code (`UC-08`).
+  ///
+  /// Reachable signed out **and** signed in: recovery signs the user in before
+  /// it shows what it cost and offers new codes, so the guard must not send
+  /// them away from the screen at the moment it signs them in.
+  static const localRecovery = '$localSignIn/recover';
+
+  /// The routes of the desktop local account.
+  static const Set<String> localAccount = {
+    localSignIn,
+    createLocalAccount,
+    localRecovery,
+  };
+
   /// The query parameter a reset or verification link carries its token in.
   static const tokenParameter = 'token';
 
@@ -45,6 +69,10 @@ abstract final class Routes {
 
   /// Data rights: consents, complete export and erasure (`UC-42` … `UC-44`).
   static const privacy = '/privacy';
+
+  /// Managing the second factor (`UC-10`): the owner's, under settings. Not
+  /// offline: a local account has no second factor.
+  static const twoFactorSettings = '$settings/security';
 
   /// Holdings (`UC-14` … `UC-18`).
   static const accounts = '/accounts';
@@ -133,7 +161,8 @@ abstract final class Routes {
   ///
   /// Membership of this set is the *only* thing that makes a route anonymous —
   /// which is what stops a new screen being reachable by having forgotten to
-  /// guard it.
+  /// guard it. ([localRecovery] is the one route reachable either way, and the
+  /// guard names it.)
   static const Set<String> anonymous = {
     setup,
     signIn,
@@ -142,5 +171,7 @@ abstract final class Routes {
     passwordRecovery,
     passwordReset,
     verifyEmail,
+    localSignIn,
+    createLocalAccount,
   };
 }

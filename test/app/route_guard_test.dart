@@ -286,7 +286,7 @@ void main() {
         redirect(
           instance: offline,
           session: const SignedOut(),
-          location: Routes.signIn,
+          location: Routes.localSignIn,
         ),
         isNull,
       );
@@ -325,6 +325,179 @@ void main() {
         'Then an administrator never lands in the financial application', () {
       expect(homeFor(Role.accountOwner), Routes.home);
       expect(homeFor(Role.instanceAdministrator), Routes.admin);
+    });
+  });
+
+  group('Local-account and two-factor routes (#110)', () {
+    const offline = InstanceConfig(
+      address: '',
+      mode: AppMode.desktopOffline,
+      coreLibrary: CoreLibraryAvailability.available,
+    );
+    const localOwner = SignedIn(
+      role: Role.accountOwner,
+      mode: AppMode.desktopOffline,
+      subjectReference: 'local-1',
+    );
+
+    test('Given desktop offline mode and no session '
+        'When the local-account screens are requested '
+        'Then they are admitted (UC-06 … UC-08)', () {
+      for (final location in Routes.localAccount) {
+        expect(
+          redirect(
+            instance: offline,
+            session: const SignedOut(),
+            location: location,
+          ),
+          isNull,
+          reason: location,
+        );
+      }
+    });
+
+    test('Given a connected instance '
+        'When a local-account screen is requested '
+        'Then it is refused: a local account belongs to offline mode', () {
+      for (final location in Routes.localAccount) {
+        expect(
+          redirect(
+            instance: _configured,
+            session: const SignedOut(),
+            location: location,
+          ),
+          Routes.signIn,
+          reason: location,
+        );
+        expect(
+          redirect(instance: _configured, session: _owner, location: location),
+          Routes.home,
+          reason: location,
+        );
+      }
+    });
+
+    test('Given recovery has just signed the user in '
+        'When the recovery screen is evaluated again '
+        'Then it stays, so the new codes can be shown (UC-08)', () {
+      expect(
+        redirect(
+          instance: offline,
+          session: localOwner,
+          location: Routes.localRecovery,
+        ),
+        isNull,
+      );
+    });
+
+    test('Given a signed-in user offline '
+        'When account creation is requested '
+        'Then they are sent home: there is nothing to create', () {
+      expect(
+        redirect(
+          instance: offline,
+          session: localOwner,
+          location: Routes.createLocalAccount,
+        ),
+        Routes.home,
+      );
+    });
+
+    test(
+      'Given desktop offline mode and no session '
+      'When a protected screen or the connected sign-in is requested '
+      'Then the local sign-in opens, remembering the destination (FR-CF-07)',
+      () {
+        expect(
+          redirect(
+            instance: offline,
+            session: const SignedOut(),
+            location: Routes.budgets,
+          ),
+          '${Routes.localSignIn}?from=%2Fbudgets',
+        );
+        expect(
+          redirect(
+            instance: offline,
+            session: const SignedOut(),
+            location: Routes.signIn,
+            destination: Routes.budgets,
+          ),
+          '${Routes.localSignIn}?from=%2Fbudgets',
+        );
+        expect(
+          redirect(
+            instance: offline,
+            session: const SignedOut(),
+            location: Routes.signIn,
+          ),
+          Routes.localSignIn,
+        );
+      },
+    );
+
+    test('Given a local sign-in carrying a destination '
+        'When the user is signed in '
+        'Then they go where they were going', () {
+      expect(
+        redirect(
+          instance: offline,
+          session: localOwner,
+          location: Routes.localSignIn,
+          destination: Routes.budgets,
+        ),
+        Routes.budgets,
+      );
+    });
+
+    test('Given a connected instance '
+        'When the owner asks for two-factor settings '
+        'Then they are admitted, and an administrator is not (UC-10)', () {
+      expect(
+        redirect(
+          instance: _configured,
+          session: _owner,
+          location: Routes.twoFactorSettings,
+        ),
+        isNull,
+      );
+      expect(
+        redirect(
+          instance: _configured,
+          session: _admin,
+          location: Routes.twoFactorSettings,
+        ),
+        Routes.admin,
+      );
+    });
+
+    test(
+      'Given desktop offline mode '
+      'When two-factor settings are requested '
+      'Then settings opens instead: a local account has no second factor',
+      () {
+        expect(
+          redirect(
+            instance: offline,
+            session: localOwner,
+            location: Routes.twoFactorSettings,
+          ),
+          Routes.settings,
+        );
+      },
+    );
+
+    test('Given no session '
+        'When two-factor settings are requested '
+        'Then sign-in comes first', () {
+      expect(
+        redirect(
+          instance: _configured,
+          session: const SignedOut(),
+          location: Routes.twoFactorSettings,
+        ),
+        startsWith(Routes.signIn),
+      );
     });
   });
 }

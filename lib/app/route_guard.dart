@@ -32,7 +32,31 @@ String? resolveRedirect({
     return location == Routes.setup ? null : Routes.setup;
   }
 
+  final offline = instance.mode == AppMode.desktopOffline;
+
+  // A local account belongs to desktop offline mode (UC-06 … UC-08). Anywhere
+  // else its screens would create or recover an identity nothing signs in as.
+  if (Routes.localAccount.contains(location)) {
+    if (!offline) {
+      return session is SignedIn ? homeFor(session.role) : Routes.signIn;
+    }
+    // UC-08 signs the user in before it shows what recovery cost and offers
+    // new codes, so this screen stays put on either side of that moment.
+    if (location == Routes.localRecovery) return null;
+  }
+
   if (!session.isAuthenticated) {
+    // Offline the local account is the only way in (FR-CF-07), so the
+    // connected sign-in hands over to it, remembered destination and all.
+    if (offline && location == Routes.signIn) {
+      return Uri(
+        path: Routes.localSignIn,
+        queryParameters: destination == null
+            ? null
+            : {Routes.destinationParameter: destination},
+      ).toString();
+    }
+
     // ChallengePending lands here too, deliberately: until the second factor is
     // accepted, the application is in the same state as signed out (BR-19).
     if (Routes.anonymous.contains(location)) return null;
@@ -41,7 +65,7 @@ String? resolveRedirect({
     // where they were going rather than dropping them on a home screen and
     // making them find it again. A path, never a token (FR-DA-12).
     return Uri(
-      path: Routes.signIn,
+      path: offline ? Routes.localSignIn : Routes.signIn,
       queryParameters: {Routes.destinationParameter: location},
     ).toString();
   }
@@ -71,6 +95,9 @@ String? resolveRedirect({
   // which is why it is exempt from the split below rather than duplicated
   // under each role's tree.
   if (Routes.sharedByBothRoles.contains(location)) return null;
+
+  // A local account has no second factor to manage (UC-10).
+  if (offline && location == Routes.twoFactorSettings) return Routes.settings;
 
   final isAdminRoute =
       location == Routes.admin || location.startsWith('${Routes.admin}/');

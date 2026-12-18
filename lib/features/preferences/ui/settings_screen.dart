@@ -4,10 +4,15 @@ library;
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/routes.dart';
+import '../../../core/config/instance_config.dart';
 import '../../../core/format/money.dart';
 import '../../../core/format/supported_locales.dart';
+import '../../../core/session/session.dart';
+import '../../../core/session/session_controller.dart';
 import '../../../shared/widgets/money_text.dart';
 import '../../session/ui/sign_out_action.dart';
 import '../state/currency_providers.dart';
@@ -28,6 +33,14 @@ class SettingsScreen extends ConsumerWidget {
     final preferences = ref.watch(preferencesProvider);
     final controller = ref.read(preferencesProvider.notifier);
     final currencies = ref.watch(supportedCurrenciesProvider);
+    // UC-10: the owner's second factor, and not offline, where a local
+    // account has none.
+    final managesSecondFactor =
+        ref.watch(instanceConfigProvider).mode != AppMode.desktopOffline &&
+        switch (ref.watch(sessionProvider)) {
+          SignedIn(role: Role.accountOwner) => true,
+          _ => false,
+        };
 
     return Scaffold(
       appBar: AppBar(
@@ -138,6 +151,19 @@ class SettingsScreen extends ConsumerWidget {
               ),
             ],
           ),
+
+          if (managesSecondFactor) ...[
+            const Divider(),
+            const _SectionHeader('Security'),
+            ListTile(
+              key: const Key('settings.twoFactor'),
+              leading: const Icon(Icons.security_outlined),
+              title: const Text('Two-factor authentication'),
+              subtitle: const Text('A second step when you sign in'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push<void>(Routes.twoFactorSettings),
+            ),
+          ],
 
           const Divider(),
           const _SectionHeader('Preview'),
