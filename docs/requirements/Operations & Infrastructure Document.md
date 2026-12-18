@@ -318,8 +318,8 @@ tag, on the GitHub copy) for Windows.
 | **Linux** | An installer | The application, the Fortuna core `.so`, and the SQLite database file. |
 | **Android** | An `.apk` | The application and the Fortuna core for arm64-v8a and x86_64. Local mode by default. |
 
-The desktop packages are the substantial ones: they carry the core library and the database, which
-is what lets desktop offline mode work with no network, no server and nothing else installed
+The desktop and Android packages are the substantial ones: they carry the core library and the
+database, which is what lets local mode work with no network, no server and nothing else installed
 (`IR-21`). The portable archive keeps its database beside the executable, so that copying the folder
 copies the installation.
 

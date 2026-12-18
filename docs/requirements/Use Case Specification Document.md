@@ -140,7 +140,7 @@ graph LR
 | **Description** | Establish which Fortuna instance this installation talks to and in which of the three shapes it runs, so that every later use case has somewhere to send its requests |
 | **Preconditions** | The application has started |
 | **Postconditions** | The instance address and mode are resolved and persisted; the sign-in paths the mode supports are the ones offered |
-| **Requirements** | FR-CF-01, FR-CF-02, FR-CF-03, FR-CF-04, FR-CF-05, FR-CF-06, FR-CF-07, FR-CF-08, FR-DA-01, FR-DA-02, FR-DA-03 |
+| **Requirements** | FR-CF-01, FR-CF-02, FR-CF-03, FR-CF-04, FR-CF-05, FR-CF-06, FR-CF-07, FR-CF-08, FR-CF-11, FR-DA-01, FR-DA-02, FR-DA-03 |
 
 **Main Flow**
 
@@ -1753,7 +1753,7 @@ offered, and is cleared with the other fields when the screen is left (`FR-SE-17
 
 | Use Case | Requirements |
 | --- | --- |
-| UC-01: Configure the Instance and Mode | FR-CF-01 … FR-CF-08, FR-DA-01, FR-DA-02, FR-DA-03 |
+| UC-01: Configure the Instance and Mode | FR-CF-01 … FR-CF-08, FR-CF-11, FR-DA-01, FR-DA-02, FR-DA-03 |
 | UC-02: Reach the Fortuna Core Over the Configured Transport | FR-DA-04 … FR-DA-11, FR-DA-13, FR-DA-15, FR-DA-16, FR-PR-11, FR-PR-12 |
 | UC-03: Sign In with Credentials | FR-SE-01, FR-SE-23, FR-DA-14 |
 | UC-04: Complete a Two-Factor Challenge | FR-SE-03, FR-SE-04 |

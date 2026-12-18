@@ -36,16 +36,16 @@ not control.
 | --- | --- |
 | **Account owner** | The everyday user. Records and reviews their own financial data, imports statements, connects banks, reads charts and projections, exports what they need. Sees only their own data. |
 | **Instance administrator** | Runs a shared instance. Manages the instance and watches its operational health through the same application — and sees no user's financial records anywhere in it. |
-| **Desktop offline user** | An account owner on a Windows or Linux installation running with no network and no identity provider reachable. Signs in against a local account and works against a local database. |
+| **Desktop offline user** | An account owner on a Windows, Linux or Android installation in local mode, running with no network and no identity provider reachable. Signs in against a local account and works against a local database. |
 
 The application runs in three shapes, and the interface is the same in all three:
 
 - **Connected** — signed in through the Fortuna API against the shared identity provider, talking
   to a remote instance. This is the normal path on the web, and the alternative to local mode elsewhere.
 - **Self-hosted** — the same connected experience, pointed at an instance the user runs themselves.
-- **Desktop offline** — local mode, on Windows, Linux and Android, and the default there. The installation ships the Fortuna core as a native
-  library and a SQLite database, and calls the core in process, so the application works with no
-  network and no server at all.
+- **Desktop offline** — local mode, on Windows, Linux and Android, and the default there. The installation
+  ships the Fortuna core as a native library and a SQLite database, and calls the core in process,
+  so the application works with no network and no server at all.
 
 ## What It Does
 
