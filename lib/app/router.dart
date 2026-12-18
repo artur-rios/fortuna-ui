@@ -22,9 +22,13 @@ import '../core/navigation/document_navigator.dart';
 import '../core/session/session_controller.dart';
 import '../features/administration/ui/instance_health_screen.dart';
 import '../features/audit/ui/audit_trail_screen.dart';
+import '../features/auth/ui/create_local_account_screen.dart';
+import '../features/auth/ui/local_recovery_screen.dart';
+import '../features/auth/ui/local_sign_in_screen.dart';
 import '../features/auth/ui/password_recovery_screen.dart';
 import '../features/auth/ui/sign_in_screen.dart';
 import '../features/auth/ui/sign_up_screen.dart';
+import '../features/auth/ui/two_factor_screen.dart';
 import '../features/categories/ui/categories_screen.dart';
 import '../features/holdings/ui/accounts_screen.dart';
 import '../features/holdings/ui/card_statements_screen.dart';
@@ -102,6 +106,34 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: Routes.signIn,
         builder: (context, state) => const SignInScreen(),
+      ),
+      GoRoute(
+        // Offline there is no instance to sign in to: the local account is
+        // the one way in (UC-07), with creation and recovery a step away
+        // (#110). Creation is pushed, so going back returns here. Recovery is
+        // gone to instead: it signs the user in before it shows its codes, and
+        // the guard would then move a sign-in page left underneath it — and
+        // the codes with it — to the overview.
+        path: Routes.localSignIn,
+        builder: (context, state) => LocalSignInScreen(
+          onCreateAccount: () => context.push<void>(Routes.createLocalAccount),
+          onRecover: () => context.go(Routes.localRecovery),
+        ),
+      ),
+      GoRoute(
+        path: Routes.createLocalAccount,
+        // UC-06 step 7: sign-in follows creation.
+        builder: (context, state) => CreateLocalAccountScreen(
+          onFinished: () => context.go(Routes.localSignIn),
+        ),
+      ),
+      GoRoute(
+        path: Routes.localRecovery,
+        // Recovery has signed the user in by the time it finishes (UC-08).
+        builder: (context, state) => LocalRecoveryScreen(
+          onBack: () => context.go(Routes.localSignIn),
+          onFinished: () => context.go(Routes.home),
+        ),
       ),
       GoRoute(
         // An invitation's link lands here with its code in the query string
@@ -276,6 +308,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: Routes.settings,
             builder: (context, state) => const SettingsScreen(),
+          ),
+          GoRoute(
+            path: Routes.twoFactorSettings,
+            builder: (context, state) => const TwoFactorScreen(),
           ),
           GoRoute(
             path: Routes.privacy,
