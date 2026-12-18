@@ -835,6 +835,36 @@ void main() {
         },
       );
     });
+
+    test('Given an offline build with no FORTUNA_DB_PATH '
+        'When the dispatcher is asked for '
+        'Then the core is given fortuna.db beside the executable, not an '
+        'empty path it would refuse (#113)', () {
+      final container = ProviderContainer(
+        overrides: [
+          appConfigProvider.overrideWithValue(_offline()),
+          coreLibraryProbeProvider.overrideWithValue(
+            const FixedCoreLibraryProbe(
+              CoreLibraryAvailability.available,
+              libraryPath: 'libfortuna_core.so',
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final dispatcher =
+          container.read(coreDispatcherProvider)! as InitializingCoreDispatcher;
+      final configuration =
+          jsonDecode(dispatcher.configurationJson) as Map<String, Object?>;
+
+      expect(
+        configuration['databasePath'],
+        File(Platform.resolvedExecutable).parent.absolute.path +
+            Platform.pathSeparator +
+            defaultDatabaseFileName,
+      );
+    });
   });
 
   group('dioProvider', () {

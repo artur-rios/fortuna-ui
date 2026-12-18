@@ -15,6 +15,7 @@ import 'package:json_annotation/json_annotation.dart'
     show BadKeyException, CheckedFromJsonException;
 
 import '../bindings/core_dispatcher.dart';
+import '../bindings/core_library.dart';
 import '../config/instance_config.dart';
 import '../result/result.dart';
 import '../session/session.dart';
@@ -287,9 +288,10 @@ final coreDispatcherProvider = Provider<CoreDispatcher?>((ref) {
   final dispatcher = InitializingCoreDispatcher(
     createCoreDispatcher(libraryPath: path),
     configurationJson: jsonEncode({
-      // Empty means "beside the executable", which is what makes the portable
-      // package portable (AppConfig.databasePath).
-      'databasePath': config.databasePath,
+      // An empty FORTUNA_DB_PATH means fortuna.db beside the executable, which
+      // is what makes the portable package portable; the core needs the path
+      // itself, so it is resolved here (#113).
+      'databasePath': platformDatabasePath(config.databasePath),
       'localAuthEnabled': true,
       'tokenLifetimeSeconds': 3600,
     }),

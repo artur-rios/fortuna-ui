@@ -60,6 +60,33 @@ enum CoreLibraryAvailability {
 String coreLibraryFileName({required bool isWindows}) =>
     isWindows ? 'fortuna_core.dll' : 'libfortuna_core.so';
 
+/// The offline database's file name when `FORTUNA_DB_PATH` names none.
+const defaultDatabaseFileName = 'fortuna.db';
+
+/// The database path handed to the core (#113).
+///
+/// [configured] is `FORTUNA_DB_PATH`. Empty means beside the executable, which
+/// is what keeps a portable installation's data with it; the core requires an
+/// actual path, so that default is resolved here rather than left empty.
+String resolveDatabasePath({
+  required String configured,
+  required String executableDirectory,
+  required String separator,
+}) {
+  if (configured.isNotEmpty) return configured;
+  final directory = executableDirectory.endsWith(separator)
+      ? executableDirectory
+      : '$executableDirectory$separator';
+  return '$directory$defaultDatabaseFileName';
+}
+
+/// [resolveDatabasePath] on this platform.
+String platformDatabasePath(String configured) => resolveDatabasePath(
+  configured: configured,
+  executableDirectory: platformExecutableDirectory(),
+  separator: platformPathSeparator(),
+);
+
 /// Classifies an installation from facts about it, without touching the
 /// platform.
 ///

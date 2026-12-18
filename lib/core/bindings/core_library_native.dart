@@ -16,6 +16,12 @@ import 'dart:io';
 import 'core_library.dart';
 
 /// Searches the places a packaged installation puts the core, and loads it.
+/// The directory of the running executable, absolute.
+String platformExecutableDirectory() =>
+    File(Platform.resolvedExecutable).parent.absolute.path;
+
+String platformPathSeparator() => Platform.pathSeparator;
+
 class NativeCoreLibraryProbe implements CoreLibraryProbe {
   const NativeCoreLibraryProbe();
 

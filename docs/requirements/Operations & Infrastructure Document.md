@@ -226,7 +226,7 @@ decides** versus **what the user decides**.
 | API base address | `--dart-define FORTUNA_API_BASE_URL` | The default instance for this build: the web UI's own origin in a deployed web build, the local API (`config/local.json`, via `--dart-define-from-file`) locally — see [section 5](#5-environments). Absent in a desktop offline build. |
 | Google client identifier | `--dart-define FORTUNA_GOOGLE_CLIENT_ID` | Public by nature; not a secret. Absent where Google sign-in is not offered. |
 | Transport selection | `--dart-define FORTUNA_TRANSPORT_FFI` | `true` selects the FFI transport; absent or `false`, the HTTP one. Decides which repository implementations are wired. |
-| Database path, offline builds | `--dart-define FORTUNA_DB_PATH`, defaulting beside the executable | So a portable installation keeps its database with itself rather than in a user profile. |
+| Database path, offline builds | `--dart-define FORTUNA_DB_PATH`, defaulting to `fortuna.db` beside the executable | So a portable installation keeps its database with itself rather than in a user profile. |
 | Instance address, self-hosted | Stored locally, entered by the user (UC-01) | Overrides the build-time address where present. |
 | Theme, locale, display currency | Stored locally as preferences (UC-13) | Never a token, never a credential. |
 | Session token | Platform secure storage only | Never a `--dart-define`, never a preference, never a file this application writes. |

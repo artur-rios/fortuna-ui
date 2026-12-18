@@ -51,8 +51,9 @@ class AppConfig {
   /// Which transport this build was wired for.
   final Transport transport;
 
-  /// Where the offline database lives, for an FFI build. Empty means "beside
-  /// the executable", which is what makes the portable package portable.
+  /// Where the offline database lives, for an FFI build. Empty means
+  /// `fortuna.db` beside the executable, which is what makes the portable
+  /// package portable; `platformDatabasePath` resolves it.
   final String databasePath;
 
   /// Whether this build names a default instance.
