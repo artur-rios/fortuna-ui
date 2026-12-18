@@ -7,6 +7,7 @@ import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/format/money.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
+import 'package:fortuna_ui/features/attachments/data/attachment_repository.dart';
 import 'package:fortuna_ui/features/categories/data/category_repository.dart';
 import 'package:fortuna_ui/features/holdings/data/account_repository.dart';
 import 'package:fortuna_ui/features/holdings/data/credit_card_repository.dart';
@@ -16,6 +17,7 @@ import 'package:fortuna_ui/features/transactions/state/transaction_providers.dar
 import 'package:fortuna_ui/features/transactions/ui/transaction_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../attachments/attachments_test.dart' show FakeAttachments, receipt;
 import '../holdings/accounts_test.dart'
     show FakeAccounts, FakeCurrencies, account;
 import 'record_transaction_test.dart'
@@ -182,6 +184,7 @@ Future<void> pumpTransaction(
   EditableTransactions fake, {
   FakeCategories? categories,
   FakeCards? cards,
+  AttachmentRepository? attachments,
 }) async {
   tester.view.physicalSize = const Size(1000, 2600);
   tester.view.devicePixelRatio = 1;
@@ -200,6 +203,9 @@ Future<void> pumpTransaction(
         ),
         currencyRepositoryProvider.overrideWithValue(FakeCurrencies()),
         preferencesStoreProvider.overrideWithValue(InMemoryPreferencesStore()),
+        attachmentRepositoryProvider.overrideWithValue(
+          attachments ?? FakeAttachments(),
+        ),
       ],
       child: const MaterialApp(home: TransactionScreen(transactionId: 't1')),
     ),
@@ -349,6 +355,25 @@ void main() {
   });
 
   group('TransactionScreen', () {
+    testWidgets('Given a transaction with a receipt filed against it '
+        'When it is opened '
+        'Then the receipt is shown alongside it (UC-35 step 1, FR-AT-05)', (
+      tester,
+    ) async {
+      await pumpTransaction(
+        tester,
+        EditableTransactions(),
+        attachments: FakeAttachments(attachments: [receipt]),
+      );
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('attachments.item.at1')),
+        200,
+      );
+      expect(find.byKey(const Key('attachments')), findsOneWidget);
+      expect(find.text('receipt.pdf'), findsOneWidget);
+    });
+
     testWidgets('Given the transaction is still loading '
         'When the screen is built '
         'Then a progress indicator is shown', (tester) async {

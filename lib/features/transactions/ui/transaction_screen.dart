@@ -23,6 +23,7 @@ import '../../../core/network/offline_capabilities.dart';
 import '../../../core/result/result.dart';
 import '../../../shared/widgets/money_text.dart';
 import '../../../shared/widgets/offline_unavailable.dart';
+import '../../attachments/ui/attachments_section.dart';
 import '../../preferences/state/preferences_controller.dart';
 import '../data/transaction_repository.dart';
 import '../state/transaction_providers.dart';
@@ -208,6 +209,13 @@ class _Detail extends ConsumerWidget {
             wasCorrected: transaction.isManuallyCorrected,
           ),
         ],
+
+        // UC-35: the documents filed against it, alongside it.
+        const SizedBox(height: 16),
+        AttachmentsSection(
+          transactionId: transaction.id,
+          canAttach: !transaction.isDeleted,
+        ),
       ],
     );
   }
