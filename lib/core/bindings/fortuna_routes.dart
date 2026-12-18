@@ -182,6 +182,11 @@ const coreRoutes = <CoreRoute>[
     '/api/investments/{id}/valuations',
     'fortuna_api_investments_by_id_valuations_get',
   ),
+  CoreRoute(
+    'GET',
+    '/api/local-accounts/status',
+    'fortuna_api_local_accounts_status_get',
+  ),
   CoreRoute('GET', '/api/me', 'fortuna_api_me_get'),
   CoreRoute(
     'GET',

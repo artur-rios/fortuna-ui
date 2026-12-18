@@ -17,7 +17,17 @@ import 'package:material_ui/material_ui.dart';
 import 'sign_in_controller_test.dart' show tokenFor;
 
 class FakeLocalAccounts implements LocalAccountRepository {
-  FakeLocalAccounts({this.onRecover, this.onRegenerate});
+  FakeLocalAccounts({
+    this.onRecover,
+    this.onRegenerate,
+    this.onCreate,
+    this.existence = const Success(true),
+  });
+
+  /// What the core answers when asked whether an account exists.
+  Result<bool> existence;
+
+  Result<CreatedLocalAccount> Function()? onCreate;
 
   Result<RecoveredLocalAccount> Function(
     String name,
@@ -31,10 +41,15 @@ class FakeLocalAccounts implements LocalAccountRepository {
   final List<String> regenerations = [];
 
   @override
+  Future<Result<bool>> exists() async => existence;
+
+  @override
   Future<Result<CreatedLocalAccount>> create({
     required String displayName,
     required String secret,
-  }) async => const Failure(message: 'n/a', kind: FailureKind.serverError);
+  }) async =>
+      onCreate?.call() ??
+      const Failure(message: 'n/a', kind: FailureKind.serverError);
 
   @override
   Future<Result<String>> authenticate({

@@ -180,9 +180,9 @@ class _LocalSignInScreenState extends ConsumerState<LocalSignInScreen> {
                     child: const Text('Forgotten your secret?'),
                   ),
 
-                  // Nothing says whether this installation has an account
-                  // yet, so creation is always a step away (#110); the core
-                  // refuses a second one with its own message.
+                  // Offered beside the form only when the core could not say
+                  // whether this installation has an account (#110, #308);
+                  // it refuses a second one with its own message.
                   if (widget.onCreateAccount case final create?)
                     TextButton(
                       key: const Key('localSignIn.createAccount'),

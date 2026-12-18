@@ -744,17 +744,95 @@ void main() {
       expect(find.byType(SignInScreen), findsNothing);
     });
 
-    testWidgets('Given the local sign-in '
-        'When the user asks to create a local account '
-        'Then creation opens (UC-06)', (tester) async {
-      await pumpApp(tester, offline: true);
+    testWidgets('Given no local account on this installation '
+        'When the local sign-in opens '
+        'Then creation is offered instead of the form (UC-07 AF-04)', (
+      tester,
+    ) async {
+      await pumpApp(
+        tester,
+        offline: true,
+        localAccounts: FakeLocalAccounts(existence: const Success(false)),
+      );
 
-      await tester.tap(find.byKey(const Key('localSignIn.createAccount')));
+      expect(find.byKey(const Key('localSignIn.name')), findsNothing);
+      await tester.tap(find.byKey(const Key('localSignIn.create')));
       await tester.pumpAndSettle();
 
       // Pushed over the sign-in, so going back returns to it.
       expect(find.byType(CreateLocalAccountScreen), findsOneWidget);
       expect(find.byType(BackButton), findsOneWidget);
+    });
+
+    testWidgets('Given a local account on this installation '
+        'When the local sign-in opens '
+        'Then it is the form alone, with no offer to create another', (
+      tester,
+    ) async {
+      await pumpApp(tester, offline: true, localAccounts: FakeLocalAccounts());
+
+      expect(find.byKey(const Key('localSignIn.name')), findsOneWidget);
+      expect(find.byKey(const Key('localSignIn.createAccount')), findsNothing);
+      expect(find.byKey(const Key('localSignIn.create')), findsNothing);
+    });
+
+    testWidgets('Given a core that cannot say whether an account exists '
+        'When the local sign-in opens '
+        'Then both the form and creation are offered (#110)', (tester) async {
+      await pumpApp(
+        tester,
+        offline: true,
+        localAccounts: FakeLocalAccounts(
+          existence: const Failure(
+            message: 'Not available offline.',
+            kind: FailureKind.unavailableOffline,
+          ),
+        ),
+      );
+
+      expect(find.byKey(const Key('localSignIn.name')), findsOneWidget);
+      expect(
+        find.byKey(const Key('localSignIn.createAccount')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Given no local account '
+        'When the user creates one and keeps the codes '
+        'Then the sign-in that follows is the form (UC-06 step 7)', (
+      tester,
+    ) async {
+      final accounts = FakeLocalAccounts(
+        existence: const Success(false),
+        onCreate: () => const Success(
+          CreatedLocalAccount(
+            displayName: 'Local User',
+            recoveryCodes: ['AAAA-1111'],
+          ),
+        ),
+      );
+      await pumpApp(tester, offline: true, localAccounts: accounts);
+
+      await tester.tap(find.byKey(const Key('localSignIn.create')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('localAccount.name')),
+        'Local User',
+      );
+      await tester.enterText(
+        find.byKey(const Key('localAccount.secret')),
+        'a-long-enough-secret',
+      );
+      await tester.tap(find.byKey(const Key('localAccount.create')));
+      await tester.pumpAndSettle();
+      accounts.existence = const Success(true);
+      await tester.tap(find.byKey(const Key('localAccount.kept')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('localAccount.continue')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LocalSignInScreen), findsOneWidget);
+      expect(find.byKey(const Key('localSignIn.name')), findsOneWidget);
     });
 
     testWidgets('Given the local sign-in '

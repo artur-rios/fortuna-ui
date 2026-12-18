@@ -2025,6 +2025,31 @@ class FortunaBindings {
             )
           >();
 
+  int fortuna_api_local_accounts_status_get(
+    ffi.Pointer<ffi.Char> request_json,
+    ffi.Pointer<ffi.Pointer<ffi.Char>> response_json,
+  ) {
+    return _fortuna_api_local_accounts_status_get(request_json, response_json);
+  }
+
+  late final _fortuna_api_local_accounts_status_getPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+          )
+        >
+      >('fortuna_api_local_accounts_status_get');
+  late final _fortuna_api_local_accounts_status_get =
+      _fortuna_api_local_accounts_status_getPtr
+          .asFunction<
+            int Function(
+              ffi.Pointer<ffi.Char>,
+              ffi.Pointer<ffi.Pointer<ffi.Char>>,
+            )
+          >();
+
   int fortuna_api_me_data_export_by_job_id_get(
     ffi.Pointer<ffi.Char> request_json,
     ffi.Pointer<ffi.Pointer<ffi.Char>> response_json,

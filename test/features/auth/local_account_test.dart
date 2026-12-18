@@ -28,6 +28,9 @@ class FakeLocalAccounts implements LocalAccountRepository {
   }
 
   @override
+  Future<Result<bool>> exists() async => const Success(true);
+
+  @override
   Future<Result<String>> authenticate({
     required String name,
     required String secret,

@@ -130,6 +130,54 @@ void main() {
     });
   });
 
+  group('HttpLocalAccountRepository.exists', () {
+    test('Given the core answers whether an account exists '
+        'When it is asked '
+        'Then the answer comes back as it was given (UC-07 AF-04)', () async {
+      for (final exists in [true, false]) {
+        final stub = ApiStub.data({'exists': exists});
+
+        final result = await HttpLocalAccountRepository.fromDio(stub.dio)
+            .exists();
+
+        expect(stub.request.method, 'GET');
+        expect(stub.request.path, '/api/local-accounts/status');
+        expect(result, Success(exists));
+      }
+    });
+
+    test('Given an answer that does not say '
+        'When it is asked '
+        'Then it is a failure, not a guess', () async {
+      final stub = ApiStub.data(null);
+
+      final result = await HttpLocalAccountRepository.fromDio(stub.dio)
+          .exists();
+
+      expect(result, isA<Failure<bool>>());
+    });
+
+    test('Given a core without local accounts '
+        'When it is asked '
+        "Then the core's reason is the failure", () async {
+      final stub = ApiStub(
+        (_) => refusal(404, ['Local authentication is not available.']),
+      );
+
+      final result = await HttpLocalAccountRepository.fromDio(stub.dio)
+          .exists();
+
+      expect(
+        result,
+        isA<Failure<bool>>().having(
+          (failure) => failure.message,
+          'message',
+          'Local authentication is not available.',
+        ),
+      );
+    });
+  });
+
   group('HttpLocalAccountRepository.authenticate', () {
     test(
       'Given the right name and secret '
