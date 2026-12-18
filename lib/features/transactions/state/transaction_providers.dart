@@ -8,7 +8,6 @@ import '../../../core/result/result.dart';
 import '../../holdings/state/account_providers.dart';
 import '../../holdings/state/credit_card_providers.dart';
 import '../data/transaction_repository.dart';
-import 'transaction_form.dart';
 
 /// The transaction behind a detail screen, deleted ones included.
 ///
@@ -51,9 +50,6 @@ class TransactionActions {
     required Decimal amount,
     required Direction direction,
     required String categoryId,
-    required String currencyCode,
-    required HoldingKind holdingKind,
-    required String holdingId,
     String? description,
     String? counterparty,
     List<String> tags = const [],
@@ -68,13 +64,6 @@ class TransactionActions {
           amount: amount.toString(),
           direction: direction,
           categoryId: categoryId,
-          currencyCode: currencyCode,
-          financialAccountId: holdingKind == HoldingKind.account
-              ? holdingId
-              : null,
-          creditCardId: holdingKind == HoldingKind.creditCard
-              ? holdingId
-              : null,
           description: description,
           counterparty: counterparty,
           tags: tags,

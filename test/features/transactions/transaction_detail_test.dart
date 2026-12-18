@@ -12,7 +12,6 @@ import 'package:fortuna_ui/features/holdings/data/account_repository.dart';
 import 'package:fortuna_ui/features/holdings/data/credit_card_repository.dart';
 import 'package:fortuna_ui/features/preferences/data/currency_repository.dart';
 import 'package:fortuna_ui/features/transactions/data/transaction_repository.dart';
-import 'package:fortuna_ui/features/transactions/state/transaction_form.dart';
 import 'package:fortuna_ui/features/transactions/state/transaction_providers.dart';
 import 'package:fortuna_ui/features/transactions/ui/transaction_screen.dart';
 import 'package:material_ui/material_ui.dart';
@@ -45,9 +44,6 @@ class EditableTransactions extends FakeTransactions {
     required String amount,
     required Direction direction,
     required String categoryId,
-    required String currencyCode,
-    String? financialAccountId,
-    String? creditCardId,
     String? description,
     String? counterparty,
     List<String> tags = const [],
@@ -58,8 +54,6 @@ class EditableTransactions extends FakeTransactions {
       'amount': amount,
       'direction': direction,
       'categoryId': categoryId,
-      'financialAccountId': financialAccountId,
-      'creditCardId': creditCardId,
       'description': description,
       'counterparty': counterparty,
       'tags': tags,
@@ -306,9 +300,6 @@ void main() {
             amount: Decimal.parse('1234567.89'),
             direction: Direction.expense,
             categoryId: 'cat1',
-            currencyCode: 'BRL',
-            holdingKind: HoldingKind.account,
-            holdingId: 'a1',
           );
 
       expect(fake.updated.single['amount'], '1234567.89');
@@ -332,9 +323,6 @@ void main() {
             amount: Decimal.parse('125.50'),
             direction: Direction.expense,
             categoryId: 'cat1',
-            currencyCode: 'BRL',
-            holdingKind: HoldingKind.account,
-            holdingId: 'a1',
           );
 
       expect(
@@ -357,28 +345,6 @@ void main() {
 
       expect(result.isSuccess, isTrue);
       expect(fake.deleted, ['t1']);
-    });
-
-    test('Given the holding is switched to a card '
-        'When it is saved '
-        'Then the card id is sent and the account id is not', () async {
-      final fake = EditableTransactions();
-
-      await containerWith(fake)
-          .read(transactionActionsProvider)
-          .update(
-            id: 't1',
-            occurredOn: DateTime(2026, 9, 10),
-            amount: Decimal.parse('125.50'),
-            direction: Direction.expense,
-            categoryId: 'cat1',
-            currencyCode: 'BRL',
-            holdingKind: HoldingKind.creditCard,
-            holdingId: 'cc1',
-          );
-
-      expect(fake.updated.single['creditCardId'], 'cc1');
-      expect(fake.updated.single['financialAccountId'], isNull);
     });
   });
 
@@ -796,22 +762,35 @@ void main() {
       expect(fake.updated.single['categoryId'], 'cat2');
     });
 
-    testWidgets('Given the holding is switched to a card '
-        'When the correction is saved '
-        'Then the card id is sent and the account id is not', (tester) async {
+    testWidgets('Given a transaction on an account, and a card to choose '
+        'When it is edited '
+        'Then its account is shown as fixed and no other is offered: the API '
+        'keeps a transaction on the account or card it was recorded on', (
+      tester,
+    ) async {
       final fake = EditableTransactions();
 
       await pumpTransaction(tester, fake, cards: FakeCards(cards: [card()]));
       await openEditor(tester);
-      await tester.tap(find.byKey(const Key('transactionEditor.holding')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.textContaining('Everyday card').last);
-      await tester.pumpAndSettle();
+
+      final holding = find.byKey(const Key('transactionEditor.holding'));
+      expect(holding, findsOneWidget);
+      expect(
+        find.descendant(of: holding, matching: find.text('Everyday · BRL')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: holding,
+          matching: find.byType(DropdownButtonFormField<String>),
+        ),
+        findsNothing,
+      );
+      expect(find.textContaining('Everyday card'), findsNothing);
+
       await tester.tap(find.byKey(const Key('transactionEditor.save')));
       await tester.pumpAndSettle();
-
-      expect(fake.updated.single['creditCardId'], 'cc1');
-      expect(fake.updated.single['financialAccountId'], isNull);
+      expect(fake.updated, hasLength(1));
     });
   });
 }

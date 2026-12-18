@@ -16,6 +16,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Editing a transaction no longer sends its account or card and currency, which the API refuses on an update
+  ("FinancialAccountId and CreditCardId cannot be supplied"), so a correction was refused online. The editor shows
+  the account or card as fixed, as the API keeps a transaction on what it was recorded on.
 - An offline build made without `--dart-define=FORTUNA_DB_PATH` could not start its core: it passed an empty database
   path, which the core refuses (#113). An empty `FORTUNA_DB_PATH` now means `fortuna.db` beside the executable, as
   the Operations & Infrastructure Document says, resolved to an absolute path before the core is initialized.
