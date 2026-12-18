@@ -79,8 +79,6 @@ Future<Result<Transaction>> updateGroceries(
   amount: '45.00',
   direction: Direction.earning,
   categoryId: 'c2',
-  currencyCode: 'BRL',
-  creditCardId: 'cc1',
   description: 'Refund',
   counterparty: 'Market',
   tags: tags,
@@ -546,8 +544,10 @@ void main() {
         'amount': '45.00',
         'categoryId': 'c2',
         'counterparty': 'Market',
-        'creditCardId': 'cc1',
-        'currencyCode': 'BRL',
+        // Fixed once recorded: the API refuses any value here, and null keeps
+        // the stored one, online and offline.
+        'creditCardId': null,
+        'currencyCode': null,
         'description': 'Refund',
         'direction': 2,
         'financialAccountId': null,
@@ -572,8 +572,7 @@ void main() {
       expect(stub.requests.first.data, containsPair('tags', null));
     });
 
-    test('Given a transaction moved to an account and cleared of its '
-        'description and counterparty '
+    test('Given a transaction cleared of its description and counterparty '
         'When it is saved '
         'Then each cleared field travels as null, not left out: the offline '
         'core keeps a field an update leaves out', () async {
@@ -585,18 +584,10 @@ void main() {
         amount: '45.00',
         direction: Direction.expense,
         categoryId: 'c2',
-        currencyCode: 'BRL',
-        financialAccountId: 'a1',
       );
 
       final body = stub.requests.first.data! as Map<String, Object?>;
-      expect(body, containsPair('financialAccountId', 'a1'));
-      for (final cleared in [
-        'creditCardId',
-        'description',
-        'counterparty',
-        'tags',
-      ]) {
+      for (final cleared in ['description', 'counterparty', 'tags']) {
         expect(body, containsPair(cleared, null), reason: cleared);
       }
     });

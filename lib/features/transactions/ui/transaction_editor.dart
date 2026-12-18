@@ -18,10 +18,6 @@ import '../../../core/result/result.dart';
 import '../../../core/time/clock.dart';
 import '../../categories/data/category_repository.dart';
 import '../../categories/state/category_providers.dart';
-import '../../holdings/data/account_repository.dart';
-import '../../holdings/data/credit_card_repository.dart';
-import '../../holdings/state/account_providers.dart';
-import '../../holdings/state/credit_card_providers.dart';
 import '../../preferences/state/preferences_controller.dart';
 import '../data/transaction_repository.dart';
 import '../state/transaction_form.dart';
@@ -62,12 +58,11 @@ class _TransactionEditorState extends ConsumerState<TransactionEditor> {
   late DateTime _date = widget.transaction.occurredOn;
   late Direction _direction = widget.transaction.direction;
   late String? _categoryId = widget.transaction.categoryId;
-  late String? _holdingId =
+  // Fixed once recorded: the API keeps a transaction on the account or card,
+  // and in the currency, it was recorded with.
+  late final String? _holdingId =
       widget.transaction.financialAccountId ?? widget.transaction.creditCardId;
-  late HoldingKind _holdingKind = widget.transaction.financialAccountId != null
-      ? HoldingKind.account
-      : HoldingKind.creditCard;
-  late String _currencyCode = widget.transaction.amount.currencyCode;
+  late final String _currencyCode = widget.transaction.amount.currencyCode;
 
   String? _error;
   var _busy = false;
@@ -121,9 +116,6 @@ class _TransactionEditorState extends ConsumerState<TransactionEditor> {
           amount: _parser.parse(_amount.text)!,
           direction: _direction,
           categoryId: _categoryId!,
-          currencyCode: _currencyCode,
-          holdingKind: _holdingKind,
-          holdingId: _holdingId!,
           description: description.isEmpty ? null : description,
           counterparty: counterparty.isEmpty ? null : counterparty,
           tags: tags,
@@ -210,27 +202,12 @@ class _TransactionEditorState extends ConsumerState<TransactionEditor> {
     );
 
     // Whatever has loaded. A picker that is briefly short of one option is
-    // better than a dialog that refuses to open until three reads finish.
-    final accounts = switch (ref.watch(selectableAccountsProvider)) {
-      AsyncData(:final value) => value,
-      _ => const <FinancialAccount>[],
-    };
-    final cards = switch (ref.watch(creditCardsProvider)) {
-      AsyncData(:final value) => value,
-      _ => const <CreditCard>[],
-    };
+    // better than a dialog that refuses to open until the read finishes.
     final categories = switch (ref.watch(categoryTreeProvider)) {
       AsyncData(:final value) =>
         value.all.where((category) => !category.isDeleted).toList(),
       _ => const <Category>[],
     };
-
-    final holdings = <(HoldingKind, String, String, String)>[
-      for (final account in accounts)
-        (HoldingKind.account, account.id, account.name, account.currencyCode),
-      for (final card in cards)
-        (HoldingKind.creditCard, card.id, card.name, card.currencyCode),
-    ];
 
     return AlertDialog(
       title: const Text('Edit transaction'),
@@ -274,39 +251,21 @@ class _TransactionEditorState extends ConsumerState<TransactionEditor> {
             ),
             const SizedBox(height: 12),
 
-            if (holdings.isNotEmpty)
-              DropdownButtonFormField<String>(
-                key: const Key('transactionEditor.holding'),
-                initialValue: holdings.any((h) => h.$2 == _holdingId)
-                    ? _holdingId
-                    : null,
-                decoration: const InputDecoration(
-                  labelText: 'Account or card',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  for (final (kind, id, name, currency) in holdings)
-                    DropdownMenuItem(
-                      value: id,
-                      child: Text(
-                        '$name · $currency'
-                        '${kind == HoldingKind.creditCard ? ' (card)' : ''}',
-                      ),
-                    ),
-                ],
-                onChanged: _busy
-                    ? null
-                    : (value) {
-                        final chosen = holdings.firstWhere(
-                          (h) => h.$2 == value,
-                        );
-                        setState(() {
-                          _holdingId = value;
-                          _holdingKind = chosen.$1;
-                          _currencyCode = chosen.$4;
-                        });
-                      },
+            InputDecorator(
+              key: const Key('transactionEditor.holding'),
+              decoration: const InputDecoration(
+                labelText: 'Account or card',
+                helperText:
+                    'A transaction stays on the account or card it was '
+                    'recorded on.',
+                helperMaxLines: 2,
+                border: OutlineInputBorder(),
+                enabled: false,
               ),
+              child: Text(
+                '${widget.transaction.holdingName ?? ''} · $_currencyCode',
+              ),
+            ),
             const SizedBox(height: 12),
 
             if (categories.isNotEmpty)
