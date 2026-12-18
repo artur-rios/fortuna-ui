@@ -137,11 +137,12 @@ The shape that matters: **features depend on repositories, never on a transport.
 | FR-CF-01 | The system shall read its API address and its identity client configuration from values supplied at build time. |
 | FR-CF-02 | The system shall let a user of a self-hosted installation set the instance address, and shall validate that it is a well-formed URL before attempting a request. |
 | FR-CF-03 | The system shall operate in one of three modes — connected, self-hosted or desktop offline — and shall present the same interface in all three. |
-| FR-CF-04 | The system shall offer desktop offline mode only on Windows and Linux, and only where the installation provides the core library. |
-| FR-CF-05 | The system shall offer no offline mode on the web or on Android. |
+| FR-CF-04 | The system shall offer local mode on Windows, Linux and Android wherever the installation provides the core library, and start a new installation in it. |
+| FR-CF-05 | The system shall offer no local mode on the web until the web core exists. |
 | FR-CF-06 | The system shall report a lost connection as a lost connection outside desktop offline mode, and shall not serve cached data as though it were current. |
-| FR-CF-07 | The system shall present the sign-in paths its mode supports, offering local-account sign-in only in desktop offline mode and the identity-provider paths only outside it. |
+| FR-CF-07 | The system shall present the sign-in paths its mode supports, offering local-account sign-in only in local mode and the identity-provider paths only outside it. |
 | FR-CF-08 | The system shall confine platform-specific behavior to file selection, file saving, window chrome, secure-storage backing and offline availability. |
+| FR-CF-11 | The system shall remember the mode the user chose for this installation, and start in it. |
 
 ### 3.3 Data Access and Transport — `DA`
 
@@ -408,7 +409,7 @@ erDiagram
 | --- | --- | --- | --- |
 | Address | string | Required in connected and self-hosted modes; a well-formed URL | Where the API is. Absent in desktop offline mode. |
 | Mode | enum | Required | Which of the three shapes. |
-| OfflineAvailable | bool | Required | Whether this installation carries the core library. False on web and Android always. |
+| OfflineAvailable | bool | Required | Whether this installation carries the core library. False on the web always, until the web core exists. |
 
 ### 4.5 Preferences Fields
 
@@ -681,7 +682,7 @@ traced by business rule below and exercised by the use cases that cross it.
 | BR-22 Guarding is central | FR-AD-06, NFR-10 |
 | BR-23 Hiding is not protection | FR-AD-07 |
 | BR-24 One interface across modes | FR-CF-03 |
-| BR-25 Offline only where it works | FR-CF-04, FR-CF-05, FR-CF-07 |
+| BR-25 Local mode where the core is, by default | FR-CF-04, FR-CF-05, FR-CF-07, FR-CF-11 |
 | BR-26 No pretending to be online | FR-CF-06, NFR-14 |
 | BR-27 Platform branching is confined | FR-CF-08, NFR-15 |
 | BR-28 Import files are untouched | FR-IN-07, FR-IN-08 |

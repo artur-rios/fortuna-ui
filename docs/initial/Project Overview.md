@@ -41,9 +41,9 @@ not control.
 The application runs in three shapes, and the interface is the same in all three:
 
 - **Connected** — signed in through the Fortuna API against the shared identity provider, talking
-  to a remote instance. This is the normal path, and the only one on the web and Android.
+  to a remote instance. This is the normal path on the web, and the alternative to local mode elsewhere.
 - **Self-hosted** — the same connected experience, pointed at an instance the user runs themselves.
-- **Desktop offline** — Windows and Linux only. The installation ships the Fortuna core as a native
+- **Desktop offline** — local mode, on Windows, Linux and Android, and the default there. The installation ships the Fortuna core as a native
   library and a SQLite database, and calls the core in process, so the application works with no
   network and no server at all.
 

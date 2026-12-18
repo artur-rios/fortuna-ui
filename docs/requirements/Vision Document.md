@@ -48,7 +48,7 @@ back to a financial institution.
 | **Instance administrator** | Someone who runs a shared instance. Manages it and watches its health, and can never see any user's financial records. |
 | **Connected mode** | The normal shape: signed in through the API against the shared identity provider, talking to a remote instance. |
 | **Self-hosted mode** | The same experience, pointed at an instance the user runs themselves. |
-| **Desktop offline mode** | Windows and Linux only. The installation ships the Fortuna core as a native library and a database, and works with no network. |
+| **Desktop offline mode** | Local mode: Windows, Linux and Android, and the default for a new installation there; the web follows later. The installation ships the Fortuna core as a native library and a database, and works with no network. |
 | **Fortuna core** | The API's domain and data layers, published as a native library callable in process. The same code that backs the HTTP API. |
 | **Transport** | How the application reaches the API — over HTTP, or across the FFI boundary. Invisible above the data layer. |
 | **Session** | Who is signed in, in which mode, with what role, and the token that proves it. |
@@ -91,7 +91,7 @@ cloud-based diagnostics. And one of the deployment shapes has no network at all.
 | **For** | Individuals and households who want a single, trustworthy view of their own money |
 | **Who** | Need to see, record and understand their finances on whichever device is in front of them, without handing that history to a service they do not control |
 | **The Fortuna UI** | Is a multi-platform client application for the Fortuna personal finance system |
-| **That** | Presents a person's whole financial life as tables, charts they can drill into, and forward projections — identically on the web, Windows, Linux and Android, and offline on the desktop |
+| **That** | Presents a person's whole financial life as tables, charts they can drill into, and forward projections — identically on the web, Windows, Linux and Android, and offline on Windows, Linux and Android |
 | **Unlike** | A bank's own app, which sees one institution; a spreadsheet, which sees everything but reconciles nothing; or a hosted aggregator, which sees everything and keeps it |
 | **Our product** | Is one interface over a system the user can host themselves, exact about money by construction, and complete enough that no feature requires leaving it |
 

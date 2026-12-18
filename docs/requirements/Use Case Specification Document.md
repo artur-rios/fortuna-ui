@@ -28,7 +28,7 @@ only where it interacts with the flow in some particular way.
 | --- | --- |
 | **Account Owner** | The everyday user. Owns a set of financial records and sees only their own. |
 | **Instance Administrator** | Runs a shared instance. Reaches the administrative area and no financial data whatsoever. |
-| **Desktop Offline User** | An account owner on a Windows or Linux installation running with no network. Signs in against a local account. Holds exactly the account owner's permissions. |
+| **Desktop Offline User** | An account owner on a Windows, Linux or Android installation running in local mode, with no network. Signs in against a local account. Holds exactly the account owner's permissions. |
 | **Fortuna API** | The system this application consumes. The authority on every fact displayed. |
 | **Fortuna Core** | The same domain as a native library, reached across the FFI boundary in desktop offline mode. |
 | **Google Sign-In** | Issues the ID token the API exchanges for a session. The only external service this application touches directly. |
@@ -145,9 +145,9 @@ graph LR
 **Main Flow**
 
 1. The application starts and reads the API address and identity client configuration compiled in at build time.
-2. The system determines whether this installation carries the core library, and therefore whether desktop offline mode is available.
+2. The system determines whether this installation carries the core library, and therefore whether local mode is available.
 3. Where a build-time address is present and no local configuration overrides it, the system adopts it and proceeds.
-4. Otherwise the system presents the setup screen, and the user supplies the instance address or chooses desktop offline mode.
+4. Otherwise, where local mode is available, the system starts a new installation in it; where it is not, or where the user chooses "Connect to an instance" instead, the system presents the setup screen and the user supplies the instance address.
 5. The system validates that a supplied address is a well-formed URL before attempting any request.
 6. The system persists the resolved configuration and selects the matching transport.
 7. The system presents the sign-in paths the resolved mode supports.
@@ -158,7 +158,7 @@ graph LR
 | --- | --- | --- |
 | AF-01 | The supplied address is not a well-formed URL | Rejected in the form, before any request is attempted |
 | AF-02 | The instance is unreachable at the supplied address | The system reports it as unreachable and keeps the user on the setup screen; the address is not persisted |
-| AF-03 | Desktop offline mode is chosen on a target that cannot support it | The option is not offered at all on the web or Android, and not offered on a desktop installation without the core library |
+| AF-03 | Local mode is chosen on a target that cannot support it | The option is not offered at all on the web, and not offered on a Windows, Linux or Android installation without the core library |
 | AF-04 | The core library is present but fails to load | The system reports that offline mode is unavailable in this installation, and offers the connected paths instead |
 | AF-05 | The instance is reachable but reports an incompatible version | The system presents the incompatibility and refuses to proceed rather than failing later in an unrelated screen |
 | AF-06 | The connection is lost after configuration, outside desktop offline mode | The system reports a lost connection as such, and does not serve cached data as though it were current |
@@ -309,7 +309,7 @@ graph LR
 | **Name** | Create a Desktop Local Account |
 | **Actors** | Desktop Offline User, Fortuna Core |
 | **Description** | Create the identity a desktop offline installation signs in as, and present the recovery codes that are the only way back into it |
-| **Preconditions** | The mode is desktop offline; no local account exists |
+| **Preconditions** | The mode is local; no local account exists |
 | **Postconditions** | A local account exists and its recovery codes have been shown once |
 | **Requirements** | FR-SE-05 |
 
@@ -342,7 +342,7 @@ graph LR
 | **Name** | Sign In to a Desktop Local Account |
 | **Actors** | Desktop Offline User, Fortuna Core |
 | **Description** | Sign in against the local identity, with no network and no identity provider |
-| **Preconditions** | The mode is desktop offline; a local account exists |
+| **Preconditions** | The mode is local; a local account exists |
 | **Postconditions** | A session is held, carrying the account owner role |
 | **Requirements** | FR-SE-06, FR-SE-09 |
 
@@ -374,7 +374,7 @@ graph LR
 | **Name** | Recover a Desktop Local Account |
 | **Actors** | Desktop Offline User, Fortuna Core |
 | **Description** | Get back into a local account with a recovery code, and re-key the codes afterwards |
-| **Preconditions** | The mode is desktop offline; a local account exists and at least one recovery code is unspent |
+| **Preconditions** | The mode is local; a local account exists and at least one recovery code is unspent |
 | **Postconditions** | The user holds a session and has set a new secret; the code used is spent |
 | **Requirements** | FR-SE-07, FR-SE-08 |
 

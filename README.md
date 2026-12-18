@@ -33,7 +33,7 @@ owns the domain, the money and the integrations; this application owns the exper
 - **Exports** — CSV, Excel and PDF, produced by the API and saved by the platform.
 - **Honors data rights** — consent before anything reaches a third party, a complete export, and
   account erasure.
-- **Runs offline on the desktop** — Windows and Linux installations ship the Fortuna core as a
+- **Runs offline, by default** — Windows, Linux and Android installations ship the Fortuna core as a
   native library and call it in process, with no network and no server. The core does not yet
   implement everything the API does: file imports, data-set exports, charts, net position and
   projections, transfers, installment purchases, card statements, budget consumption, goal progress

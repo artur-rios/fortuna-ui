@@ -211,7 +211,7 @@ output, which is what makes the drift check meaningful.
 | IR-18 | The application shall include no analytics, telemetry, crash reporting or any third-party component that observes use. |
 | IR-19 | CI shall run `flutter analyze` and `flutter test` on every pull request into, and every push to, `develop` and `main`, and shall fail on either. |
 | IR-20 | CI shall build every target — web, Windows, Linux and Android — and publish the resulting artifacts. |
-| IR-21 | The desktop packages shall include the Flutter application, the Fortuna core native library and the SQLite database file, and shall work with nothing else installed. |
+| IR-21 | The desktop and Android packages shall include the Flutter application, the Fortuna core native library and the SQLite database file, and shall work with nothing else installed. |
 | IR-22 | The web image shall serve the built application as static files and shall carry no application secret. |
 
 ---
@@ -225,7 +225,7 @@ decides** versus **what the user decides**.
 | --- | --- | --- |
 | API base address | `--dart-define FORTUNA_API_BASE_URL` | The default instance for this build: the web UI's own origin in a deployed web build, the local API (`config/local.json`, via `--dart-define-from-file`) locally — see [section 5](#5-environments). Absent in a desktop offline build. |
 | Google client identifier | `--dart-define FORTUNA_GOOGLE_CLIENT_ID` | Public by nature; not a secret. Absent where Google sign-in is not offered. |
-| Transport selection | `--dart-define FORTUNA_TRANSPORT_FFI` | `true` selects the FFI transport; absent or `false`, the HTTP one. Decides which repository implementations are wired. |
+| Transport selection | `--dart-define FORTUNA_TRANSPORT_FFI` | `true` selects the FFI transport, which is the default on Windows, Linux and Android builds that carry the core; `false`, the HTTP one. Decides which repository implementations are wired. |
 | Database path, offline builds | `--dart-define FORTUNA_DB_PATH`, defaulting to `fortuna.db` beside the executable | So a portable installation keeps its database with itself rather than in a user profile. |
 | Instance address, self-hosted | Stored locally, entered by the user (UC-01) | Overrides the build-time address where present. |
 | Theme, locale, display currency | Stored locally as preferences (UC-13) | Never a token, never a credential. |
@@ -316,7 +316,7 @@ tag, on the GitHub copy) for Windows.
 | **Web** | A Docker image | The static build served by a minimal web server. No application secret is baked in. |
 | **Windows** | An `.exe` installer **and** a portable `.zip` | The application, the Fortuna core `.dll`, and the SQLite database file. |
 | **Linux** | An installer | The application, the Fortuna core `.so`, and the SQLite database file. |
-| **Android** | An `.apk` | The application alone. Connected mode only. |
+| **Android** | An `.apk` | The application and the Fortuna core for arm64-v8a and x86_64. Local mode by default. |
 
 The desktop packages are the substantial ones: they carry the core library and the database, which
 is what lets desktop offline mode work with no network, no server and nothing else installed

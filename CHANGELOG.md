@@ -34,6 +34,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The requirements make local mode the default on Windows, Linux and Android wherever the installation carries the
+  core library (BR-25, FR-CF-04, FR-CF-05, FR-CF-07), with the web to follow, and a new installation starts in it. The
+  mode the user chose is remembered (FR-CF-11), and UC-01 offers local mode first, with "Connect to an instance" as the
+  alternative. The Android package carries the core for arm64-v8a and x86_64.
 - Offline, the local sign-in asks the core whether this installation has its local account
   (`GET /api/local-accounts/status`, artur-rios/fortuna-api#308): with none it offers creation alone, as UC-07 AF-04
   specifies, and with one the form alone. A core from a fortuna-api release without that route cannot say,
