@@ -272,30 +272,40 @@ class SignInController extends Notifier<SignInFormState> {
   ///
   /// Returns whether a session was granted.
   Future<bool> _grant(String token) async {
-    final claims = TokenClaims.tryParse(token);
+    if (await grantSession(ref, token)) return true;
 
-    if (claims == null) {
-      // A token this client cannot read is one it could not act on even if the
-      // API meant well by it.
-      ref.read(sessionProvider.notifier).challengeAbandoned();
-      state = const SignInRefused(
-        'The instance issued a session this application could not read.',
-      );
-      return false;
-    }
-
-    await ref
-        .read(sessionProvider.notifier)
-        .grant(
-          token: token,
-          session: SignedIn(
-            role: claims.role,
-            // The mode is the installation's, as UC-01 resolved it.
-            mode: ref.read(instanceConfigProvider).mode,
-            subjectReference: claims.subject,
-          ),
-        );
-
-    return true;
+    state = const SignInRefused(unreadableSession);
+    return false;
   }
+}
+
+/// What a session this application cannot read is refused with.
+const unreadableSession =
+    'The instance issued a session this application could not read.';
+
+/// Turns a granted [token] into the session the guard reads, for every way in
+/// (`UC-03`, `UC-04`, `UC-05`). Returns whether a session was granted; a token
+/// this client cannot read is one it could not act on even if the API meant
+/// well by it, so it ends the attempt signed out.
+Future<bool> grantSession(Ref ref, String token) async {
+  final claims = TokenClaims.tryParse(token);
+
+  if (claims == null) {
+    ref.read(sessionProvider.notifier).challengeAbandoned();
+    return false;
+  }
+
+  await ref
+      .read(sessionProvider.notifier)
+      .grant(
+        token: token,
+        session: SignedIn(
+          role: claims.role,
+          // The mode is the installation's, as UC-01 resolved it.
+          mode: ref.read(instanceConfigProvider).mode,
+          subjectReference: claims.subject,
+        ),
+      );
+
+  return true;
 }

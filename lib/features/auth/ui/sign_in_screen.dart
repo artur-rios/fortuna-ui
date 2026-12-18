@@ -19,6 +19,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/routes.dart';
 import '../../../core/config/instance_config.dart';
 import '../../../core/session/session.dart';
+import '../../../core/session/session_controller.dart';
 import '../data/google_identity.dart';
 import '../state/sign_in_controller.dart';
 
@@ -66,6 +67,12 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     final offline =
         ref.watch(instanceConfigProvider).mode == AppMode.desktopOffline;
     final theme = Theme.of(context);
+    // Why the last session or sign-in ended, when something ended it rather
+    // than the user (an expired challenge, UC-04 AF-03; an expired session).
+    final ended = switch (ref.watch(sessionProvider)) {
+      SignedOut(:final reason?) => reason,
+      _ => null,
+    };
 
     return Scaffold(
       body: Center(
@@ -83,6 +90,14 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 24),
+
+                if (ended != null && state.message == null) ...[
+                  KeyedSubtree(
+                    key: const Key('signIn.ended'),
+                    child: _Notice(message: ended),
+                  ),
+                  const SizedBox(height: 16),
+                ],
 
                 TextField(
                   key: const Key('signIn.email'),

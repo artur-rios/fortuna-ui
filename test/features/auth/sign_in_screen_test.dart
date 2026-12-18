@@ -54,6 +54,47 @@ Future<void> enterCredentials(
 
 void main() {
   group('SignInScreen', () {
+    testWidgets('Given the session ended with a reason '
+        'When the sign-in screen is shown '
+        'Then the reason is shown, so the user knows why (UC-04 AF-03)', (
+      tester,
+    ) async {
+      final container = ProviderContainer(
+        overrides: [
+          appConfigProvider.overrideWithValue(
+            const AppConfig(
+              apiBaseUrl: 'https://fortuna.example',
+              googleClientId: '',
+              transport: Transport.http,
+              databasePath: '',
+            ),
+          ),
+          preferencesStoreProvider.overrideWithValue(
+            InMemoryPreferencesStore(),
+          ),
+          coreLibraryProbeProvider.overrideWithValue(
+            const FixedCoreLibraryProbe(CoreLibraryAvailability.absent),
+          ),
+          tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+        ],
+      );
+      addTearDown(container.dispose);
+      container
+          .read(sessionProvider.notifier)
+          .challengeAbandoned(reason: 'The sign-in took too long.');
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: SignInScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('signIn.ended')), findsOneWidget);
+      expect(find.text('The sign-in took too long.'), findsOneWidget);
+    });
+
     testWidgets('Given the screen is shown '
         'When it settles '
         'Then both credential fields and the submit action are offered', (

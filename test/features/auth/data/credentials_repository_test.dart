@@ -509,4 +509,60 @@ void main() {
       );
     });
   });
+  group('HttpCredentialsRepository.resendChallengeCode', () {
+    test('Given an outstanding challenge '
+        'When a fresh emailed code is asked for '
+        "Then it is posted with the challenge and the API's word is reported "
+        '(UC-04 AF-05)', () async {
+      final stub = ApiStub.data(
+        {},
+        messages: ['If the challenge is open, a new code was sent.'],
+      );
+
+      final result = await HttpCredentialsRepository.fromDio(stub.dio)
+          .resendChallengeCode(challengeToken: 'challenge-token');
+
+      expect(stub.request.method, 'POST');
+      expect(stub.request.path, '/api/auth/2fa/challenge/resend');
+      expect(stub.body, {'challengeToken': 'challenge-token'});
+      expect(
+        result.valueOrNull,
+        'If the challenge is open, a new code was sent.',
+      );
+    });
+
+    test(
+      'Given an answer with no message '
+      'When a fresh code is asked for '
+      'Then it is reported as sent, saying nothing about the account',
+      () async {
+        final stub = ApiStub.data({});
+
+        final result = await HttpCredentialsRepository.fromDio(stub.dio)
+            .resendChallengeCode(challengeToken: 'challenge-token');
+
+        expect(result.valueOrNull, 'A new code was sent to your email.');
+      },
+    );
+
+    test('Given an instance that refuses '
+        'When a fresh code is asked for '
+        "Then the API's reason is the failure", () async {
+      final stub = ApiStub(
+        (_) => refusal(429, ['Too many codes were requested.']),
+      );
+
+      final result = await HttpCredentialsRepository.fromDio(stub.dio)
+          .resendChallengeCode(challengeToken: 'challenge-token');
+
+      expect(
+        result,
+        isA<Failure<String>>().having(
+          (failure) => failure.message,
+          'message',
+          'Too many codes were requested.',
+        ),
+      );
+    });
+  });
 }

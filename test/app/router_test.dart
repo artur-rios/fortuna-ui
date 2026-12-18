@@ -23,6 +23,7 @@ import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
 import 'package:fortuna_ui/features/administration/data/health_repository.dart';
 import 'package:fortuna_ui/features/auth/data/account_recovery_repository.dart';
+import 'package:fortuna_ui/features/auth/data/credentials_repository.dart';
 import 'package:fortuna_ui/features/auth/data/local_account_repository.dart';
 import 'package:fortuna_ui/features/auth/data/registration_repository.dart';
 import 'package:fortuna_ui/features/auth/data/two_factor_repository.dart';
@@ -39,6 +40,8 @@ import 'package:material_ui/material_ui.dart';
 import '../features/auth/account_recovery_test.dart' show FakeRecovery;
 import '../features/auth/local_recovery_test.dart'
     show FakeLocalAccounts, recovered;
+import '../features/auth/sign_in_controller_test.dart'
+    show FakeCredentials, tokenFor;
 import '../features/auth/sign_up_controller_test.dart' show inMode;
 import '../features/auth/two_factor_test.dart' show FakeTwoFactor;
 import '../support/fake_document_navigator.dart';
@@ -83,6 +86,7 @@ Future<(ProviderContainer, GoRouter)> pumpApp(
   bool offline = false,
   LocalAccountRepository? localAccounts,
   TwoFactorRepository? twoFactor,
+  CredentialsRepository? credentials,
 }) async {
   final container = ProviderContainer(
     overrides: [
@@ -104,6 +108,8 @@ Future<(ProviderContainer, GoRouter)> pumpApp(
         localAccountRepositoryProvider.overrideWithValue(localAccounts),
       if (twoFactor != null)
         twoFactorRepositoryProvider.overrideWithValue(twoFactor),
+      if (credentials != null)
+        credentialsRepositoryProvider.overrideWithValue(credentials),
       preferencesStoreProvider.overrideWithValue(InMemoryPreferencesStore()),
       tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
       healthRepositoryProvider.overrideWithValue(_Health()),
@@ -950,6 +956,52 @@ void main() {
       );
 
       expect(find.byKey(const Key('settings.twoFactor')), findsNothing);
+    });
+  });
+  group('UC-04 two-factor challenge', () {
+    testWidgets('Given an account with a second factor heading for settings '
+        'When the password is accepted with a challenge and the code is '
+        'entered '
+        'Then the challenge screen comes between, and the user lands where '
+        'they were going (main flow)', (tester) async {
+      final credentials =
+          FakeCredentials(
+              (_, _) => Success(
+                SignInChallenged(
+                  challengeToken: 'challenge-token',
+                  methods: const ['app'],
+                  expiresAt: DateTime.now().add(const Duration(minutes: 5)),
+                ),
+              ),
+            )
+            ..verifyAnswer = () =>
+                Success(SignInGranted(token: tokenFor(), emailVerified: true));
+      final (_, router) = await pumpApp(
+        tester,
+        at: Routes.settings,
+        credentials: credentials,
+      );
+
+      await tester.enterText(
+        find.byKey(const Key('signIn.email')),
+        'someone@example.com',
+      );
+      await tester.enterText(find.byKey(const Key('signIn.password')), 'pw');
+      await tester.tap(find.byKey(const Key('signIn.submit')));
+      await tester.pumpAndSettle();
+
+      expect(Uri.parse(locationOf(router)).path, Routes.twoFactor);
+      expect(find.byKey(const Key('twoFactorChallenge.code')), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('twoFactorChallenge.code')),
+        '123456',
+      );
+      await tester.tap(find.byKey(const Key('twoFactorChallenge.submit')));
+      await tester.pumpAndSettle();
+
+      expect(locationOf(router), Routes.settings);
+      expect(credentials.verified.single.code, '123456');
     });
   });
 }
