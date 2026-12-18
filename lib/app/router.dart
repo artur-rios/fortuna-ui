@@ -22,9 +22,10 @@ import '../core/navigation/document_navigator.dart';
 import '../core/session/session_controller.dart';
 import '../features/administration/ui/instance_health_screen.dart';
 import '../features/audit/ui/audit_trail_screen.dart';
+import '../features/auth/state/local_account_status.dart';
 import '../features/auth/ui/create_local_account_screen.dart';
 import '../features/auth/ui/local_recovery_screen.dart';
-import '../features/auth/ui/local_sign_in_screen.dart';
+import '../features/auth/ui/local_sign_in_gate.dart';
 import '../features/auth/ui/password_recovery_screen.dart';
 import '../features/auth/ui/sign_in_screen.dart';
 import '../features/auth/ui/sign_up_screen.dart';
@@ -115,7 +116,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         // the guard would then move a sign-in page left underneath it — and
         // the codes with it — to the overview.
         path: Routes.localSignIn,
-        builder: (context, state) => LocalSignInScreen(
+        builder: (context, state) => LocalSignInGate(
           onCreateAccount: () => context.push<void>(Routes.createLocalAccount),
           onRecover: () => context.go(Routes.localRecovery),
         ),
@@ -124,7 +125,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: Routes.createLocalAccount,
         // UC-06 step 7: sign-in follows creation.
         builder: (context, state) => CreateLocalAccountScreen(
-          onFinished: () => context.go(Routes.localSignIn),
+          onFinished: () {
+            // There is an account now: the sign-in asks again (UC-07 AF-04).
+            ref.invalidate(localAccountExistsProvider);
+            context.go(Routes.localSignIn);
+          },
         ),
       ),
       GoRoute(

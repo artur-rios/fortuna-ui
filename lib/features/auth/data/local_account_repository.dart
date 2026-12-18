@@ -52,6 +52,10 @@ class CreatedLocalAccount {
 }
 
 abstract interface class LocalAccountRepository {
+  /// Whether this installation has its local account (`UC-07 AF-04`), asked
+  /// before sign-in. A failure means nobody knows, not "no".
+  Future<Result<bool>> exists();
+
   /// Creates the local account this installation signs in as (`UC-06`).
   Future<Result<CreatedLocalAccount>> create({
     required String displayName,
@@ -138,6 +142,26 @@ class HttpLocalAccountRepository implements LocalAccountRepository {
         error,
         stackTrace,
       );
+    }
+  }
+
+  @override
+  Future<Result<bool>> exists() async {
+    try {
+      final response = await _client.getApiLocalAccountsStatus();
+      final exists = response.data?.exists;
+      if (exists == null) {
+        return const Failure(
+          message: 'The core did not say whether a local account exists.',
+          kind: FailureKind.serverError,
+        );
+      }
+
+      return Success(exists);
+    } on DioException catch (exception) {
+      return failureFromDioException<bool>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<bool>(error, stackTrace);
     }
   }
 

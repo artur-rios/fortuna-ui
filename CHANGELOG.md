@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Offline, the local sign-in asks the core whether this installation has its local account
+  (`GET /api/local-accounts/status`, artur-rios/fortuna-api#308): with none it offers creation alone, as UC-07 AF-04
+  specifies, and with one the form alone. A core from a fortuna-api release without that route cannot say,
+  and then both are offered, as in 2.0.2. The API client and the core bindings are regenerated from that contract.
+
 ### Fixed
 
 - An offline build made without `--dart-define=FORTUNA_DB_PATH` could not start its core: it passed an empty database
