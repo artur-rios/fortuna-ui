@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- In desktop offline mode a file import reaches the core: the form's fields travel with the file as base64 in the
+  request's JSON body, as the native core reads them, so Excel workbooks and PDF invoices import offline with a core
+  that implements them (fortuna-api #200). An upload of more than one file is refused offline with the reason.
 - UC-35: a transaction shows its attachments alongside it. A PDF, JPEG or PNG is attached through the platform's file
   picker, refused before upload when its type is not one of those or it is over 10 MB (the API's defaults; an
   instance set otherwise has its own refusal shown), and offered again after a failed upload without being chosen
