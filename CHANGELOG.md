@@ -9,6 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- UC-35: a transaction shows its attachments alongside it. A PDF, JPEG or PNG is attached through the platform's file
+  picker, refused before upload when its type is not one of those or it is over 10 MB (the API's defaults; an
+  instance set otherwise has its own refusal shown), and offered again after a failed upload without being chosen
+  again. An attachment is downloaded and saved through the platform's file saving, with another location offered
+  when the platform refuses one, or removed after confirming. Offline, attaching is said to be unavailable, as a file
+  cannot reach the core.
 - UC-23: a Recurring screen lists the recurring commitments as rules, each with its schedule, its next date and how
   far it has recorded, apart from the transactions it produced. A rule is defined and edited with an amount, a
   direction, an account or card, a category, one of the frequencies the API recognizes, a start date and an optional
