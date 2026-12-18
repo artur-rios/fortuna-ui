@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- An offline build made without `--dart-define=FORTUNA_DB_PATH` could not start its core: it passed an empty database
+  path, which the core refuses (#113). An empty `FORTUNA_DB_PATH` now means `fortuna.db` beside the executable, as
+  the Operations & Infrastructure Document says, resolved to an absolute path before the core is initialized.
+
 ## [2.0.2] - 2026-12-18
 
 ### Fixed

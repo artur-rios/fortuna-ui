@@ -101,4 +101,53 @@ void main() {
       }
     });
   });
+
+  group('resolveDatabasePath (#113)', () {
+    test('Given no FORTUNA_DB_PATH '
+        'When the database path is resolved '
+        'Then it is fortuna.db beside the executable, absolute', () {
+      expect(
+        resolveDatabasePath(
+          configured: '',
+          executableDirectory: '/opt/fortuna',
+          separator: '/',
+        ),
+        '/opt/fortuna/fortuna.db',
+      );
+      expect(
+        resolveDatabasePath(
+          configured: '',
+          executableDirectory: r'C:\Fortuna',
+          separator: r'\',
+        ),
+        r'C:\Fortuna\fortuna.db',
+      );
+    });
+
+    test('Given a FORTUNA_DB_PATH '
+        'When the database path is resolved '
+        'Then it is used as given', () {
+      expect(
+        resolveDatabasePath(
+          configured: '/data/mine.db',
+          executableDirectory: '/opt/fortuna',
+          separator: '/',
+        ),
+        '/data/mine.db',
+      );
+    });
+
+    test('Given an executable directory ending in a separator '
+        'When the database path is resolved '
+        'Then the separator is not doubled', () {
+      expect(
+        resolveDatabasePath(
+          configured: '',
+          executableDirectory: '/opt/fortuna/',
+          separator: '/',
+        ),
+        '/opt/fortuna/fortuna.db',
+      );
+    });
+  });
 }
