@@ -15,6 +15,20 @@ PendingUpload pending(ImportSource source, {String? fileName}) => PendingUpload(
   source: source,
 );
 
+const _account = ImportTarget(id: 'a1', kind: ImportTargetKind.account);
+const _card = ImportTarget(id: 'card-1', kind: ImportTargetKind.creditCard);
+const _mapping = ColumnMapping(
+  date: 'Date',
+  amount: 'Amount',
+  direction: 'Type',
+);
+
+/// What each source needs to be accepted: a holding, and for a workbook the
+/// three columns the API cannot import without.
+ImportRequest request(ImportSource source) => source == ImportSource.pdf
+    ? const ImportRequest(target: _card)
+    : const ImportRequest(target: _account, mapping: _mapping);
+
 /// The multipart body the one request carried.
 FormData formOf(ApiStub stub) => stub.body! as FormData;
 
@@ -24,20 +38,29 @@ Future<List<int>> bytesOf(MultipartFile file) async =>
 
 void main() {
   group('HttpImportUploadRepository.upload', () {
-    test('Given a workbook with no holding chosen '
+    test('Given a workbook for an account with its three required columns '
         'When it is uploaded '
-        'Then the file alone is posted, byte for byte, to the Excel import '
-        '(UC-32, BR-28)', () async {
+        'Then the file is posted byte for byte with the target, its type and '
+        "the columns, every field the API's validator requires "
+        '(UC-32, BR-28, #112)', () async {
       final stub = ApiStub.data({'importJobId': 'j1'}, status: 202);
       final upload = pending(ImportSource.excel);
 
-      final result = await HttpImportUploadRepository(stub.dio).upload(upload);
+      final result = await HttpImportUploadRepository(stub.dio)
+          .upload(upload, request(ImportSource.excel));
 
       expect(result, const Success('j1'));
       expect(stub.request.method, 'POST');
       expect(stub.request.path, '/api/imports/excel');
       final form = formOf(stub);
-      expect(form.fields, isEmpty);
+      expect(Map.fromEntries(form.fields), {
+        'TargetId': 'a1',
+        'TargetType': '1',
+        'DateColumn': 'Date',
+        'AmountColumn': 'Amount',
+        'DirectionColumn': 'Type',
+        'CreateMissingCategories': 'false',
+      });
       final MapEntry(key: name, value: file) = form.files.single;
       expect(name, 'File');
       expect(file.filename, 'statement.xlsx');
@@ -45,26 +68,51 @@ void main() {
       expect(await bytesOf(file), upload.bytes);
     });
 
-    test('Given a workbook for a chosen holding '
-        'When it is uploaded '
-        'Then the holding is sent as the target', () async {
-      final stub = ApiStub.data({'importJobId': 'j1'});
+    test(
+      'Given a workbook for a card with every optional column '
+      'When it is uploaded '
+      'Then the card is the target and every column is sent, trimmed',
+      () async {
+        final stub = ApiStub.data({'importJobId': 'j1'});
 
-      await HttpImportUploadRepository(stub.dio)
-          .upload(pending(ImportSource.excel), targetId: 'a1');
+        await HttpImportUploadRepository(stub.dio).upload(
+          pending(ImportSource.excel),
+          const ImportRequest(
+            target: ImportTarget(id: 'c1', kind: ImportTargetKind.creditCard),
+            mapping: ColumnMapping(
+              date: ' Date ',
+              amount: 'Amount',
+              direction: 'Type',
+              description: 'Memo',
+              category: 'Category',
+              externalId: 'Id',
+              createMissingCategories: true,
+            ),
+          ),
+        );
 
-      final form = formOf(stub);
-      expect(form.fields.map((f) => (f.key, f.value)), [('TargetId', 'a1')]);
-      expect(form.files.single.key, 'File');
-    });
+        expect(Map.fromEntries(formOf(stub).fields), {
+          'TargetId': 'c1',
+          'TargetType': '2',
+          'DateColumn': 'Date',
+          'AmountColumn': 'Amount',
+          'DirectionColumn': 'Type',
+          'DescriptionColumn': 'Memo',
+          'CategoryColumn': 'Category',
+          'ExternalIdColumn': 'Id',
+          'CreateMissingCategories': 'true',
+        });
+      },
+    );
 
     test('Given an invoice for a card '
         'When it is uploaded '
-        'Then it goes to the PDF import with the card named', () async {
+        'Then it goes to the PDF import with the card named, as its '
+        'validator requires (#112)', () async {
       final stub = ApiStub.data({'importJobId': 'j1'});
 
       await HttpImportUploadRepository(stub.dio)
-          .upload(pending(ImportSource.pdf), targetId: 'card-1');
+          .upload(pending(ImportSource.pdf), request(ImportSource.pdf));
 
       expect(stub.request.path, '/api/imports/pdf');
       final form = formOf(stub);
@@ -74,25 +122,15 @@ void main() {
       expect(form.files.single.value.filename, 'invoice.pdf');
     });
 
-    test('Given an invoice with no card chosen '
-        'When it is uploaded '
-        'Then no card is named', () async {
-      final stub = ApiStub.data({'importJobId': 'j1'});
-
-      await HttpImportUploadRepository(stub.dio)
-          .upload(pending(ImportSource.pdf));
-
-      expect(formOf(stub).fields, isEmpty);
-    });
-
     test(
       'Given an answer naming the job under another key '
       'When a file is uploaded '
       'Then the first non-empty of importJobId, jobId and id is the job',
       () async {
         Future<Result<String>> uploadAnswering(Map<String, Object?> data) =>
-            HttpImportUploadRepository(ApiStub.data(data).dio)
-                .upload(pending(ImportSource.excel));
+            HttpImportUploadRepository(
+              ApiStub.data(data).dio,
+            ).upload(pending(ImportSource.excel), request(ImportSource.excel));
 
         expect(
           await uploadAnswering({
@@ -130,7 +168,7 @@ void main() {
           ApiStub(),
         ]) {
           final result = await HttpImportUploadRepository(stub.dio)
-              .upload(pending(ImportSource.excel));
+              .upload(pending(ImportSource.excel), request(ImportSource.excel));
 
           expect(result, noJob);
         }
@@ -145,7 +183,7 @@ void main() {
       );
 
       final result = await HttpImportUploadRepository(stub.dio)
-          .upload(pending(ImportSource.excel));
+          .upload(pending(ImportSource.excel), request(ImportSource.excel));
 
       expect(
         result,
@@ -162,7 +200,7 @@ void main() {
       final stub = ApiStub((_) => refusal(413, ['The file is too large.']));
 
       final result = await HttpImportUploadRepository(stub.dio)
-          .upload(pending(ImportSource.excel));
+          .upload(pending(ImportSource.excel), request(ImportSource.excel));
 
       expect(
         result,
@@ -179,7 +217,7 @@ void main() {
       final stub = ApiStub.unreachable();
 
       final result = await HttpImportUploadRepository(stub.dio)
-          .upload(pending(ImportSource.excel));
+          .upload(pending(ImportSource.excel), request(ImportSource.excel));
 
       expect(
         result,
@@ -197,6 +235,45 @@ void main() {
         'Then every extension is listed with its dot (UC-32 AF-01)', () {
       expect(ImportSource.excel.acceptedTypesLabel, '.xlsx or .xls');
       expect(ImportSource.pdf.acceptedTypesLabel, '.pdf');
+    });
+  });
+
+  group('ColumnMapping.problem (#112)', () {
+    test('Given the three required columns, distinct '
+        'When the mapping is checked '
+        'Then nothing is refused', () {
+      expect(_mapping.problem, isNull);
+    });
+
+    test('Given a required column left blank '
+        'When the mapping is checked '
+        'Then the first one missing is named, as the API names it', () {
+      expect(
+        const ColumnMapping(date: ' ', amount: 'A', direction: 'D').problem,
+        'Name the column that holds the date.',
+      );
+      expect(
+        const ColumnMapping(date: 'Date', amount: '', direction: 'D').problem,
+        'Name the column that holds the amount.',
+      );
+      expect(
+        const ColumnMapping(date: 'Date', amount: 'A', direction: '').problem,
+        'Name the column that holds the direction.',
+      );
+    });
+
+    test('Given one column named twice, whatever its case or spacing '
+        'When the mapping is checked '
+        'Then it is refused, as the API refuses it', () {
+      expect(
+        const ColumnMapping(
+          date: 'Date',
+          amount: 'Amount',
+          direction: 'Type',
+          description: ' amount ',
+        ).problem,
+        'Each column can be used for one field only.',
+      );
     });
   });
 }

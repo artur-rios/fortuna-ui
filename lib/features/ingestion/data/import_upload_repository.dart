@@ -71,6 +71,106 @@ enum ImportSource {
 /// is presented if it disagrees.
 const maxUploadBytes = 25 * 1024 * 1024;
 
+/// What kind of holding an import's transactions are recorded on.
+///
+/// The numbers are the API's `ImportTargetType`.
+enum ImportTargetKind {
+  account(1),
+  creditCard(2);
+
+  const ImportTargetKind(this.wire);
+
+  final int wire;
+}
+
+/// The holding an import's transactions are recorded on.
+@immutable
+class ImportTarget {
+  const ImportTarget({required this.id, required this.kind});
+
+  final String id;
+  final ImportTargetKind kind;
+}
+
+/// Which of a workbook's columns hold what, named by their header text.
+///
+/// The API cannot import a workbook without the date, the amount and the
+/// direction (`ImportExcelWorkbookCommandValidator`), and refuses one column
+/// named for two fields.
+@immutable
+class ColumnMapping {
+  const ColumnMapping({
+    required this.date,
+    required this.amount,
+    required this.direction,
+    this.description,
+    this.category,
+    this.externalId,
+    this.createMissingCategories = false,
+  });
+
+  final String date;
+  final String amount;
+  final String direction;
+  final String? description;
+  final String? category;
+  final String? externalId;
+
+  /// Whether a category the workbook names and the user lacks is created.
+  final bool createMissingCategories;
+
+  /// Why the API would refuse this mapping, or `null` when it would not.
+  String? get problem {
+    if (date.trim().isEmpty) return 'Name the column that holds the date.';
+    if (amount.trim().isEmpty) return 'Name the column that holds the amount.';
+    if (direction.trim().isEmpty) {
+      return 'Name the column that holds the direction.';
+    }
+    final named = [
+      for (final column in [
+        date,
+        amount,
+        direction,
+        description,
+        category,
+        externalId,
+      ])
+        if (column != null && column.trim().isNotEmpty)
+          column.trim().toLowerCase(),
+    ];
+    if (named.toSet().length != named.length) {
+      return 'Each column can be used for one field only.';
+    }
+    return null;
+  }
+
+  /// The form fields the API binds, the blank optional ones left out.
+  Map<String, String> get fields => {
+    'DateColumn': date.trim(),
+    'AmountColumn': amount.trim(),
+    'DirectionColumn': direction.trim(),
+    if (description?.trim() case final column? when column.isNotEmpty)
+      'DescriptionColumn': column,
+    if (category?.trim() case final column? when column.isNotEmpty)
+      'CategoryColumn': column,
+    if (externalId?.trim() case final column? when column.isNotEmpty)
+      'ExternalIdColumn': column,
+    'CreateMissingCategories': '$createMissingCategories',
+  };
+}
+
+/// Everything an import needs beside the file (#112): where its transactions
+/// go and, for a workbook, which columns hold what.
+@immutable
+class ImportRequest {
+  const ImportRequest({required this.target, this.mapping});
+
+  final ImportTarget target;
+
+  /// Required for a workbook; a PDF invoice's layout is known.
+  final ColumnMapping? mapping;
+}
+
 /// A file the user picked, held only until it is uploaded.
 @immutable
 class PendingUpload {
@@ -88,8 +188,9 @@ class PendingUpload {
 }
 
 abstract interface class ImportUploadRepository {
-  /// Uploads [upload] unmodified and returns the id of the job the API started.
-  Future<Result<String>> upload(PendingUpload upload, {String? targetId});
+  /// Uploads [upload] unmodified with [request], and returns the id of the job
+  /// the API started.
+  Future<Result<String>> upload(PendingUpload upload, ImportRequest request);
 }
 
 class HttpImportUploadRepository implements ImportUploadRepository {
@@ -99,25 +200,25 @@ class HttpImportUploadRepository implements ImportUploadRepository {
 
   @override
   Future<Result<String>> upload(
-    PendingUpload upload, {
-    String? targetId,
-  }) async {
+    PendingUpload upload,
+    ImportRequest request,
+  ) async {
     try {
       final fields = <String, dynamic>{
         'File': MultipartFile.fromBytes(
           upload.bytes,
           filename: upload.fileName,
         ),
+        // The two endpoints name the holding differently: a PDF invoice
+        // belongs to a card, a workbook to an account or a card, by type.
+        if (upload.source == ImportSource.pdf)
+          'CreditCardId': request.target.id
+        else ...{
+          'TargetId': request.target.id,
+          'TargetType': '${request.target.kind.wire}',
+          ...?request.mapping?.fields,
+        },
       };
-
-      if (targetId != null) {
-        // The two endpoints name the same idea differently: a PDF invoice
-        // belongs to a card, a workbook to whichever holding was chosen.
-        final field = upload.source == ImportSource.pdf
-            ? 'CreditCardId'
-            : 'TargetId';
-        fields[field] = targetId;
-      }
 
       final form = FormData.fromMap(fields);
 

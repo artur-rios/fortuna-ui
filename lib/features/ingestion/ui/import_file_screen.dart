@@ -8,6 +8,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/network/offline_capabilities.dart';
 import '../../../shared/widgets/offline_unavailable.dart';
+import '../../holdings/data/account_repository.dart' show FinancialAccount;
+import '../../holdings/data/credit_card_repository.dart' show CreditCard;
+import '../../holdings/state/account_providers.dart';
+import '../../holdings/state/credit_card_providers.dart';
 import '../../session/ui/sign_out_action.dart';
 import '../data/import_upload_repository.dart';
 import '../state/import_upload_controller.dart';
@@ -129,9 +133,10 @@ class _StateView extends ConsumerWidget {
         colour: theme.colorScheme.primary,
         title: upload.fileName,
         body: '${(upload.sizeBytes / 1024).round()} KB, ready to send.',
-        action: FilledButton(
-          onPressed: () => unawaited(controller.upload()),
-          child: const Text('Import this file'),
+        child: _RequestForm(
+          key: ValueKey(upload),
+          source: upload.source,
+          onSubmit: (request) => unawaited(controller.upload(request)),
         ),
       ),
 
@@ -151,7 +156,7 @@ class _StateView extends ConsumerWidget {
         body: reason,
         action: canRetry
             ? FilledButton(
-                onPressed: () => unawaited(controller.upload()),
+                onPressed: () => unawaited(controller.retry()),
                 child: Text('Try ${upload.fileName} again'),
               )
             : null,
@@ -180,6 +185,7 @@ class _Notice extends StatelessWidget {
     required this.title,
     required this.body,
     this.action,
+    this.child,
     this.progress = false,
   });
 
@@ -188,6 +194,9 @@ class _Notice extends StatelessWidget {
   final String title;
   final String body;
   final Widget? action;
+
+  /// What the notice asks for, under its text.
+  final Widget? child;
   final bool progress;
 
   @override
@@ -211,6 +220,10 @@ class _Notice extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(body),
+          if (child case final Widget child) ...[
+            const SizedBox(height: 16),
+            child,
+          ],
           if (progress) ...[
             const SizedBox(height: 12),
             const LinearProgressIndicator(),
@@ -223,4 +236,211 @@ class _Notice extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Where the file's transactions go and, for a workbook, which columns hold
+/// what (#112). The API refuses an import without them.
+class _RequestForm extends ConsumerStatefulWidget {
+  const _RequestForm({required this.source, required this.onSubmit, super.key});
+
+  final ImportSource source;
+  final ValueChanged<ImportRequest> onSubmit;
+
+  @override
+  ConsumerState<_RequestForm> createState() => _RequestFormState();
+}
+
+class _RequestFormState extends ConsumerState<_RequestForm> {
+  final _date = TextEditingController();
+  final _amount = TextEditingController();
+  final _direction = TextEditingController();
+  final _description = TextEditingController();
+  final _category = TextEditingController();
+  final _externalId = TextEditingController();
+  var _createMissingCategories = false;
+  String? _targetId;
+  String? _error;
+
+  bool get _workbook => widget.source == ImportSource.excel;
+
+  @override
+  void dispose() {
+    for (final controller in [
+      _date,
+      _amount,
+      _direction,
+      _description,
+      _category,
+      _externalId,
+    ]) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  /// The holdings this source can import into: a PDF invoice belongs to a
+  /// card; a workbook to an account or a card.
+  List<({ImportTarget target, String label})> _targets() => [
+    if (_workbook)
+      for (final account
+          in ref.watch(selectableAccountsProvider).value ??
+              const <FinancialAccount>[])
+        (
+          target: ImportTarget(id: account.id, kind: ImportTargetKind.account),
+          label: '${account.name} · ${account.currencyCode}',
+        ),
+    for (final card
+        in ref.watch(creditCardsProvider).value ?? const <CreditCard>[])
+      (
+        target: ImportTarget(id: card.id, kind: ImportTargetKind.creditCard),
+        label: '${card.name} · ${card.currencyCode} (card)',
+      ),
+  ];
+
+  void _submit(List<({ImportTarget target, String label})> targets) {
+    final target = targets
+        .where((option) => option.target.id == _targetId)
+        .firstOrNull
+        ?.target;
+    if (target == null) {
+      setState(
+        () => _error = _workbook
+            ? 'Choose the account or card the transactions belong to.'
+            : 'Choose the card this invoice belongs to.',
+      );
+      return;
+    }
+
+    final mapping = _workbook
+        ? ColumnMapping(
+            date: _date.text,
+            amount: _amount.text,
+            direction: _direction.text,
+            description: _description.text,
+            category: _category.text,
+            externalId: _externalId.text,
+            createMissingCategories: _createMissingCategories,
+          )
+        : null;
+    if (mapping?.problem case final problem?) {
+      setState(() => _error = problem);
+      return;
+    }
+
+    setState(() => _error = null);
+    widget.onSubmit(ImportRequest(target: target, mapping: mapping));
+  }
+
+  Widget _column(String key, String label, TextEditingController controller) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: TextField(
+          key: Key(key),
+          controller: controller,
+          decoration: InputDecoration(
+            labelText: label,
+            border: const OutlineInputBorder(),
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final targets = _targets();
+    final loading =
+        ref.watch(creditCardsProvider).isLoading ||
+        (_workbook && ref.watch(selectableAccountsProvider).isLoading);
+
+    if (loading) return const LinearProgressIndicator();
+    if (targets.isEmpty) {
+      return Text(
+        _workbook
+            ? 'Add an account or a credit card first: an import needs one to '
+                  'record its transactions on.'
+            : 'Add a credit card first: an invoice is imported onto its card.',
+        key: const Key('import.noTarget'),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DropdownButtonFormField<String>(
+          key: const Key('import.target'),
+          initialValue: _targetId,
+          isExpanded: true,
+          decoration: InputDecoration(
+            labelText: _workbook ? 'Account or card' : 'Credit card',
+            border: const OutlineInputBorder(),
+          ),
+          items: [
+            for (final option in targets)
+              DropdownMenuItem(
+                value: option.target.id,
+                child: Text(option.label, overflow: TextOverflow.ellipsis),
+              ),
+          ],
+          onChanged: (value) => setState(() => _targetId = value),
+        ),
+        if (_workbook) ...[
+          const SizedBox(height: 16),
+          Text(
+            'Name each column as its header reads in the workbook.',
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 12),
+          _column('import.dateColumn', 'Date column', _date),
+          _column('import.amountColumn', 'Amount column', _amount),
+          _column(
+            'import.directionColumn',
+            'Direction column (expense or earning)',
+            _direction,
+          ),
+          _column(
+            'import.descriptionColumn',
+            'Description column (optional)',
+            _description,
+          ),
+          _column(
+            'import.categoryColumn',
+            'Category column (optional)',
+            _category,
+          ),
+          _column(
+            'import.externalIdColumn',
+            'Reference column (optional)',
+            _externalId,
+          ),
+          CheckboxListTile(
+            key: const Key('import.createCategories'),
+            value: _createMissingCategories,
+            onChanged: (on) =>
+                setState(() => _createMissingCategories = on ?? false),
+            title: const Text('Create the categories it names that I lack'),
+            controlAffinity: ListTileControlAffinity.leading,
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+          ),
+        ],
+        if (_error case final message?) ...[
+          const SizedBox(height: 8),
+          Text(
+            message,
+            key: const Key('import.requestError'),
+            style: TextStyle(color: theme.colorScheme.error),
+          ),
+        ],
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerRight,
+          child: FilledButton(
+            key: const Key('import.submit'),
+            onPressed: () => _submit(targets),
+            child: const Text('Import this file'),
+          ),
+        ),
+      ],
+    );
+  }
 }
