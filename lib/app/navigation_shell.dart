@@ -31,6 +31,7 @@ class Destination {
 const ownerDestinations = <Destination>[
   Destination('Overview', Icons.dashboard_outlined, Routes.home),
   Destination('Transactions', Icons.receipt_long_outlined, Routes.transactions),
+  Destination('Recurring', Icons.event_repeat_outlined, Routes.recurring),
   Destination('Accounts', Icons.account_balance_outlined, Routes.accounts),
   Destination('Credit cards', Icons.credit_card_outlined, Routes.creditCards),
   Destination('Investments', Icons.trending_up, Routes.investments),

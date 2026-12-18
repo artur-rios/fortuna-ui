@@ -51,6 +51,7 @@ import '../features/planning/ui/budgets_screen.dart';
 import '../features/planning/ui/goals_screen.dart';
 import '../features/preferences/ui/settings_screen.dart';
 import '../features/privacy/ui/privacy_screen.dart';
+import '../features/recurring/ui/recurring_screen.dart';
 import '../features/setup/ui/setup_screen.dart';
 import '../features/transactions/ui/record_installment_screen.dart';
 import '../features/transactions/ui/record_transaction_screen.dart';
@@ -252,6 +253,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: Routes.recordInstallment,
             builder: (context, state) => const RecordInstallmentScreen(),
+          ),
+          GoRoute(
+            path: Routes.recurring,
+            builder: (context, state) => const RecurringScreen(),
           ),
           GoRoute(
             path: Routes.budgets,

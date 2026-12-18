@@ -117,6 +117,9 @@ abstract final class Routes {
   /// Recording an installment purchase (`UC-22`).
   static const recordInstallment = '/installments/new';
 
+  /// Recurring commitments, as rules (`UC-23`).
+  static const recurring = '/recurring';
+
   /// Budgets and goals (`UC-28`, `UC-29`).
   static const budgets = '/budgets';
   static const goals = '/goals';

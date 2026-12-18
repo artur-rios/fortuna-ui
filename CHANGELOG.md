@@ -9,6 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- UC-23: a Recurring screen lists the recurring commitments as rules, each with its schedule, its next date and how
+  far it has recorded, apart from the transactions it produced. A rule is defined and edited with an amount, a
+  direction, an account or card, a category, one of the frequencies the API recognizes, a start date and an optional
+  end date not before it. An edit says it applies from the next occurrence, a deletion says, before it is sent, that
+  the transactions already recorded are kept, and a rule that is gone reads as not found.
 - UC-04: an account with a second factor now completes its sign-in on the two-factor challenge screen, where the
   route placeholder stood. It takes the authenticator or emailed code, or a recovery code, refuses an empty or
   malformed one before sending it, shows the API's one message for a wrong, expired or spent code with the challenge

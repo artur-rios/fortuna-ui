@@ -34,6 +34,7 @@ import 'package:fortuna_ui/features/auth/ui/sign_in_screen.dart';
 import 'package:fortuna_ui/features/auth/ui/two_factor_screen.dart';
 import 'package:fortuna_ui/features/insight/ui/projections_screen.dart';
 import 'package:fortuna_ui/features/preferences/data/currency_repository.dart';
+import 'package:fortuna_ui/features/recurring/ui/recurring_screen.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -1002,6 +1003,26 @@ void main() {
 
       expect(locationOf(router), Routes.settings);
       expect(credentials.verified.single.code, '123456');
+    });
+  });
+  group('UC-23 recurring commitments', () {
+    testWidgets('Given an owner in a wide window '
+        'When they choose Recurring '
+        'Then the rules screen opens', (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final (_, router) = await pumpApp(
+        tester,
+        session: _owner,
+        at: Routes.accounts,
+      );
+
+      await tester.tap(find.text('Recurring'));
+      await tester.pumpAndSettle();
+
+      expect(locationOf(router), Routes.recurring);
+      expect(find.byType(RecurringScreen), findsOneWidget);
     });
   });
 }
