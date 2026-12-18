@@ -12,6 +12,7 @@ import 'package:fortuna_ui/app/entry_location.dart';
 import 'package:fortuna_ui/app/navigation_shell.dart';
 import 'package:fortuna_ui/app/router.dart';
 import 'package:fortuna_ui/app/routes.dart';
+import 'package:fortuna_ui/core/bindings/core_library.dart';
 import 'package:fortuna_ui/core/config/app_config.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/navigation/document_navigator.dart';
@@ -22,14 +23,24 @@ import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
 import 'package:fortuna_ui/features/administration/data/health_repository.dart';
 import 'package:fortuna_ui/features/auth/data/account_recovery_repository.dart';
+import 'package:fortuna_ui/features/auth/data/local_account_repository.dart';
 import 'package:fortuna_ui/features/auth/data/registration_repository.dart';
+import 'package:fortuna_ui/features/auth/data/two_factor_repository.dart';
+import 'package:fortuna_ui/features/auth/ui/create_local_account_screen.dart';
+import 'package:fortuna_ui/features/auth/ui/local_recovery_screen.dart';
+import 'package:fortuna_ui/features/auth/ui/local_sign_in_screen.dart';
+import 'package:fortuna_ui/features/auth/ui/sign_in_screen.dart';
+import 'package:fortuna_ui/features/auth/ui/two_factor_screen.dart';
 import 'package:fortuna_ui/features/insight/ui/projections_screen.dart';
 import 'package:fortuna_ui/features/preferences/data/currency_repository.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../features/auth/account_recovery_test.dart' show FakeRecovery;
+import '../features/auth/local_recovery_test.dart'
+    show FakeLocalAccounts, recovered;
 import '../features/auth/sign_up_controller_test.dart' show inMode;
+import '../features/auth/two_factor_test.dart' show FakeTwoFactor;
 import '../support/fake_document_navigator.dart';
 
 class _Health implements HealthRepository {
@@ -69,19 +80,30 @@ Future<(ProviderContainer, GoRouter)> pumpApp(
   RegistrationRepository? registration,
   AccountRecoveryRepository? recovery,
   DocumentNavigator? document,
+  bool offline = false,
+  LocalAccountRepository? localAccounts,
+  TwoFactorRepository? twoFactor,
 }) async {
   final container = ProviderContainer(
     overrides: [
       if (openedAt != null)
         entryLocationProvider.overrideWithValue(EntryLocation.opened(openedAt)),
       appConfigProvider.overrideWithValue(
-        const AppConfig(
-          apiBaseUrl: 'https://fortuna.example',
+        AppConfig(
+          apiBaseUrl: offline ? '' : 'https://fortuna.example',
           googleClientId: '',
-          transport: Transport.http,
+          transport: offline ? Transport.ffi : Transport.http,
           databasePath: '',
         ),
       ),
+      if (offline)
+        coreLibraryProbeProvider.overrideWithValue(
+          const FixedCoreLibraryProbe(CoreLibraryAvailability.available),
+        ),
+      if (localAccounts != null)
+        localAccountRepositoryProvider.overrideWithValue(localAccounts),
+      if (twoFactor != null)
+        twoFactorRepositoryProvider.overrideWithValue(twoFactor),
       preferencesStoreProvider.overrideWithValue(InMemoryPreferencesStore()),
       tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
       healthRepositoryProvider.overrideWithValue(_Health()),
@@ -701,6 +723,155 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(locationOf(router), Routes.signIn);
+    });
+  });
+
+  group('Local-account and two-factor screens are routed (#110)', () {
+    const localOwner = SignedIn(
+      role: Role.accountOwner,
+      mode: AppMode.desktopOffline,
+      subjectReference: 'local-1',
+    );
+
+    testWidgets('Given desktop offline mode and no session '
+        'When the application opens '
+        'Then it offers the local account, not the connected sign-in '
+        '(UC-07)', (tester) async {
+      final (_, router) = await pumpApp(tester, offline: true);
+
+      expect(locationOf(router), startsWith(Routes.localSignIn));
+      expect(find.byType(LocalSignInScreen), findsOneWidget);
+      expect(find.byType(SignInScreen), findsNothing);
+    });
+
+    testWidgets('Given the local sign-in '
+        'When the user asks to create a local account '
+        'Then creation opens (UC-06)', (tester) async {
+      await pumpApp(tester, offline: true);
+
+      await tester.tap(find.byKey(const Key('localSignIn.createAccount')));
+      await tester.pumpAndSettle();
+
+      // Pushed over the sign-in, so going back returns to it.
+      expect(find.byType(CreateLocalAccountScreen), findsOneWidget);
+      expect(find.byType(BackButton), findsOneWidget);
+    });
+
+    testWidgets('Given the local sign-in '
+        'When the user recovers with a code '
+        'Then what recovery cost stays on screen after it signs them in, '
+        'and finishing opens the overview (UC-08)', (tester) async {
+      final (container, router) = await pumpApp(
+        tester,
+        offline: true,
+        localAccounts: FakeLocalAccounts(onRecover: (_, _, _) => recovered()),
+      );
+
+      await tester.tap(find.byKey(const Key('localSignIn.forgot')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('localSignIn.resetRecover')));
+      await tester.pumpAndSettle();
+      expect(find.byType(LocalRecoveryScreen), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('recovery.name')),
+        'Local User',
+      );
+      await tester.enterText(
+        find.byKey(const Key('recovery.code')),
+        'AAAA-1111',
+      );
+      await tester.enterText(
+        find.byKey(const Key('recovery.secret')),
+        'new-secret',
+      );
+      await tester.tap(find.byKey(const Key('recovery.submit')));
+      await tester.pumpAndSettle();
+
+      expect(container.read(sessionProvider), isA<SignedIn>());
+      // Signed in, and still on the screen that says what recovery cost.
+      expect(find.byKey(const Key('recovery.spent')), findsOneWidget);
+      expect(locationOf(router), Routes.localRecovery);
+
+      await tester.tap(find.byKey(const Key('recovery.decline')));
+      await tester.pumpAndSettle();
+
+      expect(locationOf(router), Routes.home);
+      expect(find.byType(ProjectionsScreen), findsOneWidget);
+    });
+
+    testWidgets('Given the recovery form '
+        'When the user goes back '
+        'Then the local sign-in opens again', (tester) async {
+      await pumpApp(tester, offline: true, at: Routes.localRecovery);
+      expect(find.byType(LocalRecoveryScreen), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('recovery.back')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LocalSignInScreen), findsOneWidget);
+    });
+
+    testWidgets('Given a connected instance '
+        'When the local-account creation address is opened '
+        'Then the connected sign-in opens instead', (tester) async {
+      final (_, router) = await pumpApp(tester, at: Routes.createLocalAccount);
+
+      expect(locationOf(router), Routes.signIn);
+      expect(find.byType(SignInScreen), findsOneWidget);
+    });
+
+    testWidgets('Given a signed-in owner of a connected instance '
+        'When they choose two-factor authentication in settings '
+        'Then its management opens (UC-10)', (tester) async {
+      await pumpApp(
+        tester,
+        session: _owner,
+        at: Routes.settings,
+        twoFactor: FakeTwoFactor(
+          onStatus: () => const Success(
+            TwoFactorStatus(
+              isActive: false,
+              appEnabled: false,
+              emailEnabled: false,
+              remainingRecoveryCodes: 0,
+            ),
+          ),
+        ),
+      );
+
+      final tile = find.byKey(const Key('settings.twoFactor'));
+      await tester.scrollUntilVisible(
+        tile,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TwoFactorScreen), findsOneWidget);
+    });
+
+    testWidgets('Given an administrator '
+        'When settings open '
+        'Then two-factor authentication is not offered: it is the owner\'s '
+        '(UC-10)', (tester) async {
+      await pumpApp(tester, session: _admin, at: Routes.settings);
+
+      expect(find.byKey(const Key('settings.twoFactor')), findsNothing);
+    });
+
+    testWidgets('Given a local account offline '
+        'When settings open '
+        'Then two-factor authentication is not offered', (tester) async {
+      await pumpApp(
+        tester,
+        offline: true,
+        session: localOwner,
+        at: Routes.settings,
+      );
+
+      expect(find.byKey(const Key('settings.twoFactor')), findsNothing);
     });
   });
 }

@@ -179,6 +179,16 @@ class _LocalSignInScreenState extends ConsumerState<LocalSignInScreen> {
                     onPressed: () => unawaited(_explainNoReset()),
                     child: const Text('Forgotten your secret?'),
                   ),
+
+                  // Nothing says whether this installation has an account
+                  // yet, so creation is always a step away (#110); the core
+                  // refuses a second one with its own message.
+                  if (widget.onCreateAccount case final create?)
+                    TextButton(
+                      key: const Key('localSignIn.createAccount'),
+                      onPressed: create,
+                      child: const Text('No local account yet? Create one'),
+                    ),
                 ],
               ],
             ),

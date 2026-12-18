@@ -7,6 +7,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-12-18
+
+### Fixed
+
+- Desktop offline mode could not be signed into: the sign-in posted to an instance that offline mode does not have,
+  and the local-account screens were not routed (#110). Offline, signing in is now the local account's
+  (`/sign-in/local`), with **No local account yet? Create one** (`/sign-in/local/create`) and recovery with a code
+  (`/sign-in/local/recover`) a step away. Nothing yet tells the application whether this installation has a local
+  account, so creation is always offered, and the core refuses a second one.
+- Two-factor authentication could not be managed from the application (UC-10). An account owner now finds it under
+  **Settings → Security** (`/settings/security`). It is not offered offline, where a local account has no second
+  factor, nor to an instance administrator.
+
 ## [2.0.1] - 2026-12-17
 
 ### Fixed
@@ -209,7 +222,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The bindings generator reports how many routes it wrote, instead of printing the literal
   `${matches.length}`.
 
-[Unreleased]: https://github.com/artur-rios/fortuna-ui/compare/v2.0.1...HEAD
+[Unreleased]: https://github.com/artur-rios/fortuna-ui/compare/v2.0.2...HEAD
+[2.0.2]: https://github.com/artur-rios/fortuna-ui/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/artur-rios/fortuna-ui/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/artur-rios/fortuna-ui/compare/v1.1.1...v2.0.0
 [1.1.1]: https://github.com/artur-rios/fortuna-ui/compare/v1.1.0...v1.1.1

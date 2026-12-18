@@ -13,9 +13,13 @@ import 'package:material_ui/material_ui.dart';
 import '../state/local_recovery_controller.dart';
 
 class LocalRecoveryScreen extends ConsumerStatefulWidget {
-  const LocalRecoveryScreen({this.onFinished, super.key});
+  const LocalRecoveryScreen({this.onFinished, this.onBack, super.key});
 
   final VoidCallback? onFinished;
+
+  /// Back to sign-in, offered only while the form is showing: once recovery
+  /// has signed the user in, the way out is [onFinished].
+  final VoidCallback? onBack;
 
   @override
   ConsumerState<LocalRecoveryScreen> createState() =>
@@ -59,7 +63,19 @@ class _LocalRecoveryScreenState extends ConsumerState<LocalRecoveryScreen> {
     });
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Recover your account')),
+      appBar: AppBar(
+        title: const Text('Recover your account'),
+        leading: switch ((widget.onBack, state)) {
+          (
+            final back?,
+            LocalRecoveryReady() ||
+                LocalRecoveryInvalid() ||
+                LocalRecoveryRefused(),
+          ) =>
+            BackButton(key: const Key('recovery.back'), onPressed: back),
+          _ => null,
+        },
+      ),
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),

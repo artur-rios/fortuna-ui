@@ -469,7 +469,7 @@ every route passes the single central guard (`FR-AD-06`).
 | `/sign-in/two-factor` | Two-factor challenge | Challenge held | FR-SE-03 |
 | `/sign-in/local` | Local account sign-in | Anonymous, offline mode | FR-SE-06 |
 | `/sign-in/local/create` | Local account creation | Anonymous, offline mode | FR-SE-05 |
-| `/sign-in/local/recover` | Local account recovery | Anonymous, offline mode | FR-SE-07 |
+| `/sign-in/local/recover` | Local account recovery | Anonymous, offline mode; it stays open once recovery has signed the user in, to show the new codes | FR-SE-07 |
 | `/password-recovery` | Password recovery and reset | Anonymous | FR-SE-10 |
 | `/verify-email` | Email verification, and confirmation of a sign-up (UC-47) | Anonymous | FR-SE-11, FR-SE-27 |
 
