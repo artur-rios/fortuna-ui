@@ -36,6 +36,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- An import started from the Import a file screen was always refused: the screen sent the file alone, and the API
+  requires the holding it belongs to and, for a workbook, the columns that hold the date, the amount and the
+  direction (#112). The screen now asks for them once a file is chosen: a credit card for a PDF invoice; an account
+  or card and the column headers for a workbook, with the description, category and reference columns optional and
+  the choice to create the categories it names. A required column left blank, or one column named twice, is refused
+  in the form as the API would refuse it.
 - Editing a transaction no longer sends its account or card and currency, which the API refuses on an update
   ("FinancialAccountId and CreditCardId cannot be supplied"), so a correction was refused online. The editor shows
   the account or card as fixed, as the API keeps a transaction on what it was recorded on.

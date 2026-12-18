@@ -39,9 +39,10 @@ final class ImportRejected extends ImportState {
 
 @immutable
 final class ImportUploading extends ImportState {
-  const ImportUploading(this.upload);
+  const ImportUploading(this.upload, this.request);
 
   final PendingUpload upload;
+  final ImportRequest request;
 }
 
 /// The upload failed. The file is kept so the same one can be sent again
@@ -50,11 +51,15 @@ final class ImportUploading extends ImportState {
 final class ImportFailed extends ImportState {
   const ImportFailed({
     required this.upload,
+    required this.request,
     required this.reason,
     this.canRetry = true,
   });
 
   final PendingUpload upload;
+
+  /// Kept with the file, so a retry sends what was asked for the first time.
+  final ImportRequest request;
   final String reason;
 
   /// Whether sending the same file again could succeed. False where the
@@ -112,20 +117,25 @@ class ImportUploadController extends Notifier<ImportState> {
     );
   }
 
-  /// Sends the chosen file, unmodified.
-  Future<void> upload({String? targetId}) async {
-    final upload = switch (state) {
-      ImportReady(:final upload) => upload,
-      ImportFailed(:final upload) => upload,
-      _ => null,
-    };
-    if (upload == null) return;
+  /// Sends the chosen file, unmodified, with where its transactions go and,
+  /// for a workbook, which columns hold what (#112).
+  Future<void> upload(ImportRequest request) async {
+    if (state case ImportReady(:final upload)) await _send(upload, request);
+  }
 
-    state = ImportUploading(upload);
+  /// `AF-04`: sends the same file again, as it was asked for.
+  Future<void> retry() async {
+    if (state case ImportFailed(:final upload, :final request)) {
+      await _send(upload, request);
+    }
+  }
+
+  Future<void> _send(PendingUpload upload, ImportRequest request) async {
+    state = ImportUploading(upload, request);
 
     final result = await ref
         .read(importUploadRepositoryProvider)
-        .upload(upload, targetId: targetId);
+        .upload(upload, request);
 
     switch (result) {
       case Success<String>(:final value):
@@ -138,6 +148,7 @@ class ImportUploadController extends Notifier<ImportState> {
         // the same one can be sent again — unless nothing could ever take it.
         state = ImportFailed(
           upload: upload,
+          request: request,
           reason: message,
           canRetry: kind != FailureKind.unavailableOffline,
         );

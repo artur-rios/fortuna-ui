@@ -6,10 +6,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
+import 'package:fortuna_ui/features/holdings/data/account_repository.dart';
+import 'package:fortuna_ui/features/holdings/data/credit_card_repository.dart';
 import 'package:fortuna_ui/features/ingestion/data/file_picker_service.dart';
 import 'package:fortuna_ui/features/ingestion/data/import_upload_repository.dart';
 import 'package:fortuna_ui/features/ingestion/ui/import_file_screen.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../holdings/accounts_test.dart' show FakeAccounts, account;
+import '../holdings/credit_cards_test.dart' show card;
+import '../transactions/record_transaction_test.dart' show FakeCards;
 
 class _Picker implements FilePickerService {
   _Picker(this.next);
@@ -21,24 +27,31 @@ class _Picker implements FilePickerService {
       next();
 }
 
-class _Uploads implements ImportUploadRepository {
-  _Uploads(this.next);
+class FakeUploads implements ImportUploadRepository {
+  FakeUploads(this.next);
 
   Result<String> Function() next;
+  final List<ImportRequest> requests = [];
 
   @override
   Future<Result<String>> upload(
-    PendingUpload upload, {
-    String? targetId,
-  }) async => next();
+    PendingUpload upload,
+    ImportRequest request,
+  ) async {
+    requests.add(request);
+    return next();
+  }
 }
 
-Future<void> pumpImport(
+Future<FakeUploads> pumpImport(
   WidgetTester tester, {
   PickedFile? Function()? picked,
   Result<String> Function()? uploadResult,
+  List<FinancialAccount>? accounts,
+  List<CreditCard>? cards,
   List<Override> extra = const [],
 }) async {
+  final uploads = FakeUploads(uploadResult ?? () => const Success('job-1'));
   tester.view.physicalSize = const Size(1000, 1600);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -52,8 +65,12 @@ Future<void> pumpImport(
               () => PickedFile(name: 'statement.xlsx', bytes: Uint8List(2048)),
         ),
       ),
-      importUploadRepositoryProvider.overrideWithValue(
-        _Uploads(uploadResult ?? () => const Success('job-1')),
+      importUploadRepositoryProvider.overrideWithValue(uploads),
+      accountRepositoryProvider.overrideWithValue(
+        FakeAccounts(onList: () => Success(accounts ?? [account()])),
+      ),
+      creditCardRepositoryProvider.overrideWithValue(
+        FakeCards(cards: cards ?? [card()]),
       ),
       ...extra,
     ],
@@ -67,6 +84,29 @@ Future<void> pumpImport(
     ),
   );
   await tester.pumpAndSettle();
+  return uploads;
+}
+
+/// Chooses [option] in the dropdown under [key].
+Future<void> choose(WidgetTester tester, String key, String option) async {
+  await tester.tap(find.byKey(Key(key)));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(option).last);
+  await tester.pumpAndSettle();
+}
+
+/// Names the account and the three columns a workbook cannot do without.
+Future<void> describeWorkbook(WidgetTester tester) async {
+  await choose(tester, 'import.target', 'Everyday · BRL');
+  await tester.enterText(find.byKey(const Key('import.dateColumn')), 'Date');
+  await tester.enterText(
+    find.byKey(const Key('import.amountColumn')),
+    'Amount',
+  );
+  await tester.enterText(
+    find.byKey(const Key('import.directionColumn')),
+    'Type',
+  );
 }
 
 void main() {
@@ -143,6 +183,7 @@ void main() {
 
       await tester.tap(find.widgetWithText(FilledButton, 'Choose file').first);
       await tester.pumpAndSettle();
+      await describeWorkbook(tester);
       await tester.tap(find.widgetWithText(FilledButton, 'Import this file'));
       await tester.pumpAndSettle();
 
@@ -171,6 +212,7 @@ void main() {
 
       await tester.tap(find.widgetWithText(FilledButton, 'Choose file').first);
       await tester.pumpAndSettle();
+      await describeWorkbook(tester);
       await tester.tap(find.widgetWithText(FilledButton, 'Import this file'));
       await tester.pumpAndSettle();
 
@@ -193,11 +235,115 @@ void main() {
 
       await tester.tap(find.widgetWithText(FilledButton, 'Choose file').first);
       await tester.pumpAndSettle();
+      await describeWorkbook(tester);
       await tester.tap(find.widgetWithText(FilledButton, 'Import this file'));
       await tester.pumpAndSettle();
 
       expect(find.text('The import has started'), findsOneWidget);
       expect(find.textContaining('keeps going if you leave'), findsOneWidget);
+    });
+
+    testWidgets('Given a chosen workbook '
+        'When its account and columns are given and it is imported '
+        'Then they are sent with it, as the API requires (#112)', (
+      tester,
+    ) async {
+      final uploads = await pumpImport(tester);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Choose file').first);
+      await tester.pumpAndSettle();
+      await describeWorkbook(tester);
+      await tester.enterText(
+        find.byKey(const Key('import.descriptionColumn')),
+        'Memo',
+      );
+      await tester.tap(find.byKey(const Key('import.createCategories')));
+      await tester.tap(find.byKey(const Key('import.submit')));
+      await tester.pumpAndSettle();
+
+      final request = uploads.requests.single;
+      expect(request.target.id, 'a1');
+      expect(request.target.kind, ImportTargetKind.account);
+      expect(request.mapping!.fields, {
+        'DateColumn': 'Date',
+        'AmountColumn': 'Amount',
+        'DirectionColumn': 'Type',
+        'DescriptionColumn': 'Memo',
+        'CreateMissingCategories': 'true',
+      });
+    });
+
+    testWidgets('Given a chosen workbook '
+        'When it is imported without its holding or a required column '
+        'Then the form says what is missing and nothing is sent (#112)', (
+      tester,
+    ) async {
+      final uploads = await pumpImport(tester);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Choose file').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('import.submit')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Choose the account or card the transactions belong to.'),
+        findsOneWidget,
+      );
+
+      await choose(tester, 'import.target', 'Everyday · BRL');
+      await tester.enterText(
+        find.byKey(const Key('import.dateColumn')),
+        'Date',
+      );
+      await tester.tap(find.byKey(const Key('import.submit')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Name the column that holds the amount.'),
+        findsOneWidget,
+      );
+      expect(uploads.requests, isEmpty);
+    });
+
+    testWidgets('Given a chosen invoice '
+        'When its card is chosen and it is imported '
+        'Then only cards were offered, and the card is sent (#112)', (
+      tester,
+    ) async {
+      final uploads = await pumpImport(
+        tester,
+        picked: () => PickedFile(name: 'invoice.pdf', bytes: Uint8List(10)),
+      );
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Choose file').last);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('import.dateColumn')), findsNothing);
+      await tester.tap(find.byKey(const Key('import.target')));
+      await tester.pumpAndSettle();
+      expect(find.text('Everyday · BRL'), findsNothing);
+      await tester.tap(find.text('Everyday card · BRL (card)').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('import.submit')));
+      await tester.pumpAndSettle();
+
+      expect(uploads.requests.single.target.id, 'c1');
+      expect(uploads.requests.single.mapping, isNull);
+    });
+
+    testWidgets('Given no credit card '
+        'When an invoice is chosen '
+        'Then the screen says to add one first rather than offering none', (
+      tester,
+    ) async {
+      await pumpImport(
+        tester,
+        cards: const [],
+        picked: () => PickedFile(name: 'invoice.pdf', bytes: Uint8List(10)),
+      );
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Choose file').last);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('import.noTarget')), findsOneWidget);
+      expect(find.byKey(const Key('import.submit')), findsNothing);
     });
   });
 }
