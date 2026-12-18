@@ -247,8 +247,61 @@ void main() {
       expect(response.data, jsonDecode(body));
     });
 
+    test('Given a multipart upload '
+        'When it is made offline '
+        "Then the core receives the form's fields with the file as base64 content", () async {
+      final dispatcher = FakeDispatcher();
+      final bytes = Uint8List.fromList([0x50, 0x4B, 0x03, 0x04, 0xFF]);
+
+      final response = await offlineDio(dispatcher).post<Map<String, dynamic>>(
+        '/api/imports/excel',
+        data: FormData.fromMap({
+          'File': MultipartFile.fromBytes(bytes, filename: 'statement.xlsx'),
+          'TargetId': 'abc',
+          'TargetType': '1',
+        }),
+        options: Options(validateStatus: (_) => true),
+      );
+
+      expect(response.statusCode, 200);
+      expect(dispatcher.symbols, ['fortuna_api_imports_excel_post']);
+      expect(dispatcher.requests.single['body'], {
+        'TargetId': 'abc',
+        'TargetType': '1',
+        'fileName': 'statement.xlsx',
+        // The part's type, as it would go over HTTP: dio infers it from the name.
+        'contentType':
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'content': base64Encode(bytes),
+      });
+    });
+
+    test('Given a multipart upload with a stated content type '
+        'When it is made offline '
+        'Then the content type travels beside the file', () async {
+      final dispatcher = FakeDispatcher();
+
+      await offlineDio(dispatcher).post<Map<String, dynamic>>(
+        '/api/transactions/t-1/attachments',
+        data: FormData.fromMap({
+          'File': MultipartFile.fromBytes(
+            [1, 2, 3],
+            filename: 'receipt.pdf',
+            contentType: DioMediaType('application', 'pdf'),
+          ),
+        }),
+        options: Options(validateStatus: (_) => true),
+      );
+
+      expect(dispatcher.requests.single['body'], {
+        'fileName': 'receipt.pdf',
+        'contentType': 'application/pdf',
+        'content': base64Encode([1, 2, 3]),
+      });
+    });
+
     test(
-      'Given a multipart upload, which cannot cross the boundary as JSON '
+      'Given a multipart upload of more than one file '
       'When it is made offline '
       'Then it is refused with a reason and the core is never called',
       () async {
@@ -257,14 +310,19 @@ void main() {
         final response = await offlineDio(dispatcher)
             .post<Map<String, dynamic>>(
               '/api/imports/excel',
-              data: FormData.fromMap({'TargetId': 'abc'}),
+              data: FormData.fromMap({
+                'File': [
+                  MultipartFile.fromBytes([1], filename: 'a.xlsx'),
+                  MultipartFile.fromBytes([2], filename: 'b.xlsx'),
+                ],
+              }),
               options: Options(validateStatus: (_) => true),
             );
 
         expect(response.statusCode, 501);
         expect(
           (response.data!['errors']! as List).first,
-          contains('not available offline'),
+          'Only one file can be uploaded offline: POST /api/imports/excel.',
         );
         expect(dispatcher.symbols, isEmpty);
       },

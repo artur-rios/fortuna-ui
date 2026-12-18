@@ -132,6 +132,8 @@ class CountingDispatcher implements CoreDispatcher {
 /// The routes the vendored header lists as exported but not implemented.
 Set<String> headerNotImplementedRoutes() {
   final header = File('native/include/fortuna_core.h').readAsStringSync();
+  // A core that implements every route it exports says so instead of listing.
+  if (header.contains('Every export is implemented offline')) return {};
   final start = header.indexOf('Exported but not implemented offline');
   expect(start, isNot(-1), reason: 'The header no longer lists them.');
   final block = header.substring(start, header.indexOf('*/', start));
@@ -389,20 +391,12 @@ void main() {
 
   group('The published contract', () {
     test('Given the vendored header '
-        'When every route an offline feature depends on is checked '
-        'Then each is one the header lists as not implemented', () {
-      final listed = headerNotImplementedRoutes();
-
-      expect(listed, hasLength(26));
-      for (final feature in OfflineFeature.values) {
-        for (final (method, path) in feature.routes) {
-          expect(
-            listed,
-            contains('$method $path'),
-            reason: '${feature.name} depends on $method $path',
-          );
-        }
-      }
+        'When its not-implemented routes are read '
+        'Then there are none: the core implements every route it exports', () {
+      // fortuna-api #200 implemented the last of them. The offline features
+      // still hide themselves when a core's capabilities list one of their
+      // routes; the core this application vendors lists none.
+      expect(headerNotImplementedRoutes(), isEmpty);
     });
 
     test('Given the vendored header '

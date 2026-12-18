@@ -47,22 +47,26 @@ class FfiHttpClientAdapter implements HttpClientAdapter {
       );
     }
 
-    // The core takes one JSON document per call. A multipart upload — a file
-    // import — cannot cross that boundary, and turning it into JSON would
-    // throw from inside `dio` and surface as an anonymous transport failure.
-    // Refused here instead, in the envelope, with the reason.
-    if (options.data is FormData) {
-      return _json(
-        501,
-        'File uploads are not available offline: '
-        '${options.method.toUpperCase()} ${options.path}.',
-      );
+    // The core takes one JSON document per call, so a multipart upload — a
+    // file import or an attachment — crosses as the form's fields with its one
+    // file beside them, as the core's routes read it (#200). More than one
+    // file has no such shape, and is refused here with the reason.
+    var body = options.data;
+    if (body is FormData) {
+      if (body.files.length > 1) {
+        return _json(
+          501,
+          'Only one file can be uploaded offline: '
+          '${options.method.toUpperCase()} ${options.path}.',
+        );
+      }
+      body = await coreUploadBody(body);
     }
 
     try {
       final response = await _dispatcher.call(
         resolved.symbol,
-        jsonEncode(buildCoreRequest(options, resolved)),
+        jsonEncode(buildCoreRequest(options, resolved, body: body)),
       );
 
       return ResponseBody.fromString(
@@ -82,15 +86,42 @@ class FfiHttpClientAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-/// Builds the `{token, route, query, body}` envelope the core expects.
+/// The JSON body a multipart [form] becomes for the core: its fields as they
+/// are, and its file as `fileName`, the part's `contentType` as it would go
+/// over HTTP, and the bytes in base64 as `content`.
+///
+/// The file is read from a clone: `dio` may already have finalized the form's
+/// own files into the request stream this adapter does not use.
+Future<Map<String, Object?>> coreUploadBody(FormData form) async {
+  final body = <String, Object?>{
+    for (final field in form.fields) field.key: field.value,
+  };
+  for (final entry in form.files) {
+    final file = entry.value.clone();
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in file.finalize()) {
+      bytes.add(chunk);
+    }
+    body['fileName'] = file.filename;
+    if (file.contentType case final type?) {
+      body['contentType'] = type.mimeType;
+    }
+    body['content'] = base64Encode(bytes.takeBytes());
+  }
+  return body;
+}
+
+/// Builds the `{token, route, query, body}` envelope the core expects, with
+/// [body] in place of the request's own data when given.
 ///
 /// Kept a free function so the mapping is testable on its own: this is where a
 /// request stops being an HTTP request and becomes a core call, and getting it
 /// wrong is silent.
 Map<String, Object?> buildCoreRequest(
   RequestOptions options,
-  ResolvedRoute resolved,
-) {
+  ResolvedRoute resolved, {
+  Object? body,
+}) {
   final envelope = <String, Object?>{
     'token': _bearerToken(options.headers),
     'route': resolved.values,
@@ -100,7 +131,7 @@ Map<String, Object?> buildCoreRequest(
     },
   };
 
-  final body = options.data;
+  body ??= options.data;
   if (body != null) {
     // The body travels unchanged — it is already the JSON the API would have
     // received, decimals included, and re-encoding it through anything numeric
