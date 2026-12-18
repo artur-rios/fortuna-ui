@@ -80,6 +80,11 @@ abstract interface class CredentialsRepository {
     String? code,
     String? recoveryCode,
   });
+
+  /// Asks for a fresh emailed code for an outstanding challenge
+  /// (`UC-04 AF-05`), answering what to tell the user: the API's word, which
+  /// says nothing about the account.
+  Future<Result<String>> resendChallengeCode({required String challengeToken});
 }
 
 class HttpCredentialsRepository implements CredentialsRepository {
@@ -234,6 +239,30 @@ class HttpCredentialsRepository implements CredentialsRepository {
       return failureFromDioException<SignInGranted>(exception);
     } on Object catch (error, stackTrace) {
       return failureFromUnreadableAnswer<SignInGranted>(error, stackTrace);
+    }
+  }
+
+  @override
+  Future<Result<String>> resendChallengeCode({
+    required String challengeToken,
+  }) async {
+    try {
+      final response = await _client.postApiAuth2faChallengeResend(
+        body: ResendTwoFactorChallengeCodeThroughApiCommand(
+          challengeToken: challengeToken,
+        ),
+      );
+      final messages = response.messages ?? const [];
+
+      return Success(
+        messages.isEmpty
+            ? 'A new code was sent to your email.'
+            : messages.first,
+      );
+    } on DioException catch (exception) {
+      return failureFromDioException<String>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<String>(error, stackTrace);
     }
   }
 }

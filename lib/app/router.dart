@@ -29,6 +29,7 @@ import '../features/auth/ui/local_sign_in_gate.dart';
 import '../features/auth/ui/password_recovery_screen.dart';
 import '../features/auth/ui/sign_in_screen.dart';
 import '../features/auth/ui/sign_up_screen.dart';
+import '../features/auth/ui/two_factor_challenge_screen.dart';
 import '../features/auth/ui/two_factor_screen.dart';
 import '../features/categories/ui/categories_screen.dart';
 import '../features/holdings/ui/accounts_screen.dart';
@@ -164,12 +165,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: Routes.twoFactor,
-        builder: (context, state) => const PlaceholderScreen(
-          title: 'Two-factor challenge',
-          route: Routes.twoFactor,
-          implementedBy: 'UC-04',
-          signedIn: false,
-        ),
+        builder: (context, state) => const TwoFactorChallengeScreen(),
       ),
       GoRoute(
         path: Routes.passwordRecovery,

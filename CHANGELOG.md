@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- UC-04: an account with a second factor now completes its sign-in on the two-factor challenge screen, where the
+  route placeholder stood. It takes the authenticator or emailed code, or a recovery code, refuses an empty or
+  malformed one before sending it, shows the API's one message for a wrong, expired or spent code with the challenge
+  still usable, and emails a fresh code where the challenge accepts one. An expired challenge is discarded and the
+  sign-in screen says why; until the code is accepted every protected route leads to the challenge, and once it is
+  the user lands where they were going.
+
 ### Changed
 
 - Offline, the local sign-in asks the core whether this installation has its local account
