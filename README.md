@@ -12,8 +12,8 @@ owns the domain, the money and the integrations; this application owns the exper
 [![Milestones](https://img.shields.io/github/milestones/all/artur-rios/fortuna-ui?style=flat-square&label=milestones)](https://github.com/artur-rios/fortuna-ui/milestones)
 [![Project board](https://img.shields.io/badge/project-Fortuna%20UI-8250df?style=flat-square)](https://github.com/users/artur-rios/projects/14)
 
-> **Status:** specification complete; implementation under way — 45 of the 47 issues are
-> closed, and UC-23 and UC-35 remain. The [project board](https://github.com/users/artur-rios/projects/14) is the live view.
+> **Status:** specification complete; implementation under way — 46 of the 47 issues are
+> closed, and UC-35 remains. The [project board](https://github.com/users/artur-rios/projects/14) is the live view.
 
 ## What it does
 
@@ -269,7 +269,7 @@ it, and made both drift checks real — see [native/README.md](native/README.md)
 | [#21](https://github.com/artur-rios/fortuna-ui/issues/21) | ✅ | UC-20 — Update or Delete a Transaction | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
 | [#22](https://github.com/artur-rios/fortuna-ui/issues/22) | ✅ | UC-21 — Record a Transfer | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
 | [#23](https://github.com/artur-rios/fortuna-ui/issues/23) | ✅ | UC-22 — Record an Installment Purchase | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
-| [#24](https://github.com/artur-rios/fortuna-ui/issues/24) | ⬜ | UC-23 — Manage Recurring Commitments | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
+| [#24](https://github.com/artur-rios/fortuna-ui/issues/24) | ✅ | UC-23 — Manage Recurring Commitments | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
 | [#25](https://github.com/artur-rios/fortuna-ui/issues/25) | ✅ | UC-24 — Reconcile a Transaction | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
 | [#26](https://github.com/artur-rios/fortuna-ui/issues/26) | ✅ | UC-25 — Explore Records as a Spreadsheet | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
 | [#41](https://github.com/artur-rios/fortuna-ui/issues/41) | ✅ | UC-40 — Restore or Permanently Remove a Deleted Record | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
