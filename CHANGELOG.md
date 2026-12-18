@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-12-18
+
 ### Fixed
 
 - Desktop offline mode could not be signed into: the sign-in posted to an instance that offline mode does not have,
@@ -220,7 +222,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The bindings generator reports how many routes it wrote, instead of printing the literal
   `${matches.length}`.
 
-[Unreleased]: https://github.com/artur-rios/fortuna-ui/compare/v2.0.1...HEAD
+[Unreleased]: https://github.com/artur-rios/fortuna-ui/compare/v2.0.2...HEAD
+[2.0.2]: https://github.com/artur-rios/fortuna-ui/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/artur-rios/fortuna-ui/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/artur-rios/fortuna-ui/compare/v1.1.1...v2.0.0
 [1.1.1]: https://github.com/artur-rios/fortuna-ui/compare/v1.1.0...v1.1.1
