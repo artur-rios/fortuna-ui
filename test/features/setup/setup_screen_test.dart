@@ -208,6 +208,48 @@ void main() {
       expect(find.byKey(const Key('setup.offline')), findsNothing);
     });
 
+    testWidgets('Given local mode chosen earlier and a core now reported '
+        'absent '
+        'When the app starts on setup '
+        'Then it says local mode could not start and offers the connected '
+        'path', (tester) async {
+      final preferences = InMemoryPreferencesStore();
+      await preferences.write(PreferenceKey.instanceMode, 'local');
+      final container = ProviderContainer(
+        overrides: [
+          appConfigProvider.overrideWithValue(
+            const AppConfig(
+              apiBaseUrl: '',
+              googleClientId: '',
+              transport: Transport.http,
+              databasePath: '',
+            ),
+          ),
+          preferencesStoreProvider.overrideWithValue(preferences),
+          coreLibraryProbeProvider.overrideWithValue(
+            const FixedCoreLibraryProbe(CoreLibraryAvailability.absent),
+          ),
+          instanceProbeProvider.overrideWithValue(
+            FakeProbe((_) => reachable()),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(instanceConfigProvider.notifier).restore();
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: SetupScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Local mode could not start'), findsOneWidget);
+      expect(find.byKey(const Key('setup.connect')), findsOneWidget);
+      expect(find.byKey(const Key('setup.offline')), findsNothing);
+    });
+
     testWidgets('Given a reachable, compatible instance '
         'When connect is pressed '
         'Then the address is persisted and the instance resolves '

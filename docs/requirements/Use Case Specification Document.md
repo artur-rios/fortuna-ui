@@ -162,6 +162,9 @@ graph LR
 | AF-04 | The core library is present but fails to load | The system reports that offline mode is unavailable in this installation, and offers the connected paths instead |
 | AF-05 | The instance is reachable but reports an incompatible version | The system presents the incompatibility and refuses to proceed rather than failing later in an unrelated screen |
 | AF-06 | The connection is lost after configuration, outside desktop offline mode | The system reports a lost connection as such, and does not serve cached data as though it were current |
+| AF-07 | In local mode, on the local sign-in or the local account creation screen, the user chooses "Use a server instead" | The system presents the setup screen, where "Connect to an instance" is offered; connecting to an instance forgets the stored local mode, so the next start is self-hosted |
+| AF-08 | On the server sign-in, where the core library loads, the user chooses "Use this device only" | The system switches to local mode as the setup screen's "Use this device only" does, stores it so the next start opens in it, and presents the local sign-in. The option is not offered where the core library does not load (AF-03) |
+| AF-09 | Local mode was chosen earlier and, at start-up, the core library no longer loads or is no longer found | The system does not fall back to a stored or build-time address; it presents the setup screen with the notice that local mode could not start, and offers the connected paths |
 
 ---
 

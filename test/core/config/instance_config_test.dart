@@ -310,6 +310,38 @@ void main() {
       expect(instance.isResolved, isFalse);
     });
 
+    test('Given a local mode chosen earlier and a core reported absent '
+        '(Android, where a failed load is reported so) '
+        'When the app starts '
+        'Then it shows setup with the failure notice', () async {
+      final preferences = InMemoryPreferencesStore();
+      await preferences.write(PreferenceKey.instanceMode, 'local');
+      final container = containerFor(
+        CoreLibraryAvailability.absent,
+        preferences,
+      );
+
+      await container.read(instanceConfigProvider.notifier).restore();
+
+      final instance = container.read(instanceConfigProvider);
+      expect(instance.mode, isNot(AppMode.local));
+      expect(instance.offlineFailed, isTrue);
+      expect(instance.isResolved, isFalse);
+    });
+
+    test('Given an absent core and no local mode chosen earlier '
+        'When the app starts '
+        'Then no failure is reported', () async {
+      final container = containerFor(
+        CoreLibraryAvailability.absent,
+        InMemoryPreferencesStore(),
+      );
+
+      await container.read(instanceConfigProvider.notifier).restore();
+
+      expect(container.read(instanceConfigProvider).offlineFailed, isFalse);
+    });
+
     test('Given local mode chosen earlier '
         'When an instance is chosen and the app restarts '
         'Then it starts self-hosted', () async {

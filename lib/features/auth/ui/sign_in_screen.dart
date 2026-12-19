@@ -58,13 +58,23 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     unawaited(ref.read(signInControllerProvider.notifier).signInWithGoogle());
   }
 
+  /// Back to local mode, the way setup enters it (`UC-01` step 6): the mode is
+  /// stored, so the next start opens in it, and the local sign-in follows.
+  Future<void> _useThisDevice() async {
+    final entered = await ref
+        .read(instanceConfigProvider.notifier)
+        .useLocalMode();
+    if (entered && mounted) context.go(Routes.localSignIn);
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(signInControllerProvider);
     // AF-04: null where this instance has no Google client configured, and the
     // option is then not offered at all rather than offered and broken.
     final googleAvailable = ref.watch(googleIdentityServiceProvider) != null;
-    final offline = ref.watch(instanceConfigProvider).mode == AppMode.local;
+    final instance = ref.watch(instanceConfigProvider);
+    final offline = instance.mode == AppMode.local;
     final theme = Theme.of(context);
     // Why the last session or sign-in ended, when something ended it rather
     // than the user (an expired challenge, UC-04 AF-03; an expired session).
@@ -204,6 +214,18 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     key: const Key('signIn.signUp'),
                     onPressed: () => context.push(Routes.signUp),
                     child: const Text('New to Fortuna? Create an account'),
+                  ),
+
+                // The way back from a server to local mode, symmetric to the
+                // local screens' "Use a server instead" (UC-01 AF-08). Offered
+                // only where the core loads (AF-03).
+                if (!offline && instance.offlineAvailable)
+                  TextButton(
+                    key: const Key('signIn.useThisDevice'),
+                    onPressed: state.isBusy
+                        ? null
+                        : () => unawaited(_useThisDevice()),
+                    child: const Text('Use this device only'),
                   ),
               ],
             ),

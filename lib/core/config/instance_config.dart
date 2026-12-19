@@ -42,6 +42,7 @@ class InstanceConfig {
     required this.address,
     required this.mode,
     required this.coreLibrary,
+    this.localModeLost = false,
   });
 
   /// Where the API is. Empty in local mode, and empty before the user
@@ -54,20 +55,32 @@ class InstanceConfig {
   /// can be offered at all (`FR-CF-04`, `FR-CF-05`).
   final CoreLibraryAvailability coreLibrary;
 
+  /// Whether local mode was chosen earlier and could not start on this start,
+  /// whatever the probe said about the core (`AF-09`). Android reports a core
+  /// that will not load as [CoreLibraryAvailability.absent], so the probe
+  /// alone cannot tell this installation's user that something went wrong.
+  final bool localModeLost;
+
   /// Whether local mode can be offered (`AF-03`).
   bool get offlineAvailable => coreLibrary.canRunOffline;
 
-  /// Whether the installation meant to run offline and cannot (`AF-04`).
-  bool get offlineFailed => coreLibrary.isFailure;
+  /// Whether the installation meant to run offline and cannot (`AF-04`): a
+  /// core that will not load, or a remembered local mode that could not start.
+  bool get offlineFailed => coreLibrary.isFailure || localModeLost;
 
   /// Whether the application has somewhere to send requests. False sends the
   /// user to the setup screen rather than failing later (`UC-01`).
   bool get isResolved => mode == AppMode.local || address.isNotEmpty;
 
-  InstanceConfig copyWith({String? address, AppMode? mode}) => InstanceConfig(
+  InstanceConfig copyWith({
+    String? address,
+    AppMode? mode,
+    bool? localModeLost,
+  }) => InstanceConfig(
     address: address ?? this.address,
     mode: mode ?? this.mode,
     coreLibrary: coreLibrary,
+    localModeLost: localModeLost ?? this.localModeLost,
   );
 }
 
@@ -116,10 +129,15 @@ class InstanceConfigController extends Notifier<InstanceConfig> {
       if (state.offlineAvailable) {
         _enterLocal();
       } else {
-        // The user chose local mode and its core no longer loads: setup, with
-        // the failure notice, rather than a silent connection to some
-        // instance they did not choose for this (`AF-04`).
-        state = state.copyWith(address: '', mode: AppMode.connected);
+        // The user chose local mode and its core no longer loads, or is no
+        // longer found (which is how Android reports one that will not load):
+        // setup, with the failure notice, rather than a silent connection to
+        // some instance they did not choose for this (`AF-09`).
+        state = state.copyWith(
+          address: '',
+          mode: AppMode.connected,
+          localModeLost: true,
+        );
       }
     } else if (hasAddress) {
       state = state.copyWith(address: stored, mode: AppMode.selfHosted);
@@ -142,7 +160,11 @@ class InstanceConfigController extends Notifier<InstanceConfig> {
     // installation back in local mode.
     await preferences.remove(PreferenceKey.instanceMode);
     await preferences.write(PreferenceKey.instanceAddress, address);
-    state = state.copyWith(address: address, mode: AppMode.selfHosted);
+    state = state.copyWith(
+      address: address,
+      mode: AppMode.selfHosted,
+      localModeLost: false,
+    );
   }
 
   /// Switches this installation to local mode and remembers it (`UC-01`

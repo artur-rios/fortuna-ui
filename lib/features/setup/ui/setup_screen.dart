@@ -166,15 +166,17 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                   _ProblemNotice(message: state.message ?? ''),
                 ],
 
-                // AF-04: the installation meant to work offline and cannot, so
-                // it says so — and the connected paths above remain on offer.
+                // AF-04: the installation meant to work offline and cannot (a
+                // core that will not load, or a remembered local mode that
+                // could not start), so it says so — and the connected paths
+                // above remain on offer.
                 if (instance.offlineFailed) ...[
                   const SizedBox(height: 24),
                   const _ProblemNotice(
                     message:
-                        'This installation carries the Fortuna core but it '
-                        'could not be loaded, so local mode is unavailable. '
-                        'Connect to an instance instead.',
+                        'Local mode could not start: this installation\'s '
+                        'Fortuna core could not be loaded. Connect to an '
+                        'instance instead.',
                   ),
                 ],
               ],

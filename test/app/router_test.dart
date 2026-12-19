@@ -99,6 +99,7 @@ Future<(ProviderContainer, GoRouter)> pumpApp(
   CredentialsRepository? credentials,
   InstanceProbe? instanceProbe,
   PreferencesStore? preferences,
+  CoreLibraryAvailability? core,
 }) async {
   final container = ProviderContainer(
     overrides: [
@@ -112,9 +113,9 @@ Future<(ProviderContainer, GoRouter)> pumpApp(
           databasePath: '',
         ),
       ),
-      if (offline)
+      if (offline || core != null)
         coreLibraryProbeProvider.overrideWithValue(
-          const FixedCoreLibraryProbe(CoreLibraryAvailability.available),
+          FixedCoreLibraryProbe(core ?? CoreLibraryAvailability.available),
         ),
       if (localAccounts != null)
         localAccountRepositoryProvider.overrideWithValue(localAccounts),
@@ -872,6 +873,66 @@ void main() {
       expect(container.read(instanceConfigProvider).mode, AppMode.selfHosted);
       expect(locationOf(router), startsWith(Routes.signIn));
     });
+
+    testWidgets('Given a server sign-in on an installation whose core loads '
+        'When "Use this device only" is chosen '
+        'Then the local sign-in opens and the next start is local', (
+      tester,
+    ) async {
+      final preferences = InMemoryPreferencesStore();
+      final (container, router) = await pumpApp(
+        tester,
+        localAccounts: FakeLocalAccounts(),
+        preferences: preferences,
+        core: CoreLibraryAvailability.available,
+      );
+      expect(find.byType(SignInScreen), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('signIn.useThisDevice')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LocalSignInScreen), findsOneWidget);
+      expect(locationOf(router), startsWith(Routes.localSignIn));
+      expect(container.read(instanceConfigProvider).mode, AppMode.local);
+      expect(await preferences.read(PreferenceKey.instanceMode), 'local');
+
+      // The same build, started again: the build's instance does not win
+      // over the mode the user chose.
+      final restarted = ProviderContainer(
+        overrides: [
+          appConfigProvider.overrideWithValue(
+            const AppConfig(
+              apiBaseUrl: 'https://fortuna.example',
+              googleClientId: '',
+              transport: Transport.http,
+              databasePath: '',
+            ),
+          ),
+          preferencesStoreProvider.overrideWithValue(preferences),
+          coreLibraryProbeProvider.overrideWithValue(
+            const FixedCoreLibraryProbe(CoreLibraryAvailability.available),
+          ),
+        ],
+      );
+      addTearDown(restarted.dispose);
+      await restarted.read(instanceConfigProvider.notifier).restore();
+      expect(restarted.read(instanceConfigProvider).mode, AppMode.local);
+    });
+
+    for (final core in [
+      CoreLibraryAvailability.absent,
+      CoreLibraryAvailability.failedToLoad,
+      CoreLibraryAvailability.unsupportedPlatform,
+    ]) {
+      testWidgets('Given a server sign-in where the core is ${core.name} '
+          'When the sign-in opens '
+          'Then "Use this device only" is not offered', (tester) async {
+        await pumpApp(tester, core: core);
+
+        expect(find.byType(SignInScreen), findsOneWidget);
+        expect(find.byKey(const Key('signIn.useThisDevice')), findsNothing);
+      });
+    }
 
     testWidgets('Given no local account '
         'When the creation screen offers "Use a server instead" '
