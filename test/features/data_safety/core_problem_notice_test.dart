@@ -178,6 +178,29 @@ void main() {
       },
     );
 
+    testWidgets('Given a notice is shown '
+        'When the semantics tree is read '
+        'Then the message and its action are in it, the message as a live '
+        'region', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final dispatchers = await pumpNotice(tester);
+
+      dispatchers.single.report(CoreUnavailableKind.openElsewhere);
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.getSemantics(find.byKey(const Key('core.openElsewhere'))),
+        matchesSemantics(
+          label:
+              'Fortuna is open in another tab. Close it there, then select Try '
+              'again.',
+          isLiveRegion: true,
+        ),
+      );
+      expect(find.bySemanticsLabel('Try again'), findsOneWidget);
+      semantics.dispose();
+    });
+
     testWidgets('Given the core crashed '
         'When it is reported '
         'Then no notice: the failed request says so itself', (tester) async {

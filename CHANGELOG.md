@@ -20,7 +20,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   open in another tab, with "Try again". Where the browser gives the core no storage (a private window), every screen
   says so with "Use a server instead", which opens setup and leaves the local data alone. A core that crashed is
   started again on the next request, which says Fortuna had a problem and restarted, and a core that could not start
-  says so, never with the core's or the browser's own error.
+  says so, never with the core's or the browser's own error. These notices, and the archive reminder below, are in the
+  accessibility tree, the notice announced as it appears.
 - Local mode on the web keeps the data safer. Choosing it, or the first local sign-in or account creation, asks the
   browser to keep the site's storage, and a refusal does not stop local mode. Every screen reminds a signed-in user
   to save an archive when none was saved in the last 7 days (3 days where the browser may clear the site's storage),

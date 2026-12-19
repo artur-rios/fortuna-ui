@@ -93,7 +93,10 @@ class _BackupReminderBannerState extends ConsumerState<BackupReminderBanner> {
             context: context,
             // The banner takes the top inset.
             removeTop: shown,
-            child: widget.child,
+            // A semantics container of its own: a route blocks the semantics
+            // of what was painted before it in its container, which would
+            // otherwise take the banner above out of the semantics tree.
+            child: Semantics(container: true, child: widget.child),
           ),
         ),
       ],

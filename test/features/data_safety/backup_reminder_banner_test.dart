@@ -42,6 +42,7 @@ Future<ProviderContainer> pumpBanner(
   ArchiveSaver? platformSaver,
   VoidCallback? onSaveArchive,
   Clock? clock,
+  bool overTheNavigator = false,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -73,12 +74,22 @@ Future<ProviderContainer> pumpBanner(
         if (platformSaver != null)
           platformArchiveSaverProvider.overrideWithValue(platformSaver),
       ],
-      child: MaterialApp(
-        home: BackupReminderBanner(
-          onSaveArchive: onSaveArchive ?? () {},
-          child: const Text('The overview'),
-        ),
-      ),
+      // In the app the banner sits over the navigator, as MaterialApp's
+      // builder, rather than inside a route.
+      child: overTheNavigator
+          ? MaterialApp(
+              builder: (context, child) => BackupReminderBanner(
+                onSaveArchive: onSaveArchive ?? () {},
+                child: child!,
+              ),
+              home: const Text('The overview'),
+            )
+          : MaterialApp(
+              home: BackupReminderBanner(
+                onSaveArchive: onSaveArchive ?? () {},
+                child: const Text('The overview'),
+              ),
+            ),
     ),
   );
   await tester.pumpAndSettle();
@@ -96,6 +107,20 @@ void main() {
         expect(find.text('Save an archive'), findsOneWidget);
         expect(find.text('Later'), findsOneWidget);
         expect(find.text('The overview'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'GivenTheBannerOverTheNavigator_WhenTheSemanticsTreeIsRead_ThenItsMessageAndActionsAreInIt',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        await pumpBanner(tester, overTheNavigator: true);
+
+        expect(find.bySemanticsLabel(_never), findsOneWidget);
+        expect(find.bySemanticsLabel('Save an archive'), findsOneWidget);
+        expect(find.bySemanticsLabel('Later'), findsOneWidget);
+        expect(find.bySemanticsLabel('The overview'), findsOneWidget);
+        semantics.dispose();
       },
     );
 

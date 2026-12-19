@@ -85,7 +85,10 @@ class _CoreProblemNoticeState extends ConsumerState<CoreProblemNotice> {
             context: context,
             // The banner takes the top inset.
             removeTop: shown != null,
-            child: widget.child,
+            // A semantics container of its own: a route blocks the semantics
+            // of what was painted before it in its container, which would
+            // otherwise take the banner above out of the semantics tree.
+            child: Semantics(container: true, child: widget.child),
           ),
         ),
       ],
@@ -124,14 +127,20 @@ class _Banner extends StatelessWidget {
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: Text(
-                  coreProblemMessage(kind)!,
-                  key: Key(
-                    openElsewhere
-                        ? 'core.openElsewhere'
-                        : 'core.storageUnavailable',
+                // Its own node, announced when it appears, so assistive
+                // technology hears what every screen below now depends on.
+                child: Semantics(
+                  container: true,
+                  liveRegion: true,
+                  child: Text(
+                    coreProblemMessage(kind)!,
+                    key: Key(
+                      openElsewhere
+                          ? 'core.openElsewhere'
+                          : 'core.storageUnavailable',
+                    ),
+                    style: TextStyle(color: scheme.onErrorContainer),
                   ),
-                  style: TextStyle(color: scheme.onErrorContainer),
                 ),
               ),
               const SizedBox(width: 8),
