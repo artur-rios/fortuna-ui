@@ -279,6 +279,25 @@ void main() {
       );
     });
 
+    test('Given local mode and no session '
+        'When setup is requested '
+        'Then it is admitted, so the user can choose a server', () {
+      const local = InstanceConfig(
+        address: '',
+        mode: AppMode.local,
+        coreLibrary: CoreLibraryAvailability.available,
+      );
+
+      expect(
+        redirect(
+          instance: local,
+          session: const SignedOut(),
+          location: Routes.setup,
+        ),
+        isNull,
+      );
+    });
+
     test('Given local mode with no address '
         'When a route is requested '
         'Then the instance counts as resolved and setup is not forced', () {

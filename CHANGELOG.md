@@ -43,8 +43,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Local mode is the default: where the installation carries the core, the first start opens in it, and the mode
   the user chooses is stored and restored on the next start. A stored instance address keeps the app self-hosted, and
-  a stored local mode whose core no longer loads shows setup with the failure notice. The setup screen offers "Use this
-  device only" first and "Connect to an instance" second.
+  a stored local mode whose core no longer loads shows setup with the failure notice. A build that names an instance keeps it. The setup
+  screen offers "Use this device only" first and "Connect to an instance" second, and the local sign-in and
+  account creation screens offer "Use a server instead", which opens it.
 - The requirements make local mode the default on Windows, Linux and Android wherever the installation carries the
   core library (BR-25, FR-CF-04, FR-CF-05, FR-CF-07), with the web to follow, and a new installation starts in it. The
   mode the user chose is remembered (FR-CF-11), and UC-01 offers local mode first, with "Connect to an instance" as the

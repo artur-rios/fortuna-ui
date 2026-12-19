@@ -162,7 +162,7 @@ class SetupController extends Notifier<SetupState> {
       // AF-04: name what happened, and leave the connected paths on offer.
       state = const SetupOfflineUnavailable(
         'This installation carries the Fortuna core but it could not be '
-        'loaded, so offline mode is unavailable. Connect to an instance '
+        'loaded, so local mode is unavailable. Connect to an instance '
         'instead.',
       );
       return;
@@ -170,7 +170,7 @@ class SetupController extends Notifier<SetupState> {
 
     if (!await ref.read(instanceConfigProvider.notifier).useLocalMode()) {
       state = const SetupOfflineUnavailable(
-        'This installation cannot run offline. Connect to an instance '
+        'This installation cannot run local mode. Connect to an instance '
         'instead.',
       );
       return;

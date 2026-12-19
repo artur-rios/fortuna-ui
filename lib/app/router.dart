@@ -104,7 +104,10 @@ final routerProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(
         path: Routes.setup,
-        builder: (context, state) => const SetupScreen(),
+        // Complete on an instance or on this device: the guard then sends
+        // the user to the sign-in that fits the mode.
+        builder: (context, state) =>
+            SetupScreen(onComplete: () => context.go(Routes.signIn)),
       ),
       GoRoute(
         path: Routes.signIn,
@@ -121,12 +124,14 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => LocalSignInGate(
           onCreateAccount: () => context.push<void>(Routes.createLocalAccount),
           onRecover: () => context.go(Routes.localRecovery),
+          onUseServer: () => context.go(Routes.setup),
         ),
       ),
       GoRoute(
         path: Routes.createLocalAccount,
         // UC-06 step 7: sign-in follows creation.
         builder: (context, state) => CreateLocalAccountScreen(
+          onUseServer: () => context.go(Routes.setup),
           onFinished: () {
             // There is an account now: the sign-in asks again (UC-07 AF-04).
             ref.invalidate(localAccountExistsProvider);

@@ -112,11 +112,20 @@ class InstanceConfigController extends Notifier<InstanceConfig> {
     final stored = await preferences.read(PreferenceKey.instanceAddress);
     final hasAddress = stored != null && stored.isNotEmpty;
 
-    if (mode == _localMode && state.offlineAvailable) {
-      _enterLocal();
+    if (mode == _localMode) {
+      if (state.offlineAvailable) {
+        _enterLocal();
+      } else {
+        // The user chose local mode and its core no longer loads: setup, with
+        // the failure notice, rather than a silent connection to some
+        // instance they did not choose for this (`AF-04`).
+        state = state.copyWith(address: '', mode: AppMode.connected);
+      }
     } else if (hasAddress) {
       state = state.copyWith(address: stored, mode: AppMode.selfHosted);
-    } else if (mode == null && state.offlineAvailable) {
+    } else if (state.offlineAvailable &&
+        !ref.read(appConfigProvider).hasDefaultInstance) {
+      // A build that names an instance keeps it (`UC-01` step 3).
       _enterLocal();
     }
   }
@@ -129,9 +138,10 @@ class InstanceConfigController extends Notifier<InstanceConfig> {
   /// leave no trace to come back to on the next start.
   Future<void> useInstance(String address) async {
     final preferences = ref.read(preferencesStoreProvider);
-    await preferences.write(PreferenceKey.instanceAddress, address);
-    // The choice of an instance replaces a remembered local mode.
+    // Removed first: a crash between the two writes must not bring the
+    // installation back in local mode.
     await preferences.remove(PreferenceKey.instanceMode);
+    await preferences.write(PreferenceKey.instanceAddress, address);
     state = state.copyWith(address: address, mode: AppMode.selfHosted);
   }
 

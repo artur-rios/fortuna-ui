@@ -19,7 +19,10 @@ import '../../../core/config/instance_config.dart';
 import '../state/setup_controller.dart';
 
 class SetupScreen extends ConsumerStatefulWidget {
-  const SetupScreen({super.key});
+  const SetupScreen({this.onComplete, super.key});
+
+  /// Called when an instance or local mode has been chosen.
+  final VoidCallback? onComplete;
 
   @override
   ConsumerState<SetupScreen> createState() => _SetupScreenState();
@@ -42,6 +45,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(setupControllerProvider, (_, next) {
+      if (next is SetupComplete) widget.onComplete?.call();
+    });
     final state = ref.watch(setupControllerProvider);
     final instance = ref.watch(instanceConfigProvider);
     final theme = Theme.of(context);
@@ -57,7 +63,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Set up your instance',
+                  'Where to keep your data',
                   style: theme.textTheme.headlineSmall,
                   textAlign: TextAlign.center,
                 ),
@@ -107,7 +113,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                 TextField(
                   key: const Key('setup.address'),
                   controller: _address,
-                  autofocus: true,
                   enabled: !state.isBusy,
                   keyboardType: TextInputType.url,
                   autocorrect: false,
@@ -155,7 +160,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                   const _ProblemNotice(
                     message:
                         'This installation carries the Fortuna core but it '
-                        'could not be loaded, so offline mode is unavailable. '
+                        'could not be loaded, so local mode is unavailable. '
                         'Connect to an instance instead.',
                   ),
                 ],

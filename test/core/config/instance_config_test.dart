@@ -6,6 +6,22 @@ import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
 
+class _OrderedStore extends InMemoryPreferencesStore {
+  final List<String> calls = [];
+
+  @override
+  Future<void> write(PreferenceKey key, String value) {
+    calls.add('write ${key.name}');
+    return super.write(key, value);
+  }
+
+  @override
+  Future<void> remove(PreferenceKey key) {
+    calls.add('remove ${key.name}');
+    return super.remove(key);
+  }
+}
+
 void main() {
   group('InstanceConfigController.isWellFormedAddress', () {
     test('Given a well-formed http or https address '
@@ -126,13 +142,21 @@ void main() {
       databasePath: '',
     );
 
+    const withBuildAddress = AppConfig(
+      apiBaseUrl: 'https://build.example',
+      googleClientId: '',
+      transport: Transport.http,
+      databasePath: '',
+    );
+
     ProviderContainer containerFor(
       CoreLibraryAvailability core,
-      InMemoryPreferencesStore preferences,
-    ) {
+      InMemoryPreferencesStore preferences, {
+      AppConfig config = http,
+    }) {
       final container = ProviderContainer(
         overrides: [
-          appConfigProvider.overrideWithValue(http),
+          appConfigProvider.overrideWithValue(config),
           preferencesStoreProvider.overrideWithValue(preferences),
           coreLibraryProbeProvider.overrideWithValue(
             FixedCoreLibraryProbe(core),
@@ -177,6 +201,71 @@ void main() {
       expect(instance.mode, AppMode.selfHosted);
       expect(instance.address, 'https://fortuna.example');
     });
+
+    test('Given a build naming a default instance and a core that loads '
+        'When the app starts '
+        'Then it is connected to the build\'s instance', () async {
+      final container = containerFor(
+        CoreLibraryAvailability.available,
+        InMemoryPreferencesStore(),
+        config: withBuildAddress,
+      );
+
+      await container.read(instanceConfigProvider.notifier).restore();
+
+      final instance = container.read(instanceConfigProvider);
+      expect(instance.mode, AppMode.connected);
+      expect(instance.address, 'https://build.example');
+    });
+
+    test('Given a build address and a stored local mode whose core no '
+        'longer loads '
+        'When the app starts '
+        'Then it shows setup with the failure notice, not the build\'s '
+        'instance', () async {
+      final preferences = InMemoryPreferencesStore();
+      await preferences.write(PreferenceKey.instanceMode, 'local');
+      final container = containerFor(
+        CoreLibraryAvailability.failedToLoad,
+        preferences,
+        config: withBuildAddress,
+      );
+
+      await container.read(instanceConfigProvider.notifier).restore();
+
+      final instance = container.read(instanceConfigProvider);
+      expect(instance.mode, isNot(AppMode.local));
+      expect(instance.offlineFailed, isTrue);
+      expect(instance.isResolved, isFalse);
+    });
+
+    test(
+      'Given local mode chosen earlier '
+      'When an instance is chosen '
+      'Then the stored local mode is removed before the address is written',
+      () async {
+        final preferences = _OrderedStore();
+        final container = ProviderContainer(
+          overrides: [
+            appConfigProvider.overrideWithValue(http),
+            preferencesStoreProvider.overrideWithValue(preferences),
+            coreLibraryProbeProvider.overrideWithValue(
+              const FixedCoreLibraryProbe(CoreLibraryAvailability.available),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await container
+            .read(instanceConfigProvider.notifier)
+            .useInstance('https://fortuna.example');
+
+        expect(preferences.calls, [
+          'remove instanceMode',
+          'write instanceAddress',
+        ]);
+      },
+    );
 
     test('Given local mode chosen earlier '
         'When the app restarts '

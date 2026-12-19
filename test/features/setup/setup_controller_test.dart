@@ -229,7 +229,7 @@ void main() {
   group('SetupController.useLocalMode', () {
     test(
       'Given an installation whose core loads '
-      'When offline mode is chosen '
+      'When local mode is chosen '
       'Then the mode is entered and setup completes (UC-01 main flow)',
       () async {
         final container = containerWith(
@@ -248,7 +248,7 @@ void main() {
     );
 
     test('Given a core library that is present and will not load '
-        'When offline mode is chosen '
+        'When local mode is chosen '
         'Then it is reported unavailable and the mode is not entered '
         '(UC-01 AF-04)', () async {
       final container = containerWith(
@@ -265,7 +265,7 @@ void main() {
     });
 
     test('Given a platform that cannot host offline mode '
-        'When offline mode is chosen anyway '
+        'When local mode is chosen anyway '
         'Then it is refused rather than entered (UC-01 AF-03)', () async {
       for (final core in [
         CoreLibraryAvailability.unsupportedPlatform,

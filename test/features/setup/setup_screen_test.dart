@@ -64,7 +64,7 @@ void main() {
     ) async {
       await pumpSetup(tester, probe: FakeProbe((_) => reachable()));
 
-      expect(find.text('Set up your instance'), findsOneWidget);
+      expect(find.text('Where to keep your data'), findsOneWidget);
       expect(find.byKey(const Key('setup.address')), findsOneWidget);
       expect(find.byKey(const Key('setup.connect')), findsOneWidget);
     });

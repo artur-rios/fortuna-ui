@@ -35,6 +35,8 @@ import 'package:fortuna_ui/features/auth/ui/two_factor_screen.dart';
 import 'package:fortuna_ui/features/insight/ui/projections_screen.dart';
 import 'package:fortuna_ui/features/preferences/data/currency_repository.dart';
 import 'package:fortuna_ui/features/recurring/ui/recurring_screen.dart';
+import 'package:fortuna_ui/features/setup/data/instance_probe.dart';
+import 'package:fortuna_ui/features/setup/ui/setup_screen.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -55,6 +57,13 @@ class _Health implements HealthRepository {
       rawStatus: 'Healthy',
       services: [],
     ),
+  );
+}
+
+class _Probe implements InstanceProbe {
+  @override
+  Future<Result<InstanceIdentity>> probe(String address) async => const Success(
+    InstanceIdentity(contractVersion: 'v1', service: 'Fortuna API'),
   );
 }
 
@@ -88,6 +97,8 @@ Future<(ProviderContainer, GoRouter)> pumpApp(
   LocalAccountRepository? localAccounts,
   TwoFactorRepository? twoFactor,
   CredentialsRepository? credentials,
+  InstanceProbe? instanceProbe,
+  PreferencesStore? preferences,
 }) async {
   final container = ProviderContainer(
     overrides: [
@@ -111,7 +122,11 @@ Future<(ProviderContainer, GoRouter)> pumpApp(
         twoFactorRepositoryProvider.overrideWithValue(twoFactor),
       if (credentials != null)
         credentialsRepositoryProvider.overrideWithValue(credentials),
-      preferencesStoreProvider.overrideWithValue(InMemoryPreferencesStore()),
+      if (instanceProbe != null)
+        instanceProbeProvider.overrideWithValue(instanceProbe),
+      preferencesStoreProvider.overrideWithValue(
+        preferences ?? InMemoryPreferencesStore(),
+      ),
       tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
       healthRepositoryProvider.overrideWithValue(_Health()),
       currencyRepositoryProvider.overrideWithValue(_Currencies()),
@@ -769,6 +784,72 @@ void main() {
       // Pushed over the sign-in, so going back returns to it.
       expect(find.byType(CreateLocalAccountScreen), findsOneWidget);
       expect(find.byType(BackButton), findsOneWidget);
+    });
+
+    testWidgets('Given local mode and the local sign-in '
+        'When "Use a server instead" is chosen and an instance is connected '
+        'Then setup opens, the instance is used, and the next start is '
+        'self-hosted', (tester) async {
+      final preferences = InMemoryPreferencesStore();
+      final (container, router) = await pumpApp(
+        tester,
+        offline: true,
+        localAccounts: FakeLocalAccounts(),
+        preferences: preferences,
+        instanceProbe: _Probe(),
+      );
+
+      await tester.tap(find.byKey(const Key('localSignIn.useServer')));
+      await tester.pumpAndSettle();
+      expect(find.byType(SetupScreen), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('setup.address')),
+        'https://fortuna.example',
+      );
+      await tester.tap(find.byKey(const Key('setup.connect')));
+      await tester.pumpAndSettle();
+
+      expect(container.read(instanceConfigProvider).mode, AppMode.selfHosted);
+      expect(locationOf(router), startsWith(Routes.signIn));
+      expect(await preferences.read(PreferenceKey.instanceMode), isNull);
+
+      final restarted = ProviderContainer(
+        overrides: [
+          appConfigProvider.overrideWithValue(
+            const AppConfig(
+              apiBaseUrl: '',
+              googleClientId: '',
+              transport: Transport.http,
+              databasePath: '',
+            ),
+          ),
+          preferencesStoreProvider.overrideWithValue(preferences),
+          coreLibraryProbeProvider.overrideWithValue(
+            const FixedCoreLibraryProbe(CoreLibraryAvailability.available),
+          ),
+        ],
+      );
+      addTearDown(restarted.dispose);
+      await restarted.read(instanceConfigProvider.notifier).restore();
+      expect(restarted.read(instanceConfigProvider).mode, AppMode.selfHosted);
+    });
+
+    testWidgets('Given no local account '
+        'When the creation screen offers "Use a server instead" '
+        'Then it opens setup', (tester) async {
+      await pumpApp(
+        tester,
+        offline: true,
+        localAccounts: FakeLocalAccounts(existence: const Success(false)),
+      );
+      await tester.tap(find.byKey(const Key('localSignIn.create')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('localAccount.useServer')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SetupScreen), findsOneWidget);
     });
 
     testWidgets('Given a local account on this installation '

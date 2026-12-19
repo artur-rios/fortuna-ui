@@ -13,8 +13,8 @@ enum Transport {
   /// Over HTTP, against a remote or self-hosted instance.
   http,
 
-  /// In process, across the FFI boundary — local mode, Windows and
-  /// Linux only.
+  /// In process, across the FFI boundary — local mode, on the platforms
+  /// that carry the core (Windows, Linux and Android).
   ffi,
 }
 
