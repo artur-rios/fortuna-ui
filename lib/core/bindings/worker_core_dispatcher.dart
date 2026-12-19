@@ -91,8 +91,9 @@ typedef CoreWorkerPortFactory = CoreWorkerPort Function();
 /// Runs the core in a Web Worker started by the factory.
 ///
 /// A worker that answers an error is finished with: it latches `crashed` after
-/// a panic, `openElsewhere` while another tab holds the core, and
-/// `storageUnavailable` when the browser refused it storage. So any error
+/// a panic or when the core's module would not load, `openElsewhere` while
+/// another tab holds the core, and `storageUnavailable` when the browser
+/// refused it storage. So any error
 /// reply terminates the worker (which releases its lock), fails every call
 /// still waiting on it with that kind, and is reported on [problems]; the next
 /// call starts a new worker. The dispatcher does not retry by itself: the

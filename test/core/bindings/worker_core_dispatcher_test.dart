@@ -218,6 +218,42 @@ void main() {
     });
 
     test(
+      'GivenACoreModuleThatFailedToLoad_WhenCalledAgain_ThenANewWorkerLoadsIt',
+      () async {
+        const configuration = '{"databasePath":"fortuna.db"}';
+        // The worker answers a module that would not load (a network
+        // failure) `crashed`, not `storageUnavailable`: nothing is wrong with
+        // the browser's storage, and a new worker fetches the module again.
+        final ports = FakePorts([
+          (id, symbol, request) => CoreWorkerReply.error(
+            id: id,
+            kind: CoreUnavailableKind.crashed,
+            message: 'Failed to fetch dynamically imported module',
+          ),
+          ok,
+        ]);
+        final dispatcher = WorkerCoreDispatcher(ports.open);
+        final problems = <CoreUnavailableKind>[];
+        dispatcher.problems.listen(problems.add);
+
+        await expectLater(
+          dispatcher.initialize(configuration),
+          throwsKind(CoreUnavailableKind.crashed),
+        );
+        expect(ports.opened.single.terminated, isTrue);
+
+        final response = await dispatcher.call('fortuna_api_tags_get', '{}');
+
+        expect(response.status, 200);
+        expect(ports.opened[1].symbols, [
+          initializeSymbol,
+          'fortuna_api_tags_get',
+        ]);
+        expect(problems, [CoreUnavailableKind.crashed]);
+      },
+    );
+
+    test(
       'GivenStorageUnavailable_WhenCalled_ThenItThrowsStorageUnavailable',
       () async {
         final ports = FakePorts([

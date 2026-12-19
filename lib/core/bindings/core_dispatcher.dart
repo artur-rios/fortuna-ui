@@ -43,10 +43,11 @@ enum CoreUnavailableKind {
   openElsewhere,
 
   /// The browser refused the web core its storage (the origin-private file
-  /// system), or its module would not load.
+  /// system), or has no Web Locks to keep it to one tab.
   storageUnavailable,
 
-  /// The web core stopped (a panic traps it); the next call starts it again.
+  /// The web core stopped (a panic traps it), or its module would not load (a
+  /// network failure, most often); the next call starts it again.
   crashed,
 }
 
