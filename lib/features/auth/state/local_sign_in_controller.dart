@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
 
 import '../../../core/config/instance_config.dart';
+import '../../../core/network/api_client.dart';
 import '../../../core/result/result.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
@@ -86,7 +87,12 @@ final localSignInControllerProvider =
 
 class LocalSignInController extends Notifier<LocalSignInState> {
   @override
-  LocalSignInState build() => const LocalSignInReady();
+  LocalSignInState build() {
+    // A new core, as "Try again" starts after another tab held this one,
+    // answers afresh: what the old one could not do no longer stands.
+    ref.watch(coreDispatcherProvider);
+    return const LocalSignInReady();
+  }
 
   void reset() {
     if (state is LocalSignInInvalid || state is LocalSignInRefused) {

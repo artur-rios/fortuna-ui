@@ -1,8 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/bindings/core_library.dart';
 import 'package:fortuna_ui/core/config/app_config.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
+import 'package:fortuna_ui/core/network/api_client.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
@@ -15,6 +17,8 @@ import 'package:fortuna_ui/features/auth/ui/local_sign_in_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../support/core_session_token.dart';
+import '../data_safety/core_problem_notice_test.dart'
+    show FakeProblemDispatcher;
 import '../setup/setup_screen_test.dart' show FakeStorageSafety;
 import 'sign_in_controller_test.dart' show tokenFor;
 
@@ -62,6 +66,7 @@ class FakeLocalAccounts implements LocalAccountRepository {
 ProviderContainer containerWith(
   FakeLocalAccounts repository, {
   bool connected = false,
+  List<Override> extra = const [],
 }) {
   final container = ProviderContainer(
     overrides: [
@@ -86,6 +91,7 @@ ProviderContainer containerWith(
       ),
       tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
       localAccountRepositoryProvider.overrideWithValue(repository),
+      ...extra,
     ],
   );
   addTearDown(container.dispose);
@@ -262,6 +268,41 @@ void main() {
           reason: '$kind should read as a broken installation',
         );
       }
+    });
+
+    test('Given a sign-in found the core open in another tab '
+        'When the core is started again ("Try again") '
+        'Then the form is ready, without the old core\'s error', () async {
+      final container = containerWith(
+        FakeLocalAccounts(
+          onAuthenticate: (_, _) => const Failure(
+            message:
+                'Fortuna is open in another tab. Close it there, then '
+                'select Try again.',
+            kind: FailureKind.unreachable,
+          ),
+        ),
+        extra: [
+          coreDispatcherProvider.overrideWith((ref) {
+            final dispatcher = FakeProblemDispatcher();
+            ref.onDispose(dispatcher.dispose);
+            return dispatcher;
+          }),
+        ],
+      );
+      final controller = container.read(localSignInControllerProvider.notifier);
+      await controller.submit(name: 'Local User', secret: 'secret');
+      expect(
+        container.read(localSignInControllerProvider),
+        isA<LocalSignInUnusable>(),
+      );
+
+      container.invalidate(coreDispatcherProvider);
+
+      expect(
+        container.read(localSignInControllerProvider),
+        isA<LocalSignInReady>(),
+      );
     });
 
     test('Given a connected instance whose API issues a token this client '
