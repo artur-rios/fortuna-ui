@@ -9,7 +9,9 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
 
+import '../../../core/bindings/core_dispatcher.dart';
 import '../../../core/config/instance_config.dart';
+import '../../../core/network/ffi_transport.dart';
 import '../../../core/result/result.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
@@ -42,9 +44,17 @@ final class SessionRestoreComplete extends SessionRestoreState {
 /// one of them is worth offering a retry for.
 @immutable
 final class SessionRestoreFailed extends SessionRestoreState {
-  const SessionRestoreFailed({required this.message, required this.canRetry});
+  const SessionRestoreFailed({
+    required this.message,
+    required this.canRetry,
+    this.openElsewhere = false,
+  });
 
   final String message;
+
+  /// Whether the web core is held by another tab (`FR-CF-12`): the message
+  /// then asks the user to "select Try again", so the retry must be named so.
+  final bool openElsewhere;
 
   /// Whether retrying could plausibly help. True for an unreachable instance
   /// (`AF-03`), false for storage this platform cannot provide (`AF-04`).
@@ -140,7 +150,15 @@ class SessionRestoreController extends Notifier<SessionRestoreState> {
           // is kept, because it may well still be valid.
           case FailureKind.unreachable:
           case FailureKind.serverError:
-            state = SessionRestoreFailed(message: message, canRetry: true);
+            state = SessionRestoreFailed(
+              message: message,
+              canRetry: true,
+              // The core's problem reaches here only as its message, which
+              // the transport words with coreProblemMessage.
+              openElsewhere:
+                  message ==
+                  coreProblemMessage(CoreUnavailableKind.openElsewhere),
+            );
 
           case FailureKind.invalidInput:
           case FailureKind.notFound:
