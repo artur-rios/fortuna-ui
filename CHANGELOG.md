@@ -14,7 +14,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   an attachment to the server's 10 MB limit.
 - Local mode on Android: the app loads the Fortuna core from its APK and keeps the database in the app's documents
   directory, which an update of the app keeps. The APK is built for arm64-v8a and x86_64, the ABIs the core is built
-  for.
+  for. Android's cloud backup leaves the database (`fortuna.db` and its journal files) out, so the data stays on the
+  device, while a device-to-device transfer to a new phone still carries it; before Android 12, where the two are not
+  told apart, it is left out of both.
 - The Android APK, the Linux archive and the Windows zip of a release ship the Fortuna core (`libfortuna_core.so` or
   `fortuna_core.dll` beside the executable, in the APK under `lib/<abi>/`), built from the fortuna-api version
   `native/CORE_VERSION` names by `ci/fetch-core.sh` and the `Release Windows` workflow. The release build fails if
