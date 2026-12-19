@@ -414,6 +414,34 @@ void main() {
       expect(recovered, isTrue);
     });
 
+    testWidgets('Given native local mode '
+        'When there is no reset to give '
+        'Then it says the account exists only on this device', (tester) async {
+      await pumpScreen(tester, FakeLocalAccounts());
+
+      await tester.tap(find.byKey(const Key('localSignIn.forgot')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('This account exists only on this device and '),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Given web local mode '
+        'When there is no reset to give '
+        'Then it says the account exists only in this browser', (tester) async {
+      await pumpScreen(tester, FakeLocalAccounts(), isWeb: true);
+
+      await tester.tap(find.byKey(const Key('localSignIn.forgot')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('This account exists only in this browser and '),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('Given no local account exists '
         'When sign-in is shown '
         'Then creation is offered instead (UC-07 AF-04)', (tester) async {
@@ -511,7 +539,7 @@ void main() {
       expect(
         find.text(
           'This installation works offline. Your data never leaves '
-          'this computer.',
+          'this device.',
         ),
         findsOneWidget,
       );
