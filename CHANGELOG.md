@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Local mode on the web, where the browser can run the core (Web Workers, WebAssembly and the origin-private file
-  system) and the deployment serves it under `core/`: the Fortuna core runs in a Web Worker (`core/worker.js`) and
+  system) and the deployment serves it under `core/` (its module as `application/wasm`): the Fortuna core runs in a Web Worker (`core/worker.js`) and
   keeps its database, `fortuna.db`, in the browser. The browser downloads it only in local mode. Setup offers "Use
   this device only" and says under it that the data stays in this browser and can be deleted with the site's data
   (or by Safari after 7 days unused); the local sign-in and account creation say the same, since a web build without

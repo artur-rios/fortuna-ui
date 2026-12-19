@@ -14,12 +14,14 @@ void main() {
   });
 
   group('probeWebCore', () {
+    const wasm = (status: 200, contentType: 'application/wasm');
+
     test(
       'GivenAnUnsupportedBrowser_WhenProbed_ThenItIsUnsupportedPlatform',
       () async {
         final result = await probeWebCore(
           supported: false,
-          head: (_) async => 200,
+          head: (_) async => wasm,
         );
         expect(result, CoreLibraryAvailability.unsupportedPlatform);
       },
@@ -31,17 +33,47 @@ void main() {
         supported: true,
         head: (url) async {
           asked = url;
-          return 200;
+          return wasm;
         },
       );
       expect(result, CoreLibraryAvailability.available);
       expect(asked, 'core/fortuna_core_bg.wasm');
     });
 
+    test('GivenTheModuleServedWithAContentTypeParameterOrInCapitals_'
+        'WhenProbed_ThenItIsAvailable', () async {
+      final result = await probeWebCore(
+        supported: true,
+        head: (_) async =>
+            (status: 200, contentType: 'Application/WASM; charset=binary'),
+      );
+      expect(result, CoreLibraryAvailability.available);
+    });
+
+    test('GivenAServerAnsweringAMissingModuleWithItsHtmlPage_'
+        'WhenProbed_ThenItIsAbsent', () async {
+      // A single-page-app fallback answers every unknown path with
+      // index.html, and 200.
+      final result = await probeWebCore(
+        supported: true,
+        head: (_) async =>
+            (status: 200, contentType: 'text/html; charset=utf-8'),
+      );
+      expect(result, CoreLibraryAvailability.absent);
+    });
+
+    test('GivenA200WithNoContentType_WhenProbed_ThenItIsAbsent', () async {
+      final result = await probeWebCore(
+        supported: true,
+        head: (_) async => (status: 200, contentType: null),
+      );
+      expect(result, CoreLibraryAvailability.absent);
+    });
+
     test('GivenTheCoreAssetsAre404_WhenProbed_ThenItIsAbsent', () async {
       final result = await probeWebCore(
         supported: true,
-        head: (_) async => 404,
+        head: (_) async => (status: 404, contentType: 'application/wasm'),
       );
       expect(result, CoreLibraryAvailability.absent);
     });
@@ -49,7 +81,7 @@ void main() {
     test('GivenTheHeadRequestHangs_WhenProbed_ThenItIsAbsent', () async {
       final result = await probeWebCore(
         supported: true,
-        head: (_) => Completer<int>().future,
+        head: (_) => Completer<WebCoreHead>().future,
         timeout: const Duration(milliseconds: 10),
       );
       expect(result, CoreLibraryAvailability.absent);

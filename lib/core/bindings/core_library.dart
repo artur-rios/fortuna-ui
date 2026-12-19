@@ -153,28 +153,47 @@ const webCoreLibraryPath = 'core/';
 /// The web core's WebAssembly module, under [webCoreLibraryPath].
 const webCoreModulePath = '${webCoreLibraryPath}fortuna_core_bg.wasm';
 
+/// What a HEAD request for the web core's module answered: its status and its
+/// `Content-Type`, or `null` where it sent none.
+typedef WebCoreHead = ({int status, String? contentType});
+
+/// The media type a server sends the web core's module with.
+const webCoreModuleContentType = 'application/wasm';
+
 /// Whether the web core can run here, from facts about the browser.
 ///
 /// [supported] is `Worker`, `WebAssembly` and the origin-private file system
-/// all being present. [head] sends a HEAD request and returns the status; the
-/// module is checked because a deployment that does not ship the core answers
-/// 404 for it, which is [CoreLibraryAvailability.absent], not a failure. Any
-/// exception, or a request still pending after [timeout], is the same
-/// answer, so a hanging server cannot hold up the start of the app.
+/// all being present. [head] sends a HEAD request and returns its status and
+/// content type; the module is checked because a deployment that does not
+/// ship the core answers 404 for it, which is
+/// [CoreLibraryAvailability.absent], not a failure. Only a 200 sent as
+/// [webCoreModuleContentType] counts: a server that answers a missing file
+/// with the app's page (a single-page-app fallback) sends `text/html`, and the
+/// core would then fail on every request. Any exception, or a request still
+/// pending after [timeout], is absent too, so a hanging server cannot hold up
+/// the start of the app.
 Future<CoreLibraryAvailability> probeWebCore({
   required bool supported,
-  required Future<int> Function(String url) head,
+  required Future<WebCoreHead> Function(String url) head,
   Duration timeout = const Duration(seconds: 3),
 }) async {
   if (!supported) return CoreLibraryAvailability.unsupportedPlatform;
   try {
-    return await head(webCoreModulePath).timeout(timeout) == 200
+    final answer = await head(webCoreModulePath).timeout(timeout);
+    return answer.status == 200 && _isWasm(answer.contentType)
         ? CoreLibraryAvailability.available
         : CoreLibraryAvailability.absent;
   } on Object {
     return CoreLibraryAvailability.absent;
   }
 }
+
+/// Whether [contentType]'s media type, without its parameters and in any case,
+/// is [webCoreModuleContentType].
+bool _isWasm(String? contentType) =>
+    contentType != null &&
+    contentType.split(';').first.trim().toLowerCase() ==
+        webCoreModuleContentType;
 
 /// Reports what this installation carries.
 abstract interface class CoreLibraryProbe {

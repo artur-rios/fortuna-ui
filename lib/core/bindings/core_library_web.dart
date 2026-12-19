@@ -37,11 +37,14 @@ bool _supported() =>
       'getDirectory',
     );
 
-Future<int> _head(String url) async {
+Future<WebCoreHead> _head(String url) async {
   final response = await web.window
       .fetch(url.toJS, web.RequestInit(method: 'HEAD'))
       .toDart;
-  return response.status;
+  return (
+    status: response.status,
+    contentType: response.headers.get('content-type'),
+  );
 }
 
 CoreLibraryProbe platformCoreLibraryProbe() =>
