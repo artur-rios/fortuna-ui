@@ -1,7 +1,7 @@
 /// Whether this installation carries a loadable Fortuna core (UC-01, IR-13).
 ///
 /// Step 2 of `UC-01`'s main flow asks a narrow question — *can this
-/// installation run desktop offline mode at all?* — and three of its
+/// installation run local mode at all?* — and three of its
 /// alternative flows turn on the answer. The question is answered here rather
 /// than in the setup screen because answering it needs `dart:ffi`, which
 /// `IR-13` confines to this directory.
@@ -20,13 +20,14 @@ import 'package:meta/meta.dart';
 import 'core_library_unsupported.dart'
     if (dart.library.ffi) 'core_library_native.dart';
 
-/// What this installation can do about desktop offline mode.
+/// What this installation can do about local mode.
 enum CoreLibraryAvailability {
-  /// The web, or Android. Offline mode is not offered at all (`FR-CF-05`,
-  /// `AF-03`).
+  /// The web, or any other platform with no core to load. Offline mode is
+  /// not offered at all (`FR-CF-05`, `AF-03`).
   unsupportedPlatform,
 
-  /// A desktop installation that simply does not ship the core (`AF-03`).
+  /// A desktop or Android installation that simply does not ship the core
+  /// (`AF-03`).
   absent,
 
   /// The core is there and will not load — a wrong architecture, a missing
@@ -40,7 +41,7 @@ enum CoreLibraryAvailability {
   /// Present, loadable, and offline mode can be offered.
   available;
 
-  /// Whether desktop offline mode may be offered on the strength of this.
+  /// Whether local mode may be offered on the strength of this.
   bool get canRunOffline => this == CoreLibraryAvailability.available;
 
   /// Whether the user should be told something went wrong.
@@ -52,6 +53,9 @@ enum CoreLibraryAvailability {
 }
 
 /// The core library's file name on [isWindows].
+///
+/// Android loads the same `libfortuna_core.so` as Linux, packaged in the APK
+/// for each ABI (`jniLibs/<abi>/`).
 ///
 /// The name matches what `fortuna-api` publishes — it builds `fortuna_core`,
 /// so that is what this side looks for. Vendoring is `UC-02`'s job; agreeing on
@@ -68,24 +72,38 @@ const defaultDatabaseFileName = 'fortuna.db';
 /// [configured] is `FORTUNA_DB_PATH`. Empty means beside the executable, which
 /// is what keeps a portable installation's data with it; the core requires an
 /// actual path, so that default is resolved here rather than left empty.
+///
+/// [documentsDirectory] is the application's documents directory where the
+/// platform gives it one that the data must live in — Android, whose
+/// executable directory is the read-only installation. When it is given, the
+/// default is `fortuna.db` there, which survives an update of the app.
 String resolveDatabasePath({
   required String configured,
   required String executableDirectory,
   required String separator,
+  String? documentsDirectory,
 }) {
   if (configured.isNotEmpty) return configured;
-  final directory = executableDirectory.endsWith(separator)
-      ? executableDirectory
-      : '$executableDirectory$separator';
+  final base = documentsDirectory ?? executableDirectory;
+  final directory = base.endsWith(separator) ? base : '$base$separator';
   return '$directory$defaultDatabaseFileName';
 }
 
 /// [resolveDatabasePath] on this platform.
+///
+/// On Android this needs [preparePlatformDirectories] to have run first, which
+/// `main` does before anything can ask for the core.
 String platformDatabasePath(String configured) => resolveDatabasePath(
   configured: configured,
   executableDirectory: platformExecutableDirectory(),
+  documentsDirectory: platformDocumentsDirectory(),
   separator: platformPathSeparator(),
 );
+
+/// Resolves, once, the platform directories [platformDatabasePath] reads
+/// synchronously: Android's documents directory comes from an asynchronous
+/// platform call. Does nothing where there is none to resolve.
+Future<void> preparePlatformDirectories() => platformPrepareDirectories();
 
 /// Classifies an installation from facts about it, without touching the
 /// platform.
@@ -95,10 +113,17 @@ String platformDatabasePath(String configured) => resolveDatabasePath(
 ///
 /// [locatedAt] is the path the library was found at, or `null` when the search
 /// found nothing. [open] attempts to load it and reports whether that worked.
+///
+/// [locatedByLoader] says [locatedAt] is a bare name for the platform's loader
+/// to search for (Android, where the core sits in the APK's native library
+/// directory), not a file found on disk. Then a failed open is the loader not
+/// finding it — an APK built without the core, which is [absent] — since the
+/// APK carries no ABI the core is not built for.
 CoreLibraryAvailability classifyCoreLibrary({
   required bool platformSupportsOffline,
   required String? locatedAt,
   required bool Function(String path) open,
+  bool locatedByLoader = false,
 }) {
   if (!platformSupportsOffline) {
     return CoreLibraryAvailability.unsupportedPlatform;
@@ -106,8 +131,9 @@ CoreLibraryAvailability classifyCoreLibrary({
   if (locatedAt == null || locatedAt.isEmpty) {
     return CoreLibraryAvailability.absent;
   }
-  return open(locatedAt)
-      ? CoreLibraryAvailability.available
+  if (open(locatedAt)) return CoreLibraryAvailability.available;
+  return locatedByLoader
+      ? CoreLibraryAvailability.absent
       : CoreLibraryAvailability.failedToLoad;
 }
 

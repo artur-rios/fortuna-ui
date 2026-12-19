@@ -1,11 +1,15 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fortuna_ui/core/bindings/core_dispatcher.dart';
 import 'package:fortuna_ui/core/bindings/core_library.dart';
 import 'package:fortuna_ui/core/config/app_config.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
+import 'package:fortuna_ui/core/network/ffi_transport.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/features/attachments/data/attachment_repository.dart';
@@ -85,6 +89,64 @@ class FakeAttachments implements AttachmentRepository {
   }
 }
 
+/// The core, as far as one attachment goes: keeps the record it is given and
+/// gives it back, as the core's attachment routes do.
+class _StoringDispatcher implements CoreDispatcher {
+  Map<String, Object?>? _stored;
+
+  @override
+  Future<CoreResponse> initialize(String requestJson) async =>
+      const CoreResponse(status: 200, body: '');
+
+  @override
+  Future<CoreResponse> call(String symbol, String requestJson) async {
+    final request = jsonDecode(requestJson) as Map<String, Object?>;
+    if (symbol == 'fortuna_api_transactions_by_id_attachments_post') {
+      final body = request['body']! as Map<String, Object?>;
+      _stored = {
+        'id': 'at1',
+        ...body,
+        'sizeInBytes': base64Decode(body['content']! as String).length,
+      };
+      return CoreResponse(
+        status: 201,
+        body: jsonEncode({
+          'data': {..._stored!}..remove('content'),
+          'success': true,
+        }),
+      );
+    }
+    return CoreResponse(
+      status: 200,
+      body: jsonEncode({'data': _stored, 'success': true}),
+    );
+  }
+
+  @override
+  Future<void> dispose() async {}
+}
+
+/// A core that refuses every attachment with [errors], as a 400.
+class _RefusingDispatcher implements CoreDispatcher {
+  _RefusingDispatcher(this.errors);
+
+  final List<String> errors;
+
+  @override
+  Future<CoreResponse> initialize(String requestJson) async =>
+      const CoreResponse(status: 200, body: '');
+
+  @override
+  Future<CoreResponse> call(String symbol, String requestJson) async =>
+      CoreResponse(
+        status: 400,
+        body: jsonEncode({'data': null, 'errors': errors, 'success': false}),
+      );
+
+  @override
+  Future<void> dispose() async {}
+}
+
 class FakePicker implements FilePickerService {
   FakePicker(this.next);
 
@@ -126,6 +188,7 @@ Future<void> pumpSection(
   FakeAttachments fake, {
   FakePicker? picker,
   FakeSaver? saver,
+  AttachmentRepository? repository,
   bool offline = false,
   bool canAttach = true,
   bool settle = true,
@@ -137,7 +200,7 @@ Future<void> pumpSection(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        attachmentRepositoryProvider.overrideWithValue(fake),
+        attachmentRepositoryProvider.overrideWithValue(repository ?? fake),
         filePickerServiceProvider.overrideWithValue(
           picker ?? FakePicker(() => null),
         ),
@@ -483,16 +546,67 @@ void main() {
       expect(fake.listed, 2);
     });
 
-    testWidgets('Given the offline desktop '
-        'When the section is shown '
-        'Then attaching is said to be unavailable rather than offered', (
-      tester,
-    ) async {
+    testWidgets('Given local mode '
+        'When the attachments section is shown '
+        'Then the add button is offered', (tester) async {
       await pumpSection(tester, FakeAttachments(), offline: true);
 
-      expect(byKey('attachments.offline'), findsOneWidget);
-      expect(byKey('attachments.add'), findsNothing);
-      expect(byKey('attachments.emptyAdd'), findsNothing);
+      expect(byKey('attachments.add'), findsOneWidget);
+      expect(byKey('attachments.offline'), findsNothing);
+    });
+
+    testWidgets('Given local mode and a renamed file the core refuses '
+        'When it is attached '
+        'Then the core\'s reasons are shown as they were written', (
+      tester,
+    ) async {
+      final dio = Dio(BaseOptions(baseUrl: 'core://fortuna/'))
+        ..httpClientAdapter = FfiHttpClientAdapter(
+          _RefusingDispatcher(const [
+            'The document content does not match its declared content type.',
+          ]),
+        );
+      await pumpSection(
+        tester,
+        FakeAttachments(),
+        repository: HttpAttachmentRepository(dio),
+        picker: FakePicker(() => picked('photo.pdf')),
+        offline: true,
+      );
+
+      await tester.tap(byKey('attachments.add'));
+      await tester.pumpAndSettle();
+
+      expect(
+        textOf(tester, 'attachments.problem'),
+        'The document content does not match its declared content type.',
+      );
+    });
+
+    test('Given local mode and the largest PDF an instance accepts '
+        'When it is attached and downloaded '
+        'Then the same bytes come back', () async {
+      // The server's own limit (FORTUNA_UPLOAD_MAX_BYTES, 10 MB) is the
+      // largest file that can be attached, so it is the one to round-trip.
+      final bytes = Uint8List(AttachmentPolicy.maximumBytes);
+      for (var i = 0; i < bytes.length; i += 4099) {
+        bytes[i] = i % 251;
+      }
+      final dispatcher = _StoringDispatcher();
+      final dio = Dio(BaseOptions(baseUrl: 'core://fortuna/'))
+        ..httpClientAdapter = FfiHttpClientAdapter(dispatcher);
+      final repository = HttpAttachmentRepository(dio);
+
+      final uploaded = await repository.upload(
+        't1',
+        fileName: 'statement.pdf',
+        bytes: bytes,
+      );
+      final downloaded = await repository.download('at1');
+
+      expect(uploaded.isSuccess, isTrue);
+      expect(downloaded, isA<Success<Uint8List>>());
+      expect((downloaded as Success<Uint8List>).value, orderedEquals(bytes));
     });
 
     testWidgets('Given a deleted transaction '

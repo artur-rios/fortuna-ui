@@ -67,6 +67,113 @@ Dio offlineDio(CoreDispatcher dispatcher) =>
       ..httpClientAdapter = FfiHttpClientAdapter(dispatcher);
 
 void main() {
+  test('Given the core answers an attachment record '
+      'When the app downloads it '
+      'Then it receives the decoded bytes with the record\'s content type '
+      'and file name', () async {
+    final dispatcher = FakeDispatcher(
+      answer: CoreResponse(
+        status: 200,
+        body: jsonEncode({
+          'data': {
+            'id': 'at1',
+            'fileName': 'a.pdf',
+            'contentType': 'application/pdf',
+            'content': base64Encode([1, 2, 3]),
+          },
+          'success': true,
+        }),
+      ),
+    );
+
+    final response = await offlineDio(dispatcher).get<List<int>>(
+      '/api/attachments/at1',
+      options: Options(responseType: ResponseType.bytes),
+    );
+
+    expect(dispatcher.symbols, ['fortuna_api_attachments_by_id_get']);
+    expect(response.data, [1, 2, 3]);
+    expect(response.headers.value('content-type'), 'application/pdf');
+    expect(
+      response.headers.value('content-disposition'),
+      "attachment; filename=a.pdf; filename*=UTF-8''a.pdf",
+    );
+  });
+
+  test('Given a file name with a space and an accent '
+      'When the app downloads it '
+      'Then the disposition is the one ASP.NET sends', () async {
+    final dispatcher = FakeDispatcher(
+      answer: CoreResponse(
+        status: 200,
+        body: jsonEncode({
+          'data': {
+            'fileName': 'Recibo março.pdf',
+            'contentType': 'application/pdf',
+            'content': base64Encode([1]),
+          },
+          'success': true,
+        }),
+      ),
+    );
+
+    final response = await offlineDio(dispatcher).get<List<int>>(
+      '/api/attachments/at1',
+      options: Options(responseType: ResponseType.bytes),
+    );
+
+    expect(
+      response.headers.value('content-disposition'),
+      'attachment; filename="Recibo mar_o.pdf"; '
+      "filename*=UTF-8''Recibo%20mar%C3%A7o.pdf",
+    );
+  });
+
+  test(
+    'Given a successful answer that holds no file '
+    'When the app downloads it '
+    'Then it is an error response and not the envelope as file bytes',
+    () async {
+      final dispatcher = FakeDispatcher(
+        answer: const CoreResponse(
+          status: 200,
+          body: '{"data":{"id":"at1","fileName":"a.pdf"},"success":true}',
+        ),
+      );
+
+      final response = await offlineDio(dispatcher).get<Map<String, dynamic>>(
+        '/api/attachments/at1',
+        options: Options(validateStatus: (_) => true),
+      );
+
+      expect(response.statusCode, 502);
+      expect(response.data!['success'], isFalse);
+      expect(
+        (response.data!['errors']! as List).first,
+        'The core answered an attachment without its file.',
+      );
+    },
+  );
+
+  test('Given the core refuses an attachment read '
+      'When the app downloads it '
+      'Then the failure reaches it as the core wrote it', () async {
+    final dispatcher = FakeDispatcher(
+      answer: const CoreResponse(
+        status: 404,
+        body: '{"success":false,"errors":["The attachment was not found."]}',
+      ),
+    );
+
+    final response = await offlineDio(dispatcher).get<Map<String, dynamic>>(
+      '/api/attachments/at1',
+      options: Options(validateStatus: (_) => true),
+    );
+
+    expect(response.statusCode, 404);
+    expect(response.data!['errors'], ['The attachment was not found.']);
+  });
+
   group('buildCoreRequest', () {
     RequestOptions options({
       String method = 'GET',

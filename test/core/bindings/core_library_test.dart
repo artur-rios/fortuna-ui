@@ -62,7 +62,7 @@ void main() {
 
     test('Given a core library that loads '
         'When it is classified '
-        'Then desktop offline mode may be offered', () {
+        'Then local mode may be offered', () {
       final availability = classifyCoreLibrary(
         platformSupportsOffline: true,
         locatedAt: '/opt/fortuna/libfortuna_core.so',
@@ -71,6 +71,38 @@ void main() {
 
       expect(availability, CoreLibraryAvailability.available);
       expect(availability.canRunOffline, isTrue);
+      expect(availability.isFailure, isFalse);
+    });
+
+    test('Given Android '
+        'When the core library is classified with a library that opens '
+        'Then it is available', () {
+      // On Android the loader finds the library in the APK's native library
+      // directory by its bare name, so that is what the probe hands over.
+      final availability = classifyCoreLibrary(
+        platformSupportsOffline: true,
+        locatedAt: 'libfortuna_core.so',
+        open: (_) => true,
+      );
+
+      expect(availability, CoreLibraryAvailability.available);
+      expect(availability.canRunOffline, isTrue);
+    });
+
+    test('Given Android and an APK that does not carry the core '
+        'When the core library is classified '
+        'Then the mode is absent rather than broken (UC-01 AF-03)', () {
+      // The bare name is handed to the loader, not found on disk, so a
+      // failed open is the loader not finding it: an APK built without the
+      // core (`flutter run`, a plain `flutter build apk`), not a broken one.
+      final availability = classifyCoreLibrary(
+        platformSupportsOffline: true,
+        locatedAt: 'libfortuna_core.so',
+        locatedByLoader: true,
+        open: neverOpens,
+      );
+
+      expect(availability, CoreLibraryAvailability.absent);
       expect(availability.isFailure, isFalse);
     });
 
@@ -134,6 +166,37 @@ void main() {
           separator: '/',
         ),
         '/data/mine.db',
+      );
+    });
+
+    test('Given Android '
+        'When the database path is resolved '
+        'Then it is in the documents directory', () {
+      // The executable's directory on Android is the read-only installation;
+      // the data must survive an update, so it goes where the app's
+      // documents do.
+      expect(
+        resolveDatabasePath(
+          configured: '',
+          executableDirectory: '/data/app/~~fortuna/lib/arm64',
+          documentsDirectory: '/data/user/0/app/files',
+          separator: '/',
+        ),
+        '/data/user/0/app/files/fortuna.db',
+      );
+    });
+
+    test('Given Android and a FORTUNA_DB_PATH '
+        'When the database path is resolved '
+        'Then it is used as given', () {
+      expect(
+        resolveDatabasePath(
+          configured: '/sdcard/mine.db',
+          executableDirectory: '/data/app/~~fortuna/lib/arm64',
+          documentsDirectory: '/data/user/0/app/files',
+          separator: '/',
+        ),
+        '/sdcard/mine.db',
       );
     });
 

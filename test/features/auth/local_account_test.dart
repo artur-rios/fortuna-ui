@@ -262,7 +262,7 @@ void main() {
       expect(container.read(localAccountControllerProvider).message, reason);
     });
 
-    test('Given an installation that is not in desktop offline mode '
+    test('Given an installation that is not in local mode '
         'When creation is attempted '
         'Then it is not offered, and the reason says why', () async {
       final repository = FakeLocalAccounts((_, _) => createdOk());
@@ -615,7 +615,7 @@ void main() {
       await createAccount(tester);
 
       expect(
-        find.textContaining('belongs to a desktop offline installation'),
+        find.textContaining('belongs to a local installation'),
         findsOneWidget,
       );
       expect(find.byKey(const Key('localAccount.create')), findsNothing);

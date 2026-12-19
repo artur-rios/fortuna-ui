@@ -6,14 +6,8 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/config/instance_config.dart';
-import '../../../core/session/session.dart' show AppMode;
-import '../../../shared/widgets/offline_unavailable.dart';
 import '../data/attachment_repository.dart';
 import '../state/attachment_providers.dart';
-
-/// Offline, a file cannot cross into the core: the transport refuses it.
-const attachingUnavailableOffline = 'Attaching files is not available offline.';
 
 class AttachmentsSection extends ConsumerWidget {
   const AttachmentsSection({
@@ -35,9 +29,7 @@ class AttachmentsSection extends ConsumerWidget {
     final controller = ref.read(
       attachmentActivityProvider(transactionId).notifier,
     );
-    final offline =
-        ref.watch(instanceConfigProvider).mode == AppMode.desktopOffline;
-    final canAdd = canAttach && !offline && !activity.isBusy;
+    final canAdd = canAttach && !activity.isBusy;
 
     void add() => unawaited(controller.add());
 
@@ -56,7 +48,7 @@ class AttachmentsSection extends ConsumerWidget {
                     style: theme.textTheme.labelMedium,
                   ),
                 ),
-                if (canAttach && !offline)
+                if (canAttach)
                   TextButton.icon(
                     key: const Key('attachments.add'),
                     onPressed: canAdd ? add : null,
@@ -65,11 +57,6 @@ class AttachmentsSection extends ConsumerWidget {
                   ),
               ],
             ),
-            if (canAttach && offline)
-              const OfflineUnavailableLine(
-                key: Key('attachments.offline'),
-                reason: attachingUnavailableOffline,
-              ),
             const SizedBox(height: 8),
             switch (attachments) {
               AsyncData(:final value) when value.isEmpty => Column(

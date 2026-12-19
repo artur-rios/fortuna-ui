@@ -119,8 +119,8 @@ transport the installation was built for.
 
 | Transport | Used by | Mechanism |
 | --- | --- | --- |
-| **HTTP** | Connected and self-hosted modes — web, Android, and any desktop installation pointed at a remote instance | `dio` + the generated retrofit client. |
-| **FFI** | Desktop offline mode, Windows and Linux only | `dart:ffi` against the Fortuna core shipped as a native library beside the application. No local server, no port, no child process. |
+| **HTTP** | Connected and self-hosted modes — web, and any Windows, Linux or Android installation pointed at a remote instance | `dio` + the generated retrofit client. |
+| **FFI** | Local mode, Windows, Linux and Android | `dart:ffi` against the Fortuna core shipped as a native library beside the application. No local server, no port, no child process. |
 
 ### 5.1 The FFI boundary
 

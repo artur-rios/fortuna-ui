@@ -35,7 +35,7 @@ enum DataController {
 
   static DataController forMode(AppMode mode) => switch (mode) {
     AppMode.connected => DataController.operator,
-    AppMode.selfHosted || AppMode.desktopOffline => DataController.theUser,
+    AppMode.selfHosted || AppMode.local => DataController.theUser,
   };
 
   /// Whether an operator's privacy notice and rights route apply.

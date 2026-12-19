@@ -23,6 +23,10 @@ enum PreferenceKey {
   displayCurrency('fortuna.preference.displayCurrency'),
   instanceAddress('fortuna.preference.instanceAddress'),
 
+  /// The mode the user chose on this installation: `local` when they chose to
+  /// keep their data on the device (`FR-CF-11`). Absent otherwise.
+  instanceMode('fortuna.preference.instanceMode'),
+
   /// The spreadsheet view's filters, sort and page (`UC-25`, `FR-TB-05`).
   ///
   /// A presentation choice — which slice of their own records the user is

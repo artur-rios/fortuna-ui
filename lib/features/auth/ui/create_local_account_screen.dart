@@ -20,7 +20,14 @@ import '../data/local_account_repository.dart';
 import '../state/local_account_controller.dart';
 
 class CreateLocalAccountScreen extends ConsumerStatefulWidget {
-  const CreateLocalAccountScreen({this.onFinished, super.key});
+  const CreateLocalAccountScreen({
+    this.onFinished,
+    this.onUseServer,
+    super.key,
+  });
+
+  /// Opens setup, to use a server instead of this device.
+  final VoidCallback? onUseServer;
 
   /// Called once the codes have been confirmed. Sign-in follows (`UC-07`).
   final VoidCallback? onFinished;
@@ -117,6 +124,7 @@ class _CreateLocalAccountScreenState
                   secret: _secret,
                   state: state,
                   onSubmit: _create,
+                  onUseServer: widget.onUseServer,
                   onChanged: ref
                       .read(localAccountControllerProvider.notifier)
                       .reset,
@@ -137,8 +145,10 @@ class _Form extends StatelessWidget {
     required this.state,
     required this.onSubmit,
     required this.onChanged,
+    this.onUseServer,
   });
 
+  final VoidCallback? onUseServer;
   final TextEditingController name;
   final TextEditingController secret;
   final LocalAccountState state;
@@ -202,6 +212,14 @@ class _Form extends StatelessWidget {
         if (state.message case final message?) ...[
           const SizedBox(height: 16),
           _Notice(message: message),
+        ],
+        if (onUseServer case final useServer?) ...[
+          const SizedBox(height: 8),
+          TextButton(
+            key: const Key('localAccount.useServer'),
+            onPressed: useServer,
+            child: const Text('Use a server instead'),
+          ),
         ],
       ],
     );

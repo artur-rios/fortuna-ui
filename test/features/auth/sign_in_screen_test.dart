@@ -333,10 +333,10 @@ void main() {
       expect(find.text('sign-up route'), findsOneWidget);
     });
 
-    testWidgets('Given desktop offline mode '
+    testWidgets('Given local mode '
         'When sign-in is shown '
         'Then no sign-up link is offered (FR-CF-07)', (tester) async {
-      // An FFI build whose core loads starts in AppMode.desktopOffline.
+      // An FFI build whose core loads starts in AppMode.local.
       await tester.pumpWidget(
         ProviderScope(
           overrides: [

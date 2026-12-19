@@ -13,8 +13,8 @@ enum Transport {
   /// Over HTTP, against a remote or self-hosted instance.
   http,
 
-  /// In process, across the FFI boundary — desktop offline mode, Windows and
-  /// Linux only.
+  /// In process, across the FFI boundary — local mode, on the platforms
+  /// that carry the core (Windows, Linux and Android).
   ffi,
 }
 
@@ -62,6 +62,6 @@ class AppConfig {
   /// Whether Google sign-in can be offered (`AF-04` of `UC-05`).
   bool get supportsGoogleSignIn => googleClientId.isNotEmpty;
 
-  /// Whether this build is wired for desktop offline mode.
+  /// Whether this build is wired for local mode.
   bool get isOffline => transport == Transport.ffi;
 }

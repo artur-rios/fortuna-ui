@@ -176,7 +176,9 @@ Releasing:
 
 The release files come from `ci/release-build.sh` (web, Android and Linux, on the release agent)
 and the `Release Windows` workflow (`release-windows.yml`, dispatched on the tag and runnable by
-hand on the GitHub copy); there is no longer a build on every `v*` tag push.
+hand on the GitHub copy); there is no longer a build on every `v*` tag push. The Android, Linux
+and Windows files carry the Fortuna core, built from the fortuna-api version
+`native/CORE_VERSION` names (see [native/README.md](native/README.md)).
 
 Follow a release in the **yggdrasil console** (`https://yggdrasil.<domain>`, or the Android app).
 The system card shows development, homologation and production side by side, with this

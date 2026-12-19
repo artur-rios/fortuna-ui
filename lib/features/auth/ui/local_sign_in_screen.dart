@@ -15,6 +15,7 @@ import '../state/local_sign_in_controller.dart';
 class LocalSignInScreen extends ConsumerStatefulWidget {
   const LocalSignInScreen({
     this.onRecover,
+    this.onUseServer,
     this.onCreateAccount,
     this.accountExists = true,
     super.key,
@@ -22,6 +23,9 @@ class LocalSignInScreen extends ConsumerStatefulWidget {
 
   /// Recovery by code (`UC-08`), offered in place of a password reset.
   final VoidCallback? onRecover;
+
+  /// Opens setup, to use a server instead of this device.
+  final VoidCallback? onUseServer;
 
   /// `AF-04`: creation (`UC-06`), offered where no local account exists.
   final VoidCallback? onCreateAccount;
@@ -189,6 +193,15 @@ class _LocalSignInScreenState extends ConsumerState<LocalSignInScreen> {
                       onPressed: create,
                       child: const Text('No local account yet? Create one'),
                     ),
+                ],
+
+                if (widget.onUseServer case final useServer?) ...[
+                  const SizedBox(height: 8),
+                  TextButton(
+                    key: const Key('localSignIn.useServer'),
+                    onPressed: useServer,
+                    child: const Text('Use a server instead'),
+                  ),
                 ],
               ],
             ),

@@ -14,5 +14,10 @@ String platformExecutableDirectory() => '';
 
 String platformPathSeparator() => '/';
 
+/// No documents directory for the core's database: there is no core here.
+String? platformDocumentsDirectory() => null;
+
+Future<void> platformPrepareDirectories() async {}
+
 CoreLibraryProbe platformCoreLibraryProbe() =>
     const FixedCoreLibraryProbe(CoreLibraryAvailability.unsupportedPlatform);

@@ -24,9 +24,9 @@ A **multi-platform Flutter client application** — a pure consumer of the
 | Target | Notes |
 | --- | --- |
 | **Web** | Served as a static build from a container. |
-| **Windows** | Desktop build; supports desktop offline mode. |
-| **Linux** | Desktop build; supports desktop offline mode. |
-| **Android** | Mobile build; connected mode only. |
+| **Windows** | Desktop build; supports local mode, the default. |
+| **Linux** | Desktop build; supports local mode, the default. |
+| **Android** | Mobile build; supports local mode, the default, with the core for arm64-v8a and x86_64. |
 
 **No iOS and no macOS.** Neither platform folder exists.
 
@@ -61,8 +61,8 @@ transport this installation was built for.
 
 | Transport | Used by | How |
 | --- | --- | --- |
-| **HTTP** | Connected and self-hosted modes — the web, Android, and any desktop installation pointed at a remote instance | `dio` + the generated retrofit client. |
-| **FFI** | Desktop offline mode, on Windows and Linux | `dart:ffi` against the Fortuna core shipped as a native library beside the application. No local web server, no port, no child process. |
+| **HTTP** | Connected and self-hosted modes — the web, and any Windows, Linux or Android installation pointed at a remote instance | `dio` + the generated retrofit client. |
+| **FFI** | Local mode, on Windows, Linux and Android | `dart:ffi` against the Fortuna core shipped as a native library beside the application. No local web server, no port, no child process. |
 
 The FFI side follows the pattern established in
 [alexandria-ui](https://github.com/artur-rios/alexandria-ui):
@@ -160,8 +160,8 @@ Each target ships differently, and all four are produced from the same source by
 | **Linux** | An installer. |
 | **Android** | An **APK**. |
 
-The Windows and Linux packages — installer and portable alike — carry more than the client: they
+The Windows, Linux and Android packages — installer, portable and APK alike — carry more than the client: they
 install the Flutter application, the **Fortuna core as a native library** (`.dll` on Windows, `.so`
-on Linux) that the application calls through FFI, and the **SQLite** database file the core uses.
+on Linux and Android) that the application calls through FFI, and the **SQLite** database file the core uses.
 That is what makes desktop offline mode work with no network, no server and nothing else installed.
-The web and Android builds ship the client alone and require a reachable instance.
+The web build ships the client alone and requires a reachable instance.

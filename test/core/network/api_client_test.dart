@@ -158,7 +158,7 @@ const _connected = AppConfig(
   databasePath: '',
 );
 
-/// A build wired for desktop offline mode, with its database at
+/// A build wired for local mode, with its database at
 /// [databasePath].
 AppConfig _offline({String databasePath = ''}) => AppConfig(
   apiBaseUrl: '',
@@ -929,7 +929,7 @@ void main() {
       expect(state.reason, 'Your session expired. Please sign in again.');
     });
 
-    test('Given desktop offline mode '
+    test('Given local mode '
         'When a request is sent through the shared client '
         'Then it reaches the in-process core, never a network address '
         '(UC-02, FR-DA-02)', () async {

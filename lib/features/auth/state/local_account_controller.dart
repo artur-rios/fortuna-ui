@@ -58,7 +58,7 @@ final class LocalAccountRefused extends LocalAccountState {
   final String reason;
 }
 
-/// Creation is not offered at all: this installation is not in desktop offline
+/// Creation is not offered at all: this installation is not in local
 /// mode, so there is no local identity to create.
 @immutable
 final class LocalAccountUnavailable extends LocalAccountState {
@@ -101,11 +101,11 @@ class LocalAccountController extends Notifier<LocalAccountState> {
     required String displayName,
     required String secret,
   }) async {
-    // Creating a local account outside desktop offline mode would be creating
+    // Creating a local account outside local mode would be creating
     // an identity nothing signs in as.
-    if (ref.read(instanceConfigProvider).mode != AppMode.desktopOffline) {
+    if (ref.read(instanceConfigProvider).mode != AppMode.local) {
       state = const LocalAccountUnavailable(
-        'A local account belongs to a desktop offline installation. '
+        'A local account belongs to a local installation. '
         'This one signs in against an instance.',
       );
       return;

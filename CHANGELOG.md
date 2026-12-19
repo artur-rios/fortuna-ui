@@ -9,6 +9,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Attachments work in local mode: a file is attached to a transaction and downloaded again, as the same bytes with
+  their content type and file name, instead of the section saying attaching is unavailable offline. The core holds
+  an attachment to the server's 10 MB limit.
+- Local mode on Android: the app loads the Fortuna core from its APK and keeps the database in the app's documents
+  directory, which an update of the app keeps. The APK is built for arm64-v8a and x86_64, the ABIs the core is built
+  for. Android's cloud backup leaves the database (`fortuna.db` and its journal files) out, so the data stays on the
+  device, while a device-to-device transfer to a new phone still carries it; before Android 12, where the two are not
+  told apart, it is left out of both.
+- The Android APK, the Linux archive and the Windows zip of a release ship the Fortuna core (`libfortuna_core.so` or
+  `fortuna_core.dll` beside the executable, in the APK under `lib/<abi>/`), built from the fortuna-api version
+  `native/CORE_VERSION` names by `ci/fetch-core.sh` and the `Release Windows` workflow. The release build fails if
+  the APK or the Linux archive comes out without it.
 - In desktop offline mode a file import reaches the core: the form's fields travel with the file as base64 in the
   request's JSON body, as the native core reads them, so Excel workbooks and PDF invoices import offline with a core
   that implements them (fortuna-api #200). An upload of more than one file is refused offline with the reason.
@@ -18,8 +30,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   picker, refused before upload when its type is not one of those or it is over 10 MB (the API's defaults; an
   instance set otherwise has its own refusal shown), and offered again after a failed upload without being chosen
   again. An attachment is downloaded and saved through the platform's file saving, with another location offered
-  when the platform refuses one, or removed after confirming. Offline, attaching is said to be unavailable, as a file
-  cannot reach the core.
+  when the platform refuses one, or removed after confirming. In local mode attaching works as well (see the entry on
+  attachments above).
 - UC-23: a Recurring screen lists the recurring commitments as rules, each with its schedule, its next date and how
   far it has recorded, apart from the transactions it produced. A rule is defined and edited with an amount, a
   direction, an account or card, a category, one of the frequencies the API recognizes, a start date and an optional
@@ -34,6 +46,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Local mode is the default: where the installation carries the core, the first start opens in it, and the mode
+  the user chooses is stored and restored on the next start. A stored instance address keeps the app self-hosted, and
+  a stored local mode whose core no longer loads, or is no longer found (as Android reports a core that will not
+  load), shows setup with the notice that local mode could not start. A build that names an instance keeps it. The
+  setup screen offers "Use this device only" first and "Connect to an instance" second, the local sign-in and
+  account creation screens offer "Use a server instead", which opens it, and the server sign-in offers "Use this
+  device only" wherever the core loads, which switches back to local mode and remembers it.
+- The requirements make local mode the default on Windows, Linux and Android wherever the installation carries the
+  core library (BR-25, FR-CF-04, FR-CF-05, FR-CF-07), with the web to follow, and a new installation starts in it. The
+  mode the user chose is remembered (FR-CF-11), and UC-01 offers local mode first, with "Connect to an instance" as the
+  alternative. The Android package carries the core for arm64-v8a and x86_64.
 - Offline, the local sign-in asks the core whether this installation has its local account
   (`GET /api/local-accounts/status`, artur-rios/fortuna-api#308): with none it offers creation alone, as UC-07 AF-04
   specifies, and with one the form alone. A core from a fortuna-api release without that route cannot say,

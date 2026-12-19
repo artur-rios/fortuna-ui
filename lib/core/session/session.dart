@@ -20,7 +20,7 @@ import 'package:meta/meta.dart';
 enum Role { accountOwner, instanceAdministrator }
 
 /// Which shape this installation runs in (`FR-CF-03`).
-enum AppMode { connected, selfHosted, desktopOffline }
+enum AppMode { connected, selfHosted, local }
 
 /// The application's session, in exactly one state at a time.
 @immutable

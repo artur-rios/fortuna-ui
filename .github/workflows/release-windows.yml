@@ -4,9 +4,9 @@ name: Release Windows
 # on the release's tag once the mirror has pushed it (release.windows in yggdrasil.yml), waits for it, and
 # attaches the zip below to the release. It is not a pull request check.
 #
-# The desktop build is the client only. The packaging of IR-21 (the installer and the portable archive, which
-# also carry the Fortuna core library and the SQLite database file) waits on that library existing
-# (artur-rios/fortuna-api#156).
+# The zip carries the Fortuna core (fortuna_core.dll) beside the executable, where the application looks for
+# it, built from the fortuna-api version native/CORE_VERSION names, as ci/fetch-core.sh builds it for Linux and
+# Android. The installer of IR-21 is still to come.
 
 on:
   workflow_dispatch:
@@ -23,6 +23,8 @@ env:
   # Renovate does not track this one. Keep it equal to FLUTTER_VERSION in ci/flutter-env.sh and to the
   # ARG FLUTTER_VERSION of the Dockerfile, and bump the three together.
   FLUTTER_VERSION: 3.50.1
+  # The toolchain of fortuna-api's native-build check (its rust:1.99.1 image) and of ci/fetch-core.sh.
+  RUST_TOOLCHAIN: 1.99.1
 
 jobs:
   windows:
@@ -38,9 +40,31 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+      # The first line of native/CORE_VERSION that is not a comment or blank, as ci/fetch-core.sh reads it.
+      - name: Read the core version
+        id: core
+        shell: bash
+        run: |
+          version=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' -e '/^$/d' native/CORE_VERSION | head -n 1)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          repository: artur-rios/fortuna-api
+          ref: ${{ steps.core.outputs.version }}
+          path: fortuna-api
+      - name: Build the core
+        shell: bash
+        working-directory: fortuna-api/native/fortuna-core
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          cargo "+$RUST_TOOLCHAIN" build --release --locked
       - run: flutter pub get
       - name: Build
         run: flutter build windows --release
+      - name: Put the core beside the executable
+        shell: pwsh
+        run: Copy-Item fortuna-api/native/fortuna-core/target/release/fortuna_core.dll build/windows/x64/runner/Release/
       # One file per release, named with the version: the release's files are
       # uploaded by name, and the Release folder holds dozens.
       - name: Zip the build

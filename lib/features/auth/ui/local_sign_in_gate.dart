@@ -14,11 +14,13 @@ class LocalSignInGate extends ConsumerWidget {
   const LocalSignInGate({
     required this.onCreateAccount,
     required this.onRecover,
+    this.onUseServer,
     super.key,
   });
 
   final VoidCallback onCreateAccount;
   final VoidCallback onRecover;
+  final VoidCallback? onUseServer;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) =>
@@ -30,10 +32,12 @@ class LocalSignInGate extends ConsumerWidget {
           // nothing to create.
           onCreateAccount: value == true ? null : onCreateAccount,
           onRecover: onRecover,
+          onUseServer: onUseServer,
         ),
         AsyncError() => LocalSignInScreen(
           onCreateAccount: onCreateAccount,
           onRecover: onRecover,
+          onUseServer: onUseServer,
         ),
         _ => const Scaffold(body: Center(child: CircularProgressIndicator())),
       };

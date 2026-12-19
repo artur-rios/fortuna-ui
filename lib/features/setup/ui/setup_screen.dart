@@ -3,11 +3,13 @@
 /// The first screen a user without a configured instance sees, and the only one
 /// reachable before there is somewhere to send requests. It offers exactly the
 /// paths this installation can actually take: an instance address always, and
-/// desktop offline mode only where the core is present and loads (`AF-03`).
+/// local mode only where the core is present and loads (`AF-03`).
 ///
-/// Nothing here navigates on success. Resolving the instance changes
-/// `instanceConfigProvider`, the router listens to it, and the guard moves the
-/// user on — one redirect, as `router.dart` requires.
+/// On success the screen calls [SetupScreen.onComplete] and the router moves the
+/// user on. It cannot leave that to the guard: setup is reachable while the
+/// instance is resolved too (from the local sign-in, to choose a server), and
+/// an anonymous route is admitted whatever the mode. The setup state starts
+/// fresh each time the screen opens, so a completion is always a change.
 library;
 
 import 'dart:async';
@@ -19,7 +21,10 @@ import '../../../core/config/instance_config.dart';
 import '../state/setup_controller.dart';
 
 class SetupScreen extends ConsumerStatefulWidget {
-  const SetupScreen({super.key});
+  const SetupScreen({this.onComplete, super.key});
+
+  /// Called when an instance or local mode has been chosen.
+  final VoidCallback? onComplete;
 
   @override
   ConsumerState<SetupScreen> createState() => _SetupScreenState();
@@ -27,6 +32,17 @@ class SetupScreen extends ConsumerStatefulWidget {
 
 class _SetupScreenState extends ConsumerState<SetupScreen> {
   final _address = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    // The controller outlives the screen; a state left by an earlier visit
+    // (SetupComplete) would swallow the next completion, which is only seen
+    // as a change.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(setupControllerProvider.notifier).reset();
+    });
+  }
 
   @override
   void dispose() {
@@ -42,6 +58,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(setupControllerProvider, (_, next) {
+      if (next is SetupComplete) widget.onComplete?.call();
+    });
     final state = ref.watch(setupControllerProvider);
     final instance = ref.watch(instanceConfigProvider);
     final theme = Theme.of(context);
@@ -57,23 +76,56 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Set up your instance',
+                  'Where to keep your data',
                   style: theme.textTheme.headlineSmall,
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Fortuna keeps your data on the instance you name. '
-                  'Enter its address to continue.',
+                  'Fortuna keeps your data on this device, or on an instance '
+                  'you name.',
                   style: theme.textTheme.bodyMedium,
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 24),
 
+                // AF-03: offered only where it can work, and first, because
+                // local mode is the default (FR-CF-11). On the web there is
+                // nothing here at all, and on a desktop or Android
+                // installation without the core there is nothing either.
+                if (instance.offlineAvailable) ...[
+                  OutlinedButton.icon(
+                    key: const Key('setup.offline'),
+                    onPressed: state.isBusy
+                        ? null
+                        : () => unawaited(
+                            ref
+                                .read(setupControllerProvider.notifier)
+                                .useLocalMode(),
+                          ),
+                    icon: const Icon(Icons.cloud_off_outlined),
+                    label: const Text('Use this device only'),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Your data stays on this device. No server, no network.',
+                    style: theme.textTheme.bodySmall,
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 24),
+                  const _OrDivider(),
+                  const SizedBox(height: 16),
+                ],
+
+                Text(
+                  'Connect to an instance',
+                  style: theme.textTheme.titleMedium,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 8),
                 TextField(
                   key: const Key('setup.address'),
                   controller: _address,
-                  autofocus: true,
                   enabled: !state.isBusy,
                   keyboardType: TextInputType.url,
                   autocorrect: false,
@@ -114,40 +166,17 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                   _ProblemNotice(message: state.message ?? ''),
                 ],
 
-                // AF-03: offered only where it can work. On the web and on
-                // Android there is nothing here at all, and on a desktop
-                // installation without the core there is nothing either.
-                if (instance.offlineAvailable) ...[
-                  const SizedBox(height: 24),
-                  const _OrDivider(),
-                  const SizedBox(height: 16),
-                  OutlinedButton.icon(
-                    key: const Key('setup.offline'),
-                    onPressed: state.isBusy
-                        ? null
-                        : ref
-                              .read(setupControllerProvider.notifier)
-                              .useOfflineMode,
-                    icon: const Icon(Icons.cloud_off_outlined),
-                    label: const Text('Use this device only'),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Your data stays on this computer. No instance, no network.',
-                    style: theme.textTheme.bodySmall,
-                    textAlign: TextAlign.center,
-                  ),
-                ],
-
-                // AF-04: the installation meant to work offline and cannot, so
-                // it says so — and the connected paths above remain on offer.
+                // AF-04: the installation meant to work offline and cannot (a
+                // core that will not load, or a remembered local mode that
+                // could not start), so it says so — and the connected paths
+                // above remain on offer.
                 if (instance.offlineFailed) ...[
                   const SizedBox(height: 24),
                   const _ProblemNotice(
                     message:
-                        'This installation carries the Fortuna core but it '
-                        'could not be loaded, so offline mode is unavailable. '
-                        'Connect to an instance instead.',
+                        'Local mode could not start: this installation\'s '
+                        'Fortuna core could not be loaded. Connect to an '
+                        'instance instead.',
                   ),
                 ],
               ],

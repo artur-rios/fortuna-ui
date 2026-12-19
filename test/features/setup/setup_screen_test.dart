@@ -64,7 +64,7 @@ void main() {
     ) async {
       await pumpSetup(tester, probe: FakeProbe((_) => reachable()));
 
-      expect(find.text('Set up your instance'), findsOneWidget);
+      expect(find.text('Where to keep your data'), findsOneWidget);
       expect(find.byKey(const Key('setup.address')), findsOneWidget);
       expect(find.byKey(const Key('setup.connect')), findsOneWidget);
     });
@@ -160,7 +160,7 @@ void main() {
 
     testWidgets('Given an installation whose core loads '
         'When the screen is shown '
-        'Then desktop offline mode is offered', (tester) async {
+        'Then local mode is offered', (tester) async {
       await pumpSetup(
         tester,
         probe: FakeProbe((_) => reachable()),
@@ -168,6 +168,27 @@ void main() {
       );
 
       expect(find.byKey(const Key('setup.offline')), findsOneWidget);
+    });
+
+    testWidgets('Given the core loads '
+        'When setup is shown '
+        'Then "Use this device only" comes first and "Connect to an instance" '
+        'second', (tester) async {
+      await pumpSetup(
+        tester,
+        probe: FakeProbe((_) => reachable()),
+        core: CoreLibraryAvailability.available,
+      );
+
+      final local = tester.getTopLeft(find.byKey(const Key('setup.offline')));
+      final address = tester.getTopLeft(find.byKey(const Key('setup.address')));
+      expect(local.dy, lessThan(address.dy));
+      expect(find.text('Use this device only'), findsOneWidget);
+      expect(find.text('Connect to an instance'), findsOneWidget);
+      expect(
+        find.text('Your data stays on this device. No server, no network.'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('Given a core library that will not load '
@@ -183,6 +204,48 @@ void main() {
 
       expect(find.textContaining('could not be loaded'), findsOneWidget);
       // The point of AF-04: the connected paths remain available.
+      expect(find.byKey(const Key('setup.connect')), findsOneWidget);
+      expect(find.byKey(const Key('setup.offline')), findsNothing);
+    });
+
+    testWidgets('Given local mode chosen earlier and a core now reported '
+        'absent '
+        'When the app starts on setup '
+        'Then it says local mode could not start and offers the connected '
+        'path', (tester) async {
+      final preferences = InMemoryPreferencesStore();
+      await preferences.write(PreferenceKey.instanceMode, 'local');
+      final container = ProviderContainer(
+        overrides: [
+          appConfigProvider.overrideWithValue(
+            const AppConfig(
+              apiBaseUrl: '',
+              googleClientId: '',
+              transport: Transport.http,
+              databasePath: '',
+            ),
+          ),
+          preferencesStoreProvider.overrideWithValue(preferences),
+          coreLibraryProbeProvider.overrideWithValue(
+            const FixedCoreLibraryProbe(CoreLibraryAvailability.absent),
+          ),
+          instanceProbeProvider.overrideWithValue(
+            FakeProbe((_) => reachable()),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(instanceConfigProvider.notifier).restore();
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: SetupScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Local mode could not start'), findsOneWidget);
       expect(find.byKey(const Key('setup.connect')), findsOneWidget);
       expect(find.byKey(const Key('setup.offline')), findsNothing);
     });
@@ -213,7 +276,7 @@ void main() {
 
     testWidgets('Given offline mode is offered '
         'When it is chosen '
-        'Then the installation enters desktop offline mode', (tester) async {
+        'Then the installation enters local mode', (tester) async {
       final container = ProviderContainer(
         overrides: [
           appConfigProvider.overrideWithValue(
@@ -248,10 +311,7 @@ void main() {
       await tester.tap(find.byKey(const Key('setup.offline')));
       await tester.pumpAndSettle();
 
-      expect(
-        container.read(instanceConfigProvider).mode,
-        AppMode.desktopOffline,
-      );
+      expect(container.read(instanceConfigProvider).mode, AppMode.local);
     });
   });
 }

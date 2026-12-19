@@ -244,7 +244,7 @@ void main() {
         'When the controller is resolved '
         'Then it is the user, and no operator notice is implied '
         '(UC-42 AF-05, FR-PR-09)', () {
-      for (final mode in [AppMode.selfHosted, AppMode.desktopOffline]) {
+      for (final mode in [AppMode.selfHosted, AppMode.local]) {
         final controller = DataController.forMode(mode);
 
         expect(controller, DataController.theUser, reason: '$mode');
@@ -424,7 +424,7 @@ void main() {
       },
     );
 
-    test('Given a desktop offline installation '
+    test('Given a local installation '
         'When the controller asks who controls the data '
         'Then it is the user (UC-42 AF-05)', () {
       final container = containerWith(
@@ -543,7 +543,7 @@ void main() {
       expect(find.byKey(const Key('privacy.operatorNotice')), findsOneWidget);
     });
 
-    testWidgets('Given a desktop offline installation '
+    testWidgets('Given a local installation '
         'When the screen settles '
         'Then the user is the controller and no operator is implied '
         '(UC-42 AF-05)', (tester) async {

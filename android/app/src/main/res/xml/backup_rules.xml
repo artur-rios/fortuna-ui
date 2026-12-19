@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and earlier (android:fullBackupContent), which apply one set of rules to cloud backup and
+     device-to-device transfer alike: the local-mode database is left out of both, so it never reaches
+     Google's cloud. See data_extraction_rules.xml for where the database lives. -->
+<full-backup-content>
+    <exclude domain="root" path="app_flutter/fortuna.db"/>
+    <exclude domain="root" path="app_flutter/fortuna.db-journal"/>
+    <exclude domain="root" path="app_flutter/fortuna.db-wal"/>
+    <exclude domain="root" path="app_flutter/fortuna.db-shm"/>
+</full-backup-content>
