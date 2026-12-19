@@ -5,15 +5,21 @@
 #
 #   dist/fortuna-ui-web-<version>.zip
 #   dist/fortuna-ui-linux-x64-<version>.tar.gz
-#   dist/fortuna-ui-android-<version>-debug-signed.apk
+#   dist/fortuna-ui-android-<version>.apk
 #
 # RELEASE_VERSION is the tag without its v (set by the pipeline; "dev" when this is run by hand).
 # The Android APK and the Linux archive carry the Fortuna core, built by ci/fetch-core.sh from the fortuna-api
 # version native/CORE_VERSION names: the APK in lib/arm64-v8a and lib/x86_64, the archive beside the
 # executable, where the application looks for it. The build fails if either comes out without it. The
-# installer of IR-21 is still to come. The Android APK is signed with the debug key, as
-# android/app/build.gradle.kts does for a release build until a signing config exists (there is no release
-# keystore, so no release credential), and is named for that. Do not distribute it.
+# installer of IR-21 is still to come.
+#
+# The Android signing values come from yggdrasil's release credentials (release.build.credentials):
+#   FORTUNA_UI_KEYSTORE_BASE64    the PKCS12 keystore, base64-encoded
+#   FORTUNA_UI_KEYSTORE_PASSWORD  its password, which is also its key's
+#   FORTUNA_UI_KEY_ALIAS          the key's alias
+# A release (RELEASE_VERSION set) without the keystore fails before anything is built: Android updates an app
+# only with a package signed by the same key, so a debug-signed APK must never be published. A local run
+# without it signs with the debug key and names the APK -debug-signed. Do not distribute that file.
 #
 # The Linux build needs desktop packages the Flutter image may not carry; they are installed with apt when
 # this runs as root, as it does on the release agent.
@@ -25,6 +31,13 @@ root=$PWD
 source ci/flutter-env.sh
 
 version=${RELEASE_VERSION:-dev}
+
+# Before the long builds: a release must be signed with the release key.
+if [ "$version" != dev ] && [ -z "${FORTUNA_UI_KEYSTORE_BASE64:-}" ]; then
+  echo "ci/release-build.sh: release $version needs the Android keystore (FORTUNA_UI_KEYSTORE_BASE64, the release credential fortuna-ui-android-keystore); it is empty, so the APK would be signed with the debug key and must not be published" >&2
+  exit 1
+fi
+
 rm -rf dist
 mkdir dist
 
@@ -51,10 +64,36 @@ requires() {
 # The core goes where Gradle takes a module's prebuilt native libraries from.
 rm -rf android/app/src/main/jniLibs
 ci/fetch-core.sh android android/app/src/main/jniLibs
+# The keystore goes to a private temporary file for Gradle (android/app/build.gradle.kts reads its path), and
+# the base64 copy leaves the environment before Gradle starts.
+suffix=''
+if [ -n "${FORTUNA_UI_KEYSTORE_BASE64:-}" ]; then
+  keystore_dir=$(mktemp -d)
+  trap 'rm -rf "$keystore_dir"' EXIT
+  printf '%s' "$FORTUNA_UI_KEYSTORE_BASE64" | base64 -d >"$keystore_dir/fortuna-ui-release.jks"
+  export FORTUNA_UI_KEYSTORE_PATH="$keystore_dir/fortuna-ui-release.jks"
+else
+  echo "WARNING: no release keystore is set, so the Android APK is signed with the debug key. Do not distribute it." >&2
+  suffix='-debug-signed'
+fi
+unset FORTUNA_UI_KEYSTORE_BASE64
 # Only the ABIs the core is built for (android/app/build.gradle.kts filters the rest out anyway).
 flutter build apk --release --target-platform android-arm64,android-x64
-apk="dist/fortuna-ui-android-$version-debug-signed.apk"
+apk="dist/fortuna-ui-android-$version$suffix.apk"
 cp build/app/outputs/flutter-apk/app-release.apk "$apk"
+# The signature must verify, and a signed build must not carry the debug certificate.
+sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+apksigner=$(find "$sdk/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -1)
+if [ -z "$apksigner" ]; then
+  echo "ci/release-build.sh: apksigner was not found under $sdk/build-tools, so the APK's signature cannot be checked" >&2
+  exit 1
+fi
+signer=$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate DN: //p')
+echo "Android APK signed by: $signer"
+if [ -z "$suffix" ] && grep -q 'CN=Android Debug' <<<"$signer"; then
+  echo "ci/release-build.sh: the APK is signed with the debug certificate although a release keystore was given" >&2
+  exit 1
+fi
 apk_listing=$(unzip -l "$apk")
 requires "$apk_listing" lib/arm64-v8a/libfortuna_core.so lib/x86_64/libfortuna_core.so
 if grep -qE '[[:space:]]lib/(armeabi-v7a|x86)/' <<<"$apk_listing"; then

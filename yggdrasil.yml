@@ -75,8 +75,7 @@ checks:
       - ".gitattributes"
 
 release:
-  # build.yml's Linux jobs (web, android, linux), on the release agent from the release's tag. There is no
-  # release keystore, so no credentials.
+  # build.yml's Linux jobs (web, android, linux), on the release agent from the release's tag.
   build:
     image: ghcr.io/cirruslabs/flutter:3.44.0@sha256:46691e311715845de03a3ba4753a475476936805b29431b1f00f1816981033f8
     run: ci/release-build.sh
@@ -84,6 +83,10 @@ release:
       - "dist/*.zip"
       - "dist/*.tar.gz"
       - "dist/*.apk"
+    credentials:                         # ENV_VAR: Jenkins credential id (the catalog's releaseCredentials)
+      FORTUNA_UI_KEYSTORE_BASE64: fortuna-ui-android-keystore
+      FORTUNA_UI_KEYSTORE_PASSWORD: fortuna-ui-android-keystore-password
+      FORTUNA_UI_KEY_ALIAS: fortuna-ui-android-key-alias
   # build.yml's Windows job, on GitHub Actions: dispatched on the tag, with tag=<tag>.
   windows:
     workflow: release-windows.yml

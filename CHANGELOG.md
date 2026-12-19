@@ -46,6 +46,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The Android APK of a release is signed with Fortuna's release key, from yggdrasil's release credentials, so
+  installed copies take later updates. A release build without the key fails instead of publishing a
+  debug-signed APK, and checks the APK's signature before publishing it. A copy installed from an earlier,
+  debug-signed APK must be uninstalled once before installing a signed one.
 - Local mode is the default: where the installation carries the core, the first start opens in it, and the mode
   the user chooses is stored and restored on the next start. A stored instance address keeps the app self-hosted, and
   a stored local mode whose core no longer loads, or is no longer found (as Android reports a core that will not
