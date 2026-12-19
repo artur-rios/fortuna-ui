@@ -437,7 +437,7 @@ void main() {
 
     test('Given the core cannot be reached '
         'When a request is made '
-        'Then a failure response says so and no exception escapes '
+        'Then a failure response carries the reason and no exception escapes '
         '(UC-02 AF-01)', () async {
       final dispatcher = FakeDispatcher(
         fail: const CoreUnavailable('The core could not be loaded.'),
@@ -451,21 +451,18 @@ void main() {
       expect(response.statusCode, 503);
       expect(
         (response.data!['errors']! as List).first,
-        'Fortuna could not start its local core. Restart Fortuna, or connect '
-        'to an instance.',
+        'The core could not be loaded.',
       );
     });
 
-    test('Given the web worker could not be started '
+    test('Given a native core that will not load '
         'When a request is made '
-        "Then the user is told the core could not start, not the browser's "
-        'error', () async {
-      final dispatcher = FakeDispatcher(
-        fail: const CoreUnavailable(
-          'The core worker could not be started: SecurityError: Failed to '
-          "construct 'Worker'.",
-        ),
-      );
+        "Then the loader's own reason is shown unchanged", () async {
+      const reason =
+          'Failed to load dynamic library '
+          "'/opt/fortuna/libfortuna_core.so': cannot open shared object "
+          'file: No such file or directory';
+      final dispatcher = FakeDispatcher(fail: const CoreUnavailable(reason));
 
       final response = await offlineDio(dispatcher).get<Map<String, dynamic>>(
         '/api/tags',
@@ -473,23 +470,15 @@ void main() {
       );
 
       expect(response.statusCode, 503);
-      final said = (response.data!['errors']! as List).first as String;
-      expect(
-        said,
-        'Fortuna could not start its local core. Restart Fortuna, or connect '
-        'to an instance.',
-      );
-      expect(said, isNot(contains('SecurityError')));
+      expect((response.data!['errors']! as List).first, reason);
     });
 
     test('Given a core that is unavailable in each way '
         'When a request is made '
-        'Then it answers 503 with what the user can do, never the raw '
-        'reason (FR-CF-12)', () async {
+        'Then it answers 503 with what the user can do; an unavailable core '
+        'keeps its reason (FR-CF-12)', () async {
       const said = {
-        CoreUnavailableKind.unavailable:
-            'Fortuna could not start its local core. Restart Fortuna, or '
-            'connect to an instance.',
+        CoreUnavailableKind.unavailable: 'The core is unavailable.',
         CoreUnavailableKind.openElsewhere:
             'Fortuna is open in another tab. Close it there, then select Try '
             'again.',

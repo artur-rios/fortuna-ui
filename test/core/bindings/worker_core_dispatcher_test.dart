@@ -242,7 +242,7 @@ void main() {
         throwsA(
           isA<CoreUnavailable>()
               .having((e) => e.kind, 'kind', CoreUnavailableKind.unavailable)
-              .having((e) => e.message, 'message', contains('locked')),
+              .having((e) => e.message, 'message', coreCouldNotStartMessage),
         ),
       );
       expect(ports.opened[1].symbols, [initializeSymbol]);
@@ -267,6 +267,26 @@ void main() {
         );
       },
     );
+
+    test('GivenAWorkerThatCannotBeStarted_WhenCalled_ThenTheMessageIsTheGenericTextNotTheBrowsersError', () async {
+      final dispatcher = WorkerCoreDispatcher(
+        () => throw StateError("SecurityError: Failed to construct 'Worker'"),
+      );
+
+      await expectLater(
+        dispatcher.call('a', '{}'),
+        throwsA(
+          isA<CoreUnavailable>()
+              .having((e) => e.kind, 'kind', CoreUnavailableKind.unavailable)
+              .having(
+                (e) => e.message,
+                'message',
+                'Fortuna could not start its local core. Restart Fortuna, '
+                    'or connect to an instance.',
+              ),
+        ),
+      );
+    });
   });
 
   group('coreUnavailableKindNamed', () {

@@ -80,6 +80,11 @@ abstract interface class CoreWorkerPort {
   void terminate();
 }
 
+/// What the user is told when a worker could not be started or initialized.
+const coreCouldNotStartMessage =
+    'Fortuna could not start its local core. Restart Fortuna, or connect to '
+    'an instance.';
+
 /// Starts a worker.
 typedef CoreWorkerPortFactory = CoreWorkerPort Function();
 
@@ -187,8 +192,10 @@ class WorkerCoreDispatcher implements CoreDispatcher, CoreProblemSource {
     final CoreWorkerPort port;
     try {
       port = _startWorker();
-    } on Object catch (error) {
-      throw CoreUnavailable('The core worker could not be started: $error.');
+    } on Object {
+      // The browser's error says nothing a user can act on, and the app keeps
+      // no log to put it in.
+      throw const CoreUnavailable(coreCouldNotStartMessage);
     }
     _live = port;
     _subscription = port.replies.listen((reply) => _onReply(port, reply));
@@ -198,10 +205,8 @@ class WorkerCoreDispatcher implements CoreDispatcher, CoreProblemSource {
       // Throws, having stopped the worker, if it answers an error instead.
       final response = await _post(port, initializeSymbol, configuration);
       if (response.status >= 400 && response.status != 409) {
-        final failure = CoreUnavailable(
-          'The Fortuna core could not be initialized '
-          '(${response.status}): ${response.body}',
-        );
+        // As above: the core's body is not for the user.
+        const failure = CoreUnavailable(coreCouldNotStartMessage);
         if (identical(_live, port)) _stop(failure);
         throw failure;
       }

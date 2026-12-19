@@ -22,8 +22,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   web build without an address starts there in local mode without passing setup. While another tab
   holds the core, every screen says so with "Try again"; where the browser gives the core no storage (a private
   window), it says so with "Use a server instead", which opens setup and leaves the local data alone. A request that
-  meets a crashed core says Fortuna had a problem and restarted, and one that meets a core that could not start says
-  so, never the core's or the browser's own error. The web app is named
+  meets a crashed core says Fortuna had a problem and restarted, and one that meets a web core that could not start
+  says so, never the core's or the browser's own error. The web app is named
   "Fortuna" and described as "Personal finance" in its page title and install manifest.
 - Attachments work in local mode: a file is attached to a transaction and downloaded again, as the same bytes with
   their content type and file name, instead of the section saying attaching is unavailable offline. The core holds

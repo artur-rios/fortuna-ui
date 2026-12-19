@@ -103,19 +103,18 @@ const _attachmentReadSymbol = 'fortuna_api_attachments_by_id_get';
 
 /// What the user is told when the core cannot be reached.
 ///
-/// The reasons a dispatcher gives are its own (a Rust panic's text, a
-/// browser's or loader's exception, the body of a failed initialization),
-/// which say nothing a user can act on, so each kind says what to do instead.
-/// The app keeps no log to put the reason in; it stays on the
-/// [CoreUnavailable] for a debugger.
+/// The web worker's reasons are its own (a Rust panic's text, a browser's
+/// exception), which say nothing a user can act on, so each of its kinds says
+/// what to do instead ([coreProblemMessage]). An unavailable core keeps its
+/// reason: natively that is the loader's own diagnostic, the only one there
+/// is, and the web worker already words its own for the user.
 String coreUnavailableMessage(CoreUnavailable error) =>
-    coreProblemMessage(error.kind);
+    coreProblemMessage(error.kind) ?? error.message;
 
-/// What to tell the user about a [kind] of core problem.
-String coreProblemMessage(CoreUnavailableKind kind) => switch (kind) {
-  CoreUnavailableKind.unavailable =>
-    'Fortuna could not start its local core. Restart Fortuna, or connect to '
-        'an instance.',
+/// What to tell the user about a [kind] of core problem, or `null` where the
+/// reason itself says it.
+String? coreProblemMessage(CoreUnavailableKind kind) => switch (kind) {
+  CoreUnavailableKind.unavailable => null,
   CoreUnavailableKind.openElsewhere =>
     'Fortuna is open in another tab. Close it there, then select Try again.',
   CoreUnavailableKind.storageUnavailable =>
