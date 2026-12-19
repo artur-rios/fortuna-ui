@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_api_client/api.dart';
 import 'package:fortuna_ui/core/bindings/core_dispatcher.dart';
 import 'package:fortuna_ui/core/bindings/core_library.dart';
+import 'package:fortuna_ui/core/bindings/worker_core_dispatcher.dart';
 import 'package:fortuna_ui/core/config/app_config.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/network/api_client.dart';
@@ -75,6 +76,26 @@ class CapturingDispatcher implements CoreDispatcher {
 
   @override
   Future<void> dispose() async {}
+}
+
+/// A web worker another tab already holds the core in.
+class _OpenElsewherePort implements CoreWorkerPort {
+  final _replies = StreamController<CoreWorkerReply>();
+
+  @override
+  void post(int id, String symbol, String request) => _replies.add(
+    CoreWorkerReply.error(
+      id: id,
+      kind: CoreUnavailableKind.openElsewhere,
+      message: 'Fortuna is open in another tab.',
+    ),
+  );
+
+  @override
+  Stream<CoreWorkerReply> get replies => _replies.stream;
+
+  @override
+  void terminate() {}
 }
 
 /// A core that cannot be used, as the dispatcher reports one (`UC-02 AF-01`).
@@ -763,6 +784,55 @@ void main() {
 
         expect(stub.request.headers, isNot(contains('Authorization')));
       }
+    });
+  });
+
+  group('coreProblemProvider', () {
+    test(
+      'GivenAWorkerCore_WhenItReportsAProblem_ThenTheProviderCarriesIt',
+      () async {
+        final dispatcher = InitializingCoreDispatcher(
+          WorkerCoreDispatcher(_OpenElsewherePort.new),
+          configurationJson: '{}',
+        );
+        final container = ProviderContainer(
+          overrides: [coreDispatcherProvider.overrideWithValue(dispatcher)],
+        );
+        addTearDown(container.dispose);
+        final seen = <CoreUnavailableKind>[];
+        container.listen(
+          coreProblemProvider,
+          (_, next) => next.whenData(seen.add),
+          fireImmediately: true,
+        );
+
+        await expectLater(
+          dispatcher.call('fortuna_api_tags_get', '{}'),
+          throwsA(isA<CoreUnavailable>()),
+        );
+        await pumpEventQueue();
+
+        expect(seen, [CoreUnavailableKind.openElsewhere]);
+      },
+    );
+
+    test('GivenNoWorkerCore_WhenAskedForProblems_ThenThereAreNone', () async {
+      final container = ProviderContainer(
+        overrides: [
+          coreDispatcherProvider.overrideWithValue(
+            InitializingCoreDispatcher(
+              UnavailableDispatcher('native'),
+              configurationJson: '{}',
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(coreProblemProvider, (_, _) {});
+
+      await pumpEventQueue();
+
+      expect(container.read(coreProblemProvider).hasValue, isFalse);
     });
   });
 

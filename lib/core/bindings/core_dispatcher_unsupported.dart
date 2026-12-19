@@ -1,8 +1,9 @@
-/// The dispatcher on a target with no `dart:ffi` — the web (UC-02).
+/// The dispatcher on a target with neither `dart:ffi` nor the browser's
+/// workers (UC-02).
 ///
-/// Selected by the conditional import in `core_dispatcher.dart`. There is no
-/// offline mode on the web (`FR-CF-05`), and `UC-01` never offers it there, so
-/// this exists to keep the web build compiling rather than to be reached.
+/// Selected by the conditional import in `core_dispatcher.dart` where neither
+/// `core_dispatcher_native.dart` nor `core_dispatcher_web.dart` applies. No
+/// platform the app ships on reaches it; it keeps such a build compiling.
 library;
 
 import 'core_dispatcher.dart';

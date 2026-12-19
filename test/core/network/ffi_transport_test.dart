@@ -455,6 +455,25 @@ void main() {
       );
     });
 
+    test('GivenEveryKindOfUnavailableCore_WhenARequestIsMade_ThenItAnswers503WithTheReason', () async {
+      for (final kind in CoreUnavailableKind.values) {
+        final dispatcher = FakeDispatcher(
+          fail: CoreUnavailable('The core is ${kind.name}.', kind: kind),
+        );
+
+        final response = await offlineDio(dispatcher).get<Map<String, dynamic>>(
+          '/api/tags',
+          options: Options(validateStatus: (_) => true),
+        );
+
+        expect(response.statusCode, 503, reason: kind.name);
+        expect(
+          (response.data!['errors']! as List).first,
+          'The core is ${kind.name}.',
+        );
+      }
+    });
+
     test(
       'Given the core refuses the operation '
       'When it answers with its own reason '

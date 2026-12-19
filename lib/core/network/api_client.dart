@@ -311,6 +311,18 @@ final coreDispatcherProvider = Provider<CoreDispatcher?>((ref) {
   return dispatcher;
 });
 
+/// The local core's problems as they happen — another tab holds the web core,
+/// the browser refused it storage, or it crashed — for a screen to explain.
+///
+/// Only the web's worker reports any; on every other platform, and over HTTP,
+/// this never has a value.
+final coreProblemProvider = StreamProvider<CoreUnavailableKind>((ref) {
+  return switch (ref.watch(coreDispatcherProvider)) {
+    final CoreProblemSource source => source.problems,
+    _ => const Stream<CoreUnavailableKind>.empty(),
+  };
+});
+
 /// The application's shared `dio` instance (IR-08).
 ///
 /// Derived from the resolved instance rather than wired by hand at start-up, so

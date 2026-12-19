@@ -12,6 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Local mode on the web, first step: the app checks that the browser can run the core (Worker, WebAssembly and
   the origin-private file system) and that the deployment serves it under `core/`, and names the web database
   `fortuna.db`.
+- Local mode on the web runs the Fortuna core in a Web Worker (`core/worker.js`), one tab at a time: while another
+  tab holds it, a request fails saying Fortuna is open in another tab, and a core that crashed is started again on
+  the next request.
 - Attachments work in local mode: a file is attached to a transaction and downloaded again, as the same bytes with
   their content type and file name, instead of the section saying attaching is unavailable offline. The core holds
   an attachment to the server's 10 MB limit.
