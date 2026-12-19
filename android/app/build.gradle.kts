@@ -27,6 +27,14 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        // The ABIs the Fortuna core is built for (fortuna-api's ci/native-android.sh):
+        // devices and the emulator. Others would install and find no core to load.
+        // Effective because gradle.properties sets disable-abi-filtering, without which
+        // the Flutter Gradle plugin replaces this list with its own.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
     }
 
     buildTypes {

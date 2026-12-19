@@ -4,9 +4,10 @@ The Fortuna core, as this repository consumes it (IR-10, IR-11, IR-21).
 
 ```
 native/
+├── CORE_VERSION                 the fortuna-api version the builds' core is built from
 ├── include/fortuna_core.h       the core's C header, vendored verbatim
-├── windows/fortuna_core.dll     the core library for Windows
-└── linux/libfortuna_core.so     the core library for Linux
+├── windows/fortuna_core.dll     the core library for Windows (a local build, not committed)
+└── linux/libfortuna_core.so     the core library for Linux (a local build, not committed)
 ```
 
 The names follow what `fortuna-api` actually publishes: its core is a Rust crate
@@ -38,7 +39,27 @@ The **libraries are not**, and will not be. `libfortuna_core.so` and
 ship them beside the executable, and a developer running from source drops a
 locally built one into `linux/` or `windows/`. UC-01's probe looks in both
 places, so an installation that carries no library is simply never offered
-offline mode.
+offline mode. On Android the APK carries `libfortuna_core.so` for `arm64-v8a`
+and `x86_64` (`lib/<abi>/`), and the probe loads it by name from the app's
+native library directory.
+
+## Which core the builds ship
+
+`CORE_VERSION` names the fortuna-api commit (or tag) every build's core is
+built from: its first line that is not a `#` comment. `ci/fetch-core.sh
+<linux|android> <destination>` fetches fortuna-api at that version and builds the
+library — a release build of the crate for Linux, fortuna-api's own
+`ci/native-android.sh` for Android — installing a pinned Rust when the machine has
+none. `ci/release-build.sh` puts the Android ones in
+`android/app/src/main/jniLibs/` (git-ignored) before the APK is built and the
+Linux one beside the bundle's executable, and fails if either is missing from
+what it ships; the `Release Windows` workflow builds `fortuna_core.dll` at the
+same version and puts it beside the executable.
+
+Change `CORE_VERSION` together with the vendored header when the core changes,
+to a commit on fortuna-api's `develop` (or a tag). It names a commit of the
+pull request that built the Android core (artur-rios/fortuna-api#328) until that
+is merged; then it moves to the merge commit on `develop`.
 
 ## Routes the core exports but does not implement
 

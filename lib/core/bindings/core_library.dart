@@ -22,11 +22,12 @@ import 'core_library_unsupported.dart'
 
 /// What this installation can do about desktop offline mode.
 enum CoreLibraryAvailability {
-  /// The web, or Android. Offline mode is not offered at all (`FR-CF-05`,
-  /// `AF-03`).
+  /// The web, or any other platform with no core to load. Offline mode is
+  /// not offered at all (`FR-CF-05`, `AF-03`).
   unsupportedPlatform,
 
-  /// A desktop installation that simply does not ship the core (`AF-03`).
+  /// A desktop or Android installation that simply does not ship the core
+  /// (`AF-03`).
   absent,
 
   /// The core is there and will not load — a wrong architecture, a missing
@@ -53,6 +54,9 @@ enum CoreLibraryAvailability {
 
 /// The core library's file name on [isWindows].
 ///
+/// Android loads the same `libfortuna_core.so` as Linux, packaged in the APK
+/// for each ABI (`jniLibs/<abi>/`).
+///
 /// The name matches what `fortuna-api` publishes — it builds `fortuna_core`,
 /// so that is what this side looks for. Vendoring is `UC-02`'s job; agreeing on
 /// the name is this one's, because the probe cannot look for a file nobody has
@@ -68,24 +72,38 @@ const defaultDatabaseFileName = 'fortuna.db';
 /// [configured] is `FORTUNA_DB_PATH`. Empty means beside the executable, which
 /// is what keeps a portable installation's data with it; the core requires an
 /// actual path, so that default is resolved here rather than left empty.
+///
+/// [documentsDirectory] is the application's documents directory where the
+/// platform gives it one that the data must live in — Android, whose
+/// executable directory is the read-only installation. When it is given, the
+/// default is `fortuna.db` there, which survives an update of the app.
 String resolveDatabasePath({
   required String configured,
   required String executableDirectory,
   required String separator,
+  String? documentsDirectory,
 }) {
   if (configured.isNotEmpty) return configured;
-  final directory = executableDirectory.endsWith(separator)
-      ? executableDirectory
-      : '$executableDirectory$separator';
+  final base = documentsDirectory ?? executableDirectory;
+  final directory = base.endsWith(separator) ? base : '$base$separator';
   return '$directory$defaultDatabaseFileName';
 }
 
 /// [resolveDatabasePath] on this platform.
+///
+/// On Android this needs [preparePlatformDirectories] to have run first, which
+/// `main` does before anything can ask for the core.
 String platformDatabasePath(String configured) => resolveDatabasePath(
   configured: configured,
   executableDirectory: platformExecutableDirectory(),
+  documentsDirectory: platformDocumentsDirectory(),
   separator: platformPathSeparator(),
 );
+
+/// Resolves, once, the platform directories [platformDatabasePath] reads
+/// synchronously: Android's documents directory comes from an asynchronous
+/// platform call. Does nothing where there is none to resolve.
+Future<void> preparePlatformDirectories() => platformPrepareDirectories();
 
 /// Classifies an installation from facts about it, without touching the
 /// platform.

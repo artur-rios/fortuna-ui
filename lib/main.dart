@@ -14,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app/app.dart';
 import 'app/entry_location.dart';
+import 'core/bindings/core_library.dart';
 import 'core/config/instance_config.dart';
 import 'core/network/offline_capabilities.dart';
 import 'core/session/session_controller.dart';
@@ -31,6 +32,11 @@ Future<void> main() async {
   // engine refuses a strategy once it has initialised; a no-op off the web.
   usePathUrlStrategy();
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Android's documents directory, where the core keeps its database there,
+  // is an asynchronous platform answer; resolved once here so the core can be
+  // configured without waiting. Nothing to do anywhere else.
+  await preparePlatformDirectories();
 
   final preferences = await SharedPreferencesStore.open();
 

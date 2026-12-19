@@ -74,6 +74,21 @@ void main() {
       expect(availability.isFailure, isFalse);
     });
 
+    test('Given Android '
+        'When the core library is classified with a library that opens '
+        'Then it is available', () {
+      // On Android the loader finds the library in the APK's native library
+      // directory by its bare name, so that is what the probe hands over.
+      final availability = classifyCoreLibrary(
+        platformSupportsOffline: true,
+        locatedAt: 'libfortuna_core.so',
+        open: (_) => true,
+      );
+
+      expect(availability, CoreLibraryAvailability.available);
+      expect(availability.canRunOffline, isTrue);
+    });
+
     test('Given an unsupported platform '
         'When it is classified '
         'Then loading is never attempted', () {
@@ -134,6 +149,37 @@ void main() {
           separator: '/',
         ),
         '/data/mine.db',
+      );
+    });
+
+    test('Given Android '
+        'When the database path is resolved '
+        'Then it is in the documents directory', () {
+      // The executable's directory on Android is the read-only installation;
+      // the data must survive an update, so it goes where the app's
+      // documents do.
+      expect(
+        resolveDatabasePath(
+          configured: '',
+          executableDirectory: '/data/app/~~fortuna/lib/arm64',
+          documentsDirectory: '/data/user/0/app/files',
+          separator: '/',
+        ),
+        '/data/user/0/app/files/fortuna.db',
+      );
+    });
+
+    test('Given Android and a FORTUNA_DB_PATH '
+        'When the database path is resolved '
+        'Then it is used as given', () {
+      expect(
+        resolveDatabasePath(
+          configured: '/sdcard/mine.db',
+          executableDirectory: '/data/app/~~fortuna/lib/arm64',
+          documentsDirectory: '/data/user/0/app/files',
+          separator: '/',
+        ),
+        '/sdcard/mine.db',
       );
     });
 

@@ -65,6 +65,8 @@ dependencies:
   meta: ^1.19.0
   file_picker: ^13.3.3
   ffi: ^2.2.0
+  # Android's documents directory, where the core's database lives there.
+  path_provider: ^2.1.5
   google_sign_in: ^7.2.0
   qr_flutter: ^4.1.0
   file_saver: ^0.7.0
