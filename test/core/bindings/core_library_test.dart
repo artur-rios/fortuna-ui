@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/bindings/core_library.dart';
 
@@ -40,6 +42,15 @@ void main() {
       final result = await probeWebCore(
         supported: true,
         head: (_) async => 404,
+      );
+      expect(result, CoreLibraryAvailability.absent);
+    });
+
+    test('GivenTheHeadRequestHangs_WhenProbed_ThenItIsAbsent', () async {
+      final result = await probeWebCore(
+        supported: true,
+        head: (_) => Completer<int>().future,
+        timeout: const Duration(milliseconds: 10),
       );
       expect(result, CoreLibraryAvailability.absent);
     });

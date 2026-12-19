@@ -23,8 +23,10 @@ import 'core_library_unsupported.dart'
 
 /// What this installation can do about local mode.
 enum CoreLibraryAvailability {
-  /// The web, or any other platform with no core to load. Offline mode is
-  /// not offered at all (`FR-CF-05`, `AF-03`).
+  /// A platform that cannot host the core: a browser without `Worker`,
+  /// `WebAssembly` or the origin-private file system, or any other platform
+  /// with no core to load. Offline mode is not offered at all (`AF-03`). A
+  /// browser that has all three offers local mode when the core is served.
   unsupportedPlatform,
 
   /// A desktop or Android installation that simply does not ship the core
@@ -157,14 +159,16 @@ const webCoreModulePath = '${webCoreLibraryPath}fortuna_core_bg.wasm';
 /// all being present. [head] sends a HEAD request and returns the status; the
 /// module is checked because a deployment that does not ship the core answers
 /// 404 for it, which is [CoreLibraryAvailability.absent], not a failure. Any
-/// exception is the same answer.
+/// exception, or a request still pending after [timeout], is the same
+/// answer, so a hanging server cannot hold up the start of the app.
 Future<CoreLibraryAvailability> probeWebCore({
   required bool supported,
   required Future<int> Function(String url) head,
+  Duration timeout = const Duration(seconds: 3),
 }) async {
   if (!supported) return CoreLibraryAvailability.unsupportedPlatform;
   try {
-    return await head(webCoreModulePath) == 200
+    return await head(webCoreModulePath).timeout(timeout) == 200
         ? CoreLibraryAvailability.available
         : CoreLibraryAvailability.absent;
   } on Object {
