@@ -9,28 +9,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Local mode on the web, first step: the app checks that the browser can run the core (Worker, WebAssembly and
-  the origin-private file system) and that the deployment serves it under `core/`, and names the web database
-  `fortuna.db`.
-- Local mode on the web runs the Fortuna core in a Web Worker (`core/worker.js`), one tab at a time: while another
-  tab holds it, a request fails saying Fortuna is open in another tab, and a core that crashed is started again on
-  the next request.
-- Local mode on the web: where the browser can run the core, setup offers "Use this device only", says under it that
-  the data stays in this browser and can be deleted with the site's data (or by Safari after 7 days unused), and asks
-  the browser to keep the site's storage when it is chosen; a refusal does not stop local mode. The local sign-in and
-  account creation say the same on the web, and ask for the storage once, at the first sign-in or creation, since a
-  web build without an address starts there in local mode without passing setup. While another tab
-  holds the core, every screen says so with "Try again"; where the browser gives the core no storage (a private
-  window), it says so with "Use a server instead", which opens setup and leaves the local data alone. A request that
-  meets a crashed core says Fortuna had a problem and restarted, and one that meets a web core that could not start
-  says so, never the core's or the browser's own error. The web app is named
-  "Fortuna" and described as "Personal finance" in its page title and install manifest.
-- Local mode on the web keeps the data safer: every screen reminds a signed-in user to save an archive when none was
-  saved in the last 7 days (3 days where the browser may clear the site's storage), with the date of the last one,
-  "Save an archive" (which opens Privacy) and "Later" (a day's pause). It is checked again every hour and when the
-  app comes back to the front, so an app left open still reminds. Privacy shows whether the browser keeps
-  Fortuna's data, with "Ask the browser to keep it" when it does not, and offers "Install Fortuna" where the browser
-  can install it, or the Share, Add to Home Screen steps in Safari on an iPhone or iPad.
+- Local mode on the web, where the browser can run the core (Web Workers, WebAssembly and the origin-private file
+  system) and the deployment serves it under `core/`: the Fortuna core runs in a Web Worker (`core/worker.js`) and
+  keeps its database, `fortuna.db`, in the browser. The browser downloads it only in local mode. Setup offers "Use
+  this device only" and says under it that the data stays in this browser and can be deleted with the site's data
+  (or by Safari after 7 days unused); the local sign-in and account creation say the same, since a web build without
+  an address starts there, in local mode, without passing setup. A build with an address still opens connected, and
+  its sign-in offers "Use this device only".
+- Local mode on the web runs in one tab at a time: while another tab holds the core, every screen says Fortuna is
+  open in another tab, with "Try again". Where the browser gives the core no storage (a private window), every screen
+  says so with "Use a server instead", which opens setup and leaves the local data alone. A core that crashed is
+  started again on the next request, which says Fortuna had a problem and restarted, and a core that could not start
+  says so, never with the core's or the browser's own error.
+- Local mode on the web keeps the data safer. Choosing it, or the first local sign-in or account creation, asks the
+  browser to keep the site's storage, and a refusal does not stop local mode. Every screen reminds a signed-in user
+  to save an archive when none was saved in the last 7 days (3 days where the browser may clear the site's storage),
+  with the date of the last one, "Save an archive" (which opens Privacy) and "Later" (a day's pause); it is checked
+  again every hour and when the app comes back to the front, so an app left open still reminds. Privacy shows
+  whether the browser keeps Fortuna's data, with "Ask the browser to keep it" when it does not, and offers "Install
+  Fortuna" where the browser can install it, or the Share, Add to Home Screen steps in Safari on an iPhone or iPad.
+- The web zip of a release and the web image ship the Fortuna core for the web (`core/worker.js`,
+  `core/fortuna_core.js` and `core/fortuna_core_bg.wasm`), built from the fortuna-api version `native/CORE_VERSION`
+  names by `ci/fetch-core.sh web` and the Dockerfile's `core` stage. The release build fails if the zip comes out
+  without it, and the image answers a core file it does not hold with a 404, never with the app's page.
 - Attachments work in local mode: a file is attached to a transaction and downloaded again, as the same bytes with
   their content type and file name, instead of the section saying attaching is unavailable offline. The core holds
   an attachment to the server's 10 MB limit.
@@ -43,10 +44,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `fortuna_core.dll` beside the executable, in the APK under `lib/<abi>/`), built from the fortuna-api version
   `native/CORE_VERSION` names by `ci/fetch-core.sh` and the `Release Windows` workflow. The release build fails if
   the APK or the Linux archive comes out without it.
-- The web zip of a release and the web image ship the Fortuna core for the web (`core/worker.js`,
-  `core/fortuna_core.js` and `core/fortuna_core_bg.wasm`), built from the fortuna-api version `native/CORE_VERSION`
-  names by `ci/fetch-core.sh web` and the Dockerfile's `core` stage. The release build fails if the zip comes out
-  without it, and the image answers a core file it does not hold with a 404, never with the app's page.
 - In desktop offline mode a file import reaches the core: the form's fields travel with the file as base64 in the
   request's JSON body, as the native core reads them, so Excel workbooks and PDF invoices import offline with a core
   that implements them (fortuna-api #200). An upload of more than one file is refused offline with the reason.
@@ -72,6 +69,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The web app is named "Fortuna" and described as "Personal finance" in its page title and install manifest, which
+  said "fortuna_ui" and "A new Flutter project.", so an installed copy is named Fortuna.
 - The Android APK of a release is signed with Fortuna's release key, from yggdrasil's release credentials, so
   installed copies take later updates. A release build without the key fails instead of publishing a
   debug-signed APK, and checks the APK's signature before publishing it. A copy installed from an earlier,
@@ -84,9 +83,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   account creation screens offer "Use a server instead", which opens it, and the server sign-in offers "Use this
   device only" wherever the core loads, which switches back to local mode and remembers it.
 - The requirements make local mode the default on Windows, Linux and Android wherever the installation carries the
-  core library (BR-25, FR-CF-04, FR-CF-05, FR-CF-07), with the web to follow, and a new installation starts in it. The
-  mode the user chose is remembered (FR-CF-11), and UC-01 offers local mode first, with "Connect to an instance" as the
-  alternative. The Android package carries the core for arm64-v8a and x86_64.
+  core library (BR-25, FR-CF-04, FR-CF-05, FR-CF-07), and a new installation starts in it. The web offers it wherever
+  the browser can run the core, by default in a build without an address (FR-CF-05, FR-CF-12 to FR-CF-16, NFR-21,
+  NFR-22). The mode the user chose is remembered (FR-CF-11), and UC-01 offers local mode first, with "Connect to an
+  instance" as the alternative. The Android package carries the core for arm64-v8a and x86_64.
 - Offline, the local sign-in asks the core whether this installation has its local account
   (`GET /api/local-accounts/status`, artur-rios/fortuna-api#308): with none it offers creation alone, as UC-07 AF-04
   specifies, and with one the form alone. A core from a fortuna-api release without that route cannot say,
