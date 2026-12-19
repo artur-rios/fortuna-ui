@@ -62,7 +62,7 @@ void main() {
 
     test('Given a core library that loads '
         'When it is classified '
-        'Then desktop offline mode may be offered', () {
+        'Then local mode may be offered', () {
       final availability = classifyCoreLibrary(
         platformSupportsOffline: true,
         locatedAt: '/opt/fortuna/libfortuna_core.so',

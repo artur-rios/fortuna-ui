@@ -1,7 +1,7 @@
 /// Whether this installation carries a loadable Fortuna core (UC-01, IR-13).
 ///
 /// Step 2 of `UC-01`'s main flow asks a narrow question — *can this
-/// installation run desktop offline mode at all?* — and three of its
+/// installation run local mode at all?* — and three of its
 /// alternative flows turn on the answer. The question is answered here rather
 /// than in the setup screen because answering it needs `dart:ffi`, which
 /// `IR-13` confines to this directory.
@@ -20,7 +20,7 @@ import 'package:meta/meta.dart';
 import 'core_library_unsupported.dart'
     if (dart.library.ffi) 'core_library_native.dart';
 
-/// What this installation can do about desktop offline mode.
+/// What this installation can do about local mode.
 enum CoreLibraryAvailability {
   /// The web, or any other platform with no core to load. Offline mode is
   /// not offered at all (`FR-CF-05`, `AF-03`).
@@ -41,7 +41,7 @@ enum CoreLibraryAvailability {
   /// Present, loadable, and offline mode can be offered.
   available;
 
-  /// Whether desktop offline mode may be offered on the strength of this.
+  /// Whether local mode may be offered on the strength of this.
   bool get canRunOffline => this == CoreLibraryAvailability.available;
 
   /// Whether the user should be told something went wrong.

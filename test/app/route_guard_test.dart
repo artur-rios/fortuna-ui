@@ -279,12 +279,12 @@ void main() {
       );
     });
 
-    test('Given desktop offline mode with no address '
+    test('Given local mode with no address '
         'When a route is requested '
         'Then the instance counts as resolved and setup is not forced', () {
       const offline = InstanceConfig(
         address: '',
-        mode: AppMode.desktopOffline,
+        mode: AppMode.local,
         coreLibrary: CoreLibraryAvailability.available,
       );
 
@@ -337,16 +337,16 @@ void main() {
   group('Local-account and two-factor routes (#110)', () {
     const offline = InstanceConfig(
       address: '',
-      mode: AppMode.desktopOffline,
+      mode: AppMode.local,
       coreLibrary: CoreLibraryAvailability.available,
     );
     const localOwner = SignedIn(
       role: Role.accountOwner,
-      mode: AppMode.desktopOffline,
+      mode: AppMode.local,
       subjectReference: 'local-1',
     );
 
-    test('Given desktop offline mode and no session '
+    test('Given local mode and no session '
         'When the local-account screens are requested '
         'Then they are admitted (UC-06 … UC-08)', () {
       for (final location in Routes.localAccount) {
@@ -410,7 +410,7 @@ void main() {
     });
 
     test(
-      'Given desktop offline mode and no session '
+      'Given local mode and no session '
       'When a protected screen or the connected sign-in is requested '
       'Then the local sign-in opens, remembering the destination (FR-CF-07)',
       () {
@@ -478,7 +478,7 @@ void main() {
     });
 
     test(
-      'Given desktop offline mode '
+      'Given local mode '
       'When two-factor settings are requested '
       'Then settings opens instead: a local account has no second factor',
       () {

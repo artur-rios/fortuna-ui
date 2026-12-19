@@ -64,8 +64,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     // AF-04: null where this instance has no Google client configured, and the
     // option is then not offered at all rather than offered and broken.
     final googleAvailable = ref.watch(googleIdentityServiceProvider) != null;
-    final offline =
-        ref.watch(instanceConfigProvider).mode == AppMode.desktopOffline;
+    final offline = ref.watch(instanceConfigProvider).mode == AppMode.local;
     final theme = Theme.of(context);
     // Why the last session or sign-in ended, when something ended it rather
     // than the user (an expired challenge, UC-04 AF-03; an expired session).

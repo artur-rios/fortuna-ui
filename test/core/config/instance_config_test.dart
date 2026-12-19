@@ -4,6 +4,7 @@ import 'package:fortuna_ui/core/bindings/core_library.dart';
 import 'package:fortuna_ui/core/config/app_config.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/session/session.dart';
+import 'package:fortuna_ui/core/storage/preferences_store.dart';
 
 void main() {
   group('InstanceConfigController.isWellFormedAddress', () {
@@ -72,13 +73,13 @@ void main() {
     });
 
     test(
-      'Given desktop offline mode '
+      'Given local mode '
       'When it is asked whether it is resolved '
       'Then it is, despite having no address — there is nothing to address',
       () {
         const config = InstanceConfig(
           address: '',
-          mode: AppMode.desktopOffline,
+          mode: AppMode.local,
           coreLibrary: CoreLibraryAvailability.available,
         );
 
@@ -114,6 +115,149 @@ void main() {
           CoreLibraryAvailability.failedToLoad,
         ),
       );
+    });
+  });
+
+  group('InstanceConfigController.restore', () {
+    const http = AppConfig(
+      apiBaseUrl: '',
+      googleClientId: '',
+      transport: Transport.http,
+      databasePath: '',
+    );
+
+    ProviderContainer containerFor(
+      CoreLibraryAvailability core,
+      InMemoryPreferencesStore preferences,
+    ) {
+      final container = ProviderContainer(
+        overrides: [
+          appConfigProvider.overrideWithValue(http),
+          preferencesStoreProvider.overrideWithValue(preferences),
+          coreLibraryProbeProvider.overrideWithValue(
+            FixedCoreLibraryProbe(core),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      return container;
+    }
+
+    test('Given a new installation where the core loads '
+        'When the app starts '
+        'Then it starts in local mode', () async {
+      final container = containerFor(
+        CoreLibraryAvailability.available,
+        InMemoryPreferencesStore(),
+      );
+
+      await container.read(instanceConfigProvider.notifier).restore();
+
+      final instance = container.read(instanceConfigProvider);
+      expect(instance.mode, AppMode.local);
+      expect(instance.isResolved, isTrue);
+    });
+
+    test('Given a stored instance address '
+        'When the app starts '
+        'Then it stays self-hosted even though the core loads', () async {
+      final preferences = InMemoryPreferencesStore();
+      await preferences.write(
+        PreferenceKey.instanceAddress,
+        'https://fortuna.example',
+      );
+      final container = containerFor(
+        CoreLibraryAvailability.available,
+        preferences,
+      );
+
+      await container.read(instanceConfigProvider.notifier).restore();
+
+      final instance = container.read(instanceConfigProvider);
+      expect(instance.mode, AppMode.selfHosted);
+      expect(instance.address, 'https://fortuna.example');
+    });
+
+    test('Given local mode chosen earlier '
+        'When the app restarts '
+        'Then it starts in local mode', () async {
+      final preferences = InMemoryPreferencesStore();
+      final first = containerFor(
+        CoreLibraryAvailability.available,
+        preferences,
+      );
+      await first
+          .read(instanceConfigProvider.notifier)
+          .useInstance('https://fortuna.example');
+      expect(
+        await first.read(instanceConfigProvider.notifier).useLocalMode(),
+        isTrue,
+      );
+
+      final second = containerFor(
+        CoreLibraryAvailability.available,
+        preferences,
+      );
+      await second.read(instanceConfigProvider.notifier).restore();
+
+      expect(second.read(instanceConfigProvider).mode, AppMode.local);
+    });
+
+    test('Given a local mode chosen earlier and a core that no longer loads '
+        'When the app starts '
+        'Then it shows setup with the failure notice', () async {
+      final preferences = InMemoryPreferencesStore();
+      await preferences.write(PreferenceKey.instanceMode, 'local');
+      final container = containerFor(
+        CoreLibraryAvailability.failedToLoad,
+        preferences,
+      );
+
+      await container.read(instanceConfigProvider.notifier).restore();
+
+      final instance = container.read(instanceConfigProvider);
+      expect(instance.mode, isNot(AppMode.local));
+      expect(instance.offlineFailed, isTrue);
+      expect(instance.isResolved, isFalse);
+    });
+
+    test('Given local mode chosen earlier '
+        'When an instance is chosen and the app restarts '
+        'Then it starts self-hosted', () async {
+      final preferences = InMemoryPreferencesStore();
+      final first = containerFor(
+        CoreLibraryAvailability.available,
+        preferences,
+      );
+      await first.read(instanceConfigProvider.notifier).useLocalMode();
+      await first
+          .read(instanceConfigProvider.notifier)
+          .useInstance('https://fortuna.example');
+
+      final second = containerFor(
+        CoreLibraryAvailability.available,
+        preferences,
+      );
+      await second.read(instanceConfigProvider.notifier).restore();
+
+      expect(second.read(instanceConfigProvider).mode, AppMode.selfHosted);
+    });
+
+    test('Given a core that cannot run '
+        'When local mode is chosen '
+        'Then it is refused and nothing is stored', () async {
+      final preferences = InMemoryPreferencesStore();
+      final container = containerFor(
+        CoreLibraryAvailability.absent,
+        preferences,
+      );
+
+      final entered = await container
+          .read(instanceConfigProvider.notifier)
+          .useLocalMode();
+
+      expect(entered, isFalse);
+      expect(await preferences.read(PreferenceKey.instanceMode), isNull);
     });
   });
 

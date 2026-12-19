@@ -3,7 +3,7 @@
 /// The first screen a user without a configured instance sees, and the only one
 /// reachable before there is somewhere to send requests. It offers exactly the
 /// paths this installation can actually take: an instance address always, and
-/// desktop offline mode only where the core is present and loads (`AF-03`).
+/// local mode only where the core is present and loads (`AF-03`).
 ///
 /// Nothing here navigates on success. Resolving the instance changes
 /// `instanceConfigProvider`, the router listens to it, and the guard moves the
@@ -63,13 +63,47 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Fortuna keeps your data on the instance you name. '
-                  'Enter its address to continue.',
+                  'Fortuna keeps your data on this device, or on an instance '
+                  'you name.',
                   style: theme.textTheme.bodyMedium,
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 24),
 
+                // AF-03: offered only where it can work, and first, because
+                // local mode is the default (FR-CF-11). On the web there is
+                // nothing here at all, and on a desktop or Android
+                // installation without the core there is nothing either.
+                if (instance.offlineAvailable) ...[
+                  OutlinedButton.icon(
+                    key: const Key('setup.offline'),
+                    onPressed: state.isBusy
+                        ? null
+                        : () => unawaited(
+                            ref
+                                .read(setupControllerProvider.notifier)
+                                .useLocalMode(),
+                          ),
+                    icon: const Icon(Icons.cloud_off_outlined),
+                    label: const Text('Use this device only'),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Your data stays on this device. No server, no network.',
+                    style: theme.textTheme.bodySmall,
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 24),
+                  const _OrDivider(),
+                  const SizedBox(height: 16),
+                ],
+
+                Text(
+                  'Connect to an instance',
+                  style: theme.textTheme.titleMedium,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 8),
                 TextField(
                   key: const Key('setup.address'),
                   controller: _address,
@@ -112,31 +146,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                     state is SetupOfflineUnavailable) ...[
                   const SizedBox(height: 16),
                   _ProblemNotice(message: state.message ?? ''),
-                ],
-
-                // AF-03: offered only where it can work. On the web there is
-                // nothing here at all, and on a desktop or Android
-                // installation without the core there is nothing either.
-                if (instance.offlineAvailable) ...[
-                  const SizedBox(height: 24),
-                  const _OrDivider(),
-                  const SizedBox(height: 16),
-                  OutlinedButton.icon(
-                    key: const Key('setup.offline'),
-                    onPressed: state.isBusy
-                        ? null
-                        : ref
-                              .read(setupControllerProvider.notifier)
-                              .useOfflineMode,
-                    icon: const Icon(Icons.cloud_off_outlined),
-                    label: const Text('Use this device only'),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Your data stays on this computer. No instance, no network.',
-                    style: theme.textTheme.bodySmall,
-                    textAlign: TextAlign.center,
-                  ),
                 ],
 
                 // AF-04: the installation meant to work offline and cannot, so

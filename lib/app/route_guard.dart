@@ -32,9 +32,9 @@ String? resolveRedirect({
     return location == Routes.setup ? null : Routes.setup;
   }
 
-  final offline = instance.mode == AppMode.desktopOffline;
+  final offline = instance.mode == AppMode.local;
 
-  // A local account belongs to desktop offline mode (UC-06 … UC-08). Anywhere
+  // A local account belongs to local mode (UC-06 … UC-08). Anywhere
   // else its screens would create or recover an identity nothing signs in as.
   if (Routes.localAccount.contains(location)) {
     if (!offline) {

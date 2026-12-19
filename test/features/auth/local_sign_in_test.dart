@@ -165,7 +165,7 @@ void main() {
       expect(session, isA<SignedIn>());
       // Step 4: always the account owner. There is no administrator offline.
       expect((session as SignedIn).role, Role.accountOwner);
-      expect(session.mode, AppMode.desktopOffline);
+      expect(session.mode, AppMode.local);
       expect(await container.read(tokenStoreProvider).read(), token);
     });
 
@@ -262,7 +262,7 @@ void main() {
   });
 
   group('LocalSignInScreen', () {
-    testWidgets('Given a desktop offline installation '
+    testWidgets('Given a local installation '
         'When sign-in is shown '
         'Then no identity-provider path is offered (UC-07 main flow step 1)', (
       tester,

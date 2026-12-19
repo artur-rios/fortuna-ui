@@ -1,4 +1,4 @@
-/// Desktop offline mode, as a `dio` adapter (UC-02, FR-DA-01, FR-DA-02).
+/// Local mode, as a `dio` adapter (UC-02, FR-DA-01, FR-DA-02).
 ///
 /// The core mirrors the API's routes and answers in the API's own `DataOutput`
 /// envelope, so the cheapest correct way to make the two transports

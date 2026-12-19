@@ -160,7 +160,7 @@ void main() {
 
     testWidgets('Given an installation whose core loads '
         'When the screen is shown '
-        'Then desktop offline mode is offered', (tester) async {
+        'Then local mode is offered', (tester) async {
       await pumpSetup(
         tester,
         probe: FakeProbe((_) => reachable()),
@@ -168,6 +168,27 @@ void main() {
       );
 
       expect(find.byKey(const Key('setup.offline')), findsOneWidget);
+    });
+
+    testWidgets('Given the core loads '
+        'When setup is shown '
+        'Then "Use this device only" comes first and "Connect to an instance" '
+        'second', (tester) async {
+      await pumpSetup(
+        tester,
+        probe: FakeProbe((_) => reachable()),
+        core: CoreLibraryAvailability.available,
+      );
+
+      final local = tester.getTopLeft(find.byKey(const Key('setup.offline')));
+      final address = tester.getTopLeft(find.byKey(const Key('setup.address')));
+      expect(local.dy, lessThan(address.dy));
+      expect(find.text('Use this device only'), findsOneWidget);
+      expect(find.text('Connect to an instance'), findsOneWidget);
+      expect(
+        find.text('Your data stays on this device. No server, no network.'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('Given a core library that will not load '
@@ -213,7 +234,7 @@ void main() {
 
     testWidgets('Given offline mode is offered '
         'When it is chosen '
-        'Then the installation enters desktop offline mode', (tester) async {
+        'Then the installation enters local mode', (tester) async {
       final container = ProviderContainer(
         overrides: [
           appConfigProvider.overrideWithValue(
@@ -248,10 +269,7 @@ void main() {
       await tester.tap(find.byKey(const Key('setup.offline')));
       await tester.pumpAndSettle();
 
-      expect(
-        container.read(instanceConfigProvider).mode,
-        AppMode.desktopOffline,
-      );
+      expect(container.read(instanceConfigProvider).mode, AppMode.local);
     });
   });
 }

@@ -736,11 +736,11 @@ void main() {
   group('Local-account and two-factor screens are routed (#110)', () {
     const localOwner = SignedIn(
       role: Role.accountOwner,
-      mode: AppMode.desktopOffline,
+      mode: AppMode.local,
       subjectReference: 'local-1',
     );
 
-    testWidgets('Given desktop offline mode and no session '
+    testWidgets('Given local mode and no session '
         'When the application opens '
         'Then it offers the local account, not the connected sign-in '
         '(UC-07)', (tester) async {

@@ -36,7 +36,7 @@ class SettingsScreen extends ConsumerWidget {
     // UC-10: the owner's second factor, and not offline, where a local
     // account has none.
     final managesSecondFactor =
-        ref.watch(instanceConfigProvider).mode != AppMode.desktopOffline &&
+        ref.watch(instanceConfigProvider).mode != AppMode.local &&
         switch (ref.watch(sessionProvider)) {
           SignedIn(role: Role.accountOwner) => true,
           _ => false,

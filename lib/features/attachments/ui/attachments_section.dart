@@ -35,8 +35,7 @@ class AttachmentsSection extends ConsumerWidget {
     final controller = ref.read(
       attachmentActivityProvider(transactionId).notifier,
     );
-    final offline =
-        ref.watch(instanceConfigProvider).mode == AppMode.desktopOffline;
+    final offline = ref.watch(instanceConfigProvider).mode == AppMode.local;
     final canAdd = canAttach && !offline && !activity.isBusy;
 
     void add() => unawaited(controller.add());

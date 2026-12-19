@@ -57,7 +57,7 @@ class ApiClientFactory {
   final String baseUrl;
   final TokenStore tokenStore;
 
-  /// Set in desktop offline mode. When present, requests go to the in-process
+  /// Set in local mode. When present, requests go to the in-process
   /// core instead of the network — the same `dio`, a different way out of it
   /// (`UC-02`, `FR-DA-02`).
   final CoreDispatcher? offlineDispatcher;
@@ -273,13 +273,13 @@ Object? _decodedBody(Object? body) {
   }
 }
 
-/// The core dispatcher, in desktop offline mode only (`UC-02`).
+/// The core dispatcher, in local mode only (`UC-02`).
 ///
 /// `null` on every other transport, which is what makes the offline branch in
 /// [dioProvider] a single question rather than a mode flag threaded everywhere.
 final coreDispatcherProvider = Provider<CoreDispatcher?>((ref) {
   final instance = ref.watch(instanceConfigProvider);
-  if (instance.mode != AppMode.desktopOffline) return null;
+  if (instance.mode != AppMode.local) return null;
 
   final path = ref.watch(coreLibraryProbeProvider).libraryPath;
   if (path == null) return null;

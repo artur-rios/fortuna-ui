@@ -270,7 +270,7 @@ void main() {
       final session = container.read(sessionProvider);
       expect(session, isA<SignedIn>());
       expect((session as SignedIn).role, Role.accountOwner);
-      expect(session.mode, AppMode.desktopOffline);
+      expect(session.mode, AppMode.local);
     });
 
     test('Given the last recovery code is spent '

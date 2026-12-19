@@ -150,12 +150,12 @@ class SetupController extends Notifier<SetupState> {
     }
   }
 
-  /// Step 6 for desktop offline mode.
+  /// Step 6 for local mode.
   ///
   /// The option is not offered where it cannot work (`AF-03`), and this refuses
   /// it again rather than trusting that — the two checks are cheap and the
   /// failure they prevent is an application talking to nothing.
-  void useOfflineMode() {
+  Future<void> useLocalMode() async {
     final instance = ref.read(instanceConfigProvider);
 
     if (instance.offlineFailed) {
@@ -168,7 +168,7 @@ class SetupController extends Notifier<SetupState> {
       return;
     }
 
-    if (!ref.read(instanceConfigProvider.notifier).useOfflineMode()) {
+    if (!await ref.read(instanceConfigProvider.notifier).useLocalMode()) {
       state = const SetupOfflineUnavailable(
         'This installation cannot run offline. Connect to an instance '
         'instead.',

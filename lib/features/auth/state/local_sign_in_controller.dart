@@ -1,7 +1,7 @@
 /// Signing in to the desktop local account (UC-07).
 ///
 /// The identity-provider paths are not merely hidden here — they are absent.
-/// A desktop offline installation has no network to reach Heimdall or Google
+/// A local installation has no network to reach Heimdall or Google
 /// through, so offering either would be offering something that cannot work.
 ///
 /// `AF-03` is the one that needed thought. A local account genuinely has no
@@ -145,7 +145,7 @@ class LocalSignInController extends Notifier<LocalSignInState> {
                 // owner role. There is no administrator offline — there is no
                 // instance to administer.
                 role: Role.accountOwner,
-                mode: AppMode.desktopOffline,
+                mode: AppMode.local,
                 subjectReference: claims.subject,
               ),
             );

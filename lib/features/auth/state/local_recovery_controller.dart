@@ -179,7 +179,7 @@ class LocalRecoveryController extends Notifier<LocalRecoveryState> {
               token: value.token,
               session: SignedIn(
                 role: Role.accountOwner,
-                mode: AppMode.desktopOffline,
+                mode: AppMode.local,
                 subjectReference: claims.subject,
               ),
             );
