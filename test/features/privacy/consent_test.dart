@@ -436,6 +436,34 @@ void main() {
     );
 
     test('Given a local installation '
+        'When the consents load '
+        'Then none are asked of the core and none are listed', () async {
+      var asked = 0;
+      final container = containerWith(
+        consents: FakeConsents(
+          onList: () {
+            asked++;
+            return const Failure(
+              message: 'This is not available offline: GET /api/consents.',
+              kind: FailureKind.unavailableOffline,
+            );
+          },
+        ),
+        transport: Transport.ffi,
+        apiBaseUrl: '',
+      );
+      final controller = container.read(consentControllerProvider.notifier);
+
+      await controller.load();
+
+      expect(asked, 0);
+      final state = container.read(consentControllerProvider);
+      expect(state, isA<ConsentsReady>());
+      expect((state as ConsentsReady).consents, isEmpty);
+      expect(controller.permits('open-banking'), isFalse);
+    });
+
+    test('Given a local installation '
         'When the controller asks who controls the data '
         'Then it is the user (UC-42 AF-05)', () {
       final container = containerWith(
@@ -612,6 +640,29 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const Key('privacy.operatorNotice')), findsNothing);
+    });
+
+    testWidgets('Given a local installation '
+        'When the screen settles '
+        'Then it says local mode asks for no consents', (tester) async {
+      await pumpPrivacy(
+        tester,
+        consents: FakeConsents(
+          onList: () => const Failure(
+            message: 'This is not available offline: GET /api/consents.',
+            kind: FailureKind.unavailableOffline,
+          ),
+        ),
+        transport: Transport.ffi,
+      );
+
+      expect(
+        find.text(
+          'Local mode sends nothing anywhere, so it asks for no consents.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('privacy.retry')), findsNothing);
     });
 
     testWidgets('Given an outdated consent '
