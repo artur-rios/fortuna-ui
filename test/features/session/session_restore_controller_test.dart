@@ -1,15 +1,18 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fortuna_ui/core/bindings/core_library.dart';
 import 'package:fortuna_ui/core/config/app_config.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
+import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
 import 'package:fortuna_ui/features/session/data/session_repository.dart';
 import 'package:fortuna_ui/features/session/state/session_restore_controller.dart';
 
 import '../../core/session/token_claims_test.dart' show tokenWith;
+import '../../support/core_session_token.dart';
 
 /// A token store whose read always throws, for `AF-04`.
 class UnavailableTokenStore implements TokenStore {
@@ -61,7 +64,91 @@ ProviderContainer containerWith({
   return container;
 }
 
+/// A container in core local mode: no address, and a core that loads.
+ProviderContainer localContainerWith({
+  required TokenStore tokenStore,
+  required SessionRepository repository,
+}) {
+  final container = ProviderContainer(
+    overrides: [
+      appConfigProvider.overrideWithValue(
+        const AppConfig(
+          apiBaseUrl: '',
+          googleClientId: '',
+          transport: Transport.ffi,
+          databasePath: '',
+        ),
+      ),
+      preferencesStoreProvider.overrideWithValue(InMemoryPreferencesStore()),
+      coreLibraryProbeProvider.overrideWithValue(
+        const FixedCoreLibraryProbe(CoreLibraryAvailability.available),
+      ),
+      tokenStoreProvider.overrideWithValue(tokenStore),
+      sessionRepositoryProvider.overrideWithValue(repository),
+    ],
+  );
+  addTearDown(container.dispose);
+  return container;
+}
+
 void main() {
+  group('SessionRestoreController in core local mode', () {
+    test('Given a stored opaque core token the core still knows '
+        'When the session is restored '
+        'Then the core is asked, and a session is held as the account owner '
+        'with the local subject marker', () async {
+      final store = InMemoryTokenStore();
+      await store.write(coreSessionToken);
+      final repository = FakeSessionRepository(
+        const Success(VerifiedProfile(displayName: 'Local User')),
+      );
+      final container = localContainerWith(
+        tokenStore: store,
+        repository: repository,
+      );
+      expect(container.read(instanceConfigProvider).mode, AppMode.local);
+
+      await container.read(sessionRestoreProvider.notifier).restore();
+
+      expect(repository.calls, 1);
+      expect(
+        container.read(sessionRestoreProvider),
+        isA<SessionRestoreComplete>(),
+      );
+      final session = container.read(sessionProvider);
+      expect(session, isA<SignedIn>());
+      expect((session as SignedIn).role, Role.accountOwner);
+      expect(session.mode, AppMode.local);
+      expect(session.subjectReference, localSubjectReference);
+    });
+
+    test('Given a stored opaque core token the core has forgotten, as it '
+        'does at every shutdown or reload '
+        'When the session is restored '
+        'Then the token is discarded and the user signs in again', () async {
+      final store = InMemoryTokenStore();
+      await store.write(coreSessionToken);
+      final container = localContainerWith(
+        tokenStore: store,
+        repository: FakeSessionRepository(
+          const Failure(
+            message: 'Unauthorized.',
+            kind: FailureKind.unauthenticated,
+          ),
+        ),
+      );
+
+      await container.read(sessionRestoreProvider.notifier).restore();
+
+      expect(
+        container.read(sessionRestoreProvider),
+        isA<SessionRestoreComplete>(),
+      );
+      expect(container.read(sessionProvider), isA<SignedOut>());
+      expect(await store.read(), isNull);
+    });
+  });
+
   group('SessionRestoreController', () {
     test('Given a stored token the API confirms '
         'When the session is restored '

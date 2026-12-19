@@ -14,7 +14,7 @@ import 'package:fortuna_ui/features/auth/state/local_recovery_controller.dart';
 import 'package:fortuna_ui/features/auth/ui/local_recovery_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'sign_in_controller_test.dart' show tokenFor;
+import '../../support/core_session_token.dart';
 
 class FakeLocalAccounts implements LocalAccountRepository {
   FakeLocalAccounts({
@@ -78,23 +78,36 @@ class FakeLocalAccounts implements LocalAccountRepository {
   }
 }
 
+/// A recovery as the core answers it: its session token is opaque.
 Result<RecoveredLocalAccount> recovered({int remaining = 4}) => Success(
   RecoveredLocalAccount(
-    token: tokenFor(subject: 'local-1'),
+    token: coreSessionToken,
     remainingRecoveryCodes: remaining,
   ),
 );
 
-ProviderContainer containerWith(FakeLocalAccounts repository) {
+/// A container in core local mode, or, with [connected], pointed at an
+/// instance whose API serves its own local accounts.
+ProviderContainer containerWith(
+  FakeLocalAccounts repository, {
+  bool connected = false,
+}) {
   final container = ProviderContainer(
     overrides: [
       appConfigProvider.overrideWithValue(
-        const AppConfig(
-          apiBaseUrl: '',
-          googleClientId: '',
-          transport: Transport.ffi,
-          databasePath: '',
-        ),
+        connected
+            ? const AppConfig(
+                apiBaseUrl: 'https://fortuna.example',
+                googleClientId: '',
+                transport: Transport.http,
+                databasePath: '',
+              )
+            : const AppConfig(
+                apiBaseUrl: '',
+                googleClientId: '',
+                transport: Transport.ffi,
+                databasePath: '',
+              ),
       ),
       preferencesStoreProvider.overrideWithValue(InMemoryPreferencesStore()),
       coreLibraryProbeProvider.overrideWithValue(
@@ -154,7 +167,36 @@ const _newCodes = Success(
 
 void main() {
   group('LocalRecoveryController.recover', () {
-    test('Given the core answers with a session token this client cannot read '
+    test('Given core local mode '
+        'When recovery succeeds with the core\'s opaque session token '
+        'Then a session is held as the account owner with the local subject '
+        'marker (UC-08 step 4)', () async {
+      final container = containerWith(
+        FakeLocalAccounts(onRecover: (_, _, _) => recovered()),
+      );
+
+      await container
+          .read(localRecoveryControllerProvider.notifier)
+          .recover(
+            name: 'Local User',
+            recoveryCode: 'AAAA-1111',
+            newSecret: 'new-secret',
+          );
+
+      expect(
+        container.read(localRecoveryControllerProvider),
+        isA<LocalRecoveryRecovered>(),
+      );
+      final session = container.read(sessionProvider);
+      expect(session, isA<SignedIn>());
+      expect((session as SignedIn).role, Role.accountOwner);
+      expect(session.mode, AppMode.local);
+      expect(session.subjectReference, localSubjectReference);
+      expect(await container.read(tokenStoreProvider).read(), coreSessionToken);
+    });
+
+    test('Given a connected instance whose API answers with a session token '
+        'this client cannot read '
         'When recovery succeeds '
         'Then it is refused and no session is held', () async {
       final container = containerWith(
@@ -166,6 +208,7 @@ void main() {
             ),
           ),
         ),
+        connected: true,
       );
 
       await container

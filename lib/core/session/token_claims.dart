@@ -24,6 +24,16 @@ import 'package:meta/meta.dart';
 
 import 'session.dart';
 
+/// The subject reference of a local-account session, or `null` for a token
+/// this client cannot read.
+///
+/// A session the Fortuna core issued ([fromCore], the instance's local mode)
+/// carries an opaque token by design (fortuna-api `NFR-33`), so it is never
+/// parsed: its reference is [localSubjectReference]. A connected instance's
+/// API issues a JWT for its own local accounts, which is read as any other.
+String? localAccountSubject(String token, {required bool fromCore}) =>
+    fromCore ? localSubjectReference : TokenClaims.tryParse(token)?.subject;
+
 /// The claims carried by a session token, as far as the client cares.
 @immutable
 class TokenClaims {

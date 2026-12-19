@@ -72,6 +72,14 @@ final class ChallengePending extends SessionState {
   bool hasExpired({required DateTime now}) => now.isAfter(expiresAt);
 }
 
+/// The [SignedIn.subjectReference] of a session the Fortuna core issued.
+///
+/// The core's session token is opaque by design (fortuna-api `NFR-33`: it is
+/// kept only as a hash, in memory, until it expires or the core shuts down),
+/// so it names no subject. The reference is never read, and a local
+/// installation has one account, so a fixed marker stands in for it.
+const localSubjectReference = 'local';
+
 /// A verified session.
 @immutable
 final class SignedIn extends SessionState {

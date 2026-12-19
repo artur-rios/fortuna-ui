@@ -87,11 +87,18 @@ class SessionRestoreController extends Notifier<SessionRestoreState> {
       return;
     }
 
+    // In the instance's local mode the token is the core's, opaque by design
+    // (fortuna-api NFR-33): there is nothing in it to read, so only the core
+    // can say whether it still stands, and it forgets every session when it
+    // shuts down. Its session is always the account owner's.
+    final mode = ref.read(instanceConfigProvider).mode;
+    final fromCore = mode == AppMode.local;
+
     // AF-05, and a malformed token besides. Discarded rather than sent to the
     // API, since a token this client cannot read is one it could not act on
     // even if the API accepted it.
-    final claims = TokenClaims.tryParse(token);
-    if (claims == null) {
+    final claims = fromCore ? null : TokenClaims.tryParse(token);
+    if (!fromCore && claims == null) {
       await _discard(
         reason: 'The stored session could not be read. Please sign in again.',
       );
@@ -114,9 +121,9 @@ class SessionRestoreController extends Notifier<SessionRestoreState> {
                 // UC-01 resolved. The token's `fortuna_local` claim only says
                 // the identity is a local one, which is a consequence of the
                 // mode rather than a second opinion about it.
-                role: claims.role,
-                mode: ref.read(instanceConfigProvider).mode,
-                subjectReference: claims.subject,
+                role: claims?.role ?? Role.accountOwner,
+                mode: mode,
+                subjectReference: claims?.subject ?? localSubjectReference,
               ),
             );
         state = const SessionRestoreComplete();

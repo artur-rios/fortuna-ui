@@ -14,6 +14,7 @@ import 'package:fortuna_ui/features/auth/state/local_sign_in_controller.dart';
 import 'package:fortuna_ui/features/auth/ui/local_sign_in_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../support/core_session_token.dart';
 import '../setup/setup_screen_test.dart' show FakeStorageSafety;
 import 'sign_in_controller_test.dart' show tokenFor;
 
@@ -56,16 +57,28 @@ class FakeLocalAccounts implements LocalAccountRepository {
   }) async => const Failure(message: 'n/a', kind: FailureKind.serverError);
 }
 
-ProviderContainer containerWith(FakeLocalAccounts repository) {
+/// A container in core local mode, or, with [connected], pointed at an
+/// instance whose API serves its own local accounts.
+ProviderContainer containerWith(
+  FakeLocalAccounts repository, {
+  bool connected = false,
+}) {
   final container = ProviderContainer(
     overrides: [
       appConfigProvider.overrideWithValue(
-        const AppConfig(
-          apiBaseUrl: '',
-          googleClientId: '',
-          transport: Transport.ffi,
-          databasePath: '',
-        ),
+        connected
+            ? const AppConfig(
+                apiBaseUrl: 'https://fortuna.example',
+                googleClientId: '',
+                transport: Transport.http,
+                databasePath: '',
+              )
+            : const AppConfig(
+                apiBaseUrl: '',
+                googleClientId: '',
+                transport: Transport.ffi,
+                databasePath: '',
+              ),
       ),
       preferencesStoreProvider.overrideWithValue(InMemoryPreferencesStore()),
       coreLibraryProbeProvider.overrideWithValue(
@@ -150,13 +163,16 @@ void main() {
     );
 
     test('Given correct credentials '
-        'When the core authenticates them '
-        'Then a session is held carrying the account owner role '
-        '(UC-07 main flow)', () async {
-      final token = tokenFor(subject: 'local-1');
+        'When the core authenticates them with its opaque session token '
+        'Then a session is held carrying the account owner role and the local '
+        'subject marker (UC-07 main flow)', () async {
+      // The core's token carries no claims (fortuna-api NFR-33): the session
+      // is built from the mode, not read out of the token.
+      const token = coreSessionToken;
       final container = containerWith(
-        FakeLocalAccounts(onAuthenticate: (_, _) => Success(token)),
+        FakeLocalAccounts(onAuthenticate: (_, _) => const Success(token)),
       );
+      expect(container.read(instanceConfigProvider).mode, AppMode.local);
 
       await container
           .read(localSignInControllerProvider.notifier)
@@ -172,6 +188,7 @@ void main() {
       // Step 4: always the account owner. There is no administrator offline.
       expect((session as SignedIn).role, Role.accountOwner);
       expect(session.mode, AppMode.local);
+      expect(session.subjectReference, localSubjectReference);
       expect(await container.read(tokenStoreProvider).read(), token);
     });
 
@@ -247,12 +264,16 @@ void main() {
       }
     });
 
-    test('Given the core issues a token this client cannot read '
+    test('Given a connected instance whose API issues a token this client '
+        'cannot read '
         'When it is granted '
-        'Then no session is held', () async {
+        'Then no session is held, since only the core issues opaque '
+        'tokens', () async {
       final container = containerWith(
         FakeLocalAccounts(onAuthenticate: (_, _) => const Success('not-a-jwt')),
+        connected: true,
       );
+      expect(container.read(instanceConfigProvider).mode, isNot(AppMode.local));
 
       await container
           .read(localSignInControllerProvider.notifier)

@@ -94,6 +94,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Signing in to a local account, or recovering one, always failed against a real Fortuna core with "The core issued a
+  session this application could not read.": the app required a JWT, and the core issues an opaque session token by
+  design (fortuna-api NFR-33). In local mode the core's token is now taken as it is, for the account owner, and a
+  stored one is restored only when the core still knows it; the core forgets its sessions when it stops, so after a
+  restart or a reload the user signs in again. A connected instance's own local accounts are read as before.
 - An import started from the Import a file screen was always refused: the screen sent the file alone, and the API
   requires the holding it belongs to and, for a workbook, the columns that hold the date, the amount and the
   direction (#112). The screen now asks for them once a file is chosen: a credit card for a PDF invoice; an account

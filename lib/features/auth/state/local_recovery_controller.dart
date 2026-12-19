@@ -16,6 +16,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
 
+import '../../../core/config/instance_config.dart';
 import '../../../core/result/result.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
@@ -164,9 +165,14 @@ class LocalRecoveryController extends Notifier<LocalRecoveryState> {
         state = LocalRecoveryRefused(message);
 
       case Success<RecoveredLocalAccount>(:final value):
-        final claims = TokenClaims.tryParse(value.token);
+        // The core's token is opaque by design; only a connected API's is
+        // read.
+        final subject = localAccountSubject(
+          value.token,
+          fromCore: ref.read(instanceConfigProvider).mode == AppMode.local,
+        );
 
-        if (claims == null) {
+        if (subject == null) {
           state = const LocalRecoveryRefused(
             'The core issued a session this application could not read.',
           );
@@ -180,7 +186,7 @@ class LocalRecoveryController extends Notifier<LocalRecoveryState> {
               session: SignedIn(
                 role: Role.accountOwner,
                 mode: AppMode.local,
-                subjectReference: claims.subject,
+                subjectReference: subject,
               ),
             );
 

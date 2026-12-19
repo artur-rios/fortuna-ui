@@ -14,6 +14,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
 
+import '../../../core/config/instance_config.dart';
 import '../../../core/result/result.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
@@ -126,9 +127,14 @@ class LocalSignInController extends Notifier<LocalSignInState> {
         };
 
       case Success<String>(:final value):
-        final claims = TokenClaims.tryParse(value);
+        // The core's token is opaque by design; only a connected API's is
+        // read.
+        final subject = localAccountSubject(
+          value,
+          fromCore: ref.read(instanceConfigProvider).mode == AppMode.local,
+        );
 
-        if (claims == null) {
+        if (subject == null) {
           ref.read(sessionProvider.notifier).challengeAbandoned();
           state = const LocalSignInUnusable(
             'The core issued a session this application could not read.',
@@ -146,7 +152,7 @@ class LocalSignInController extends Notifier<LocalSignInState> {
                 // instance to administer.
                 role: Role.accountOwner,
                 mode: AppMode.local,
-                subjectReference: claims.subject,
+                subjectReference: subject,
               ),
             );
         state = const LocalSignInDone();
