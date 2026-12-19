@@ -113,10 +113,17 @@ Future<void> preparePlatformDirectories() => platformPrepareDirectories();
 ///
 /// [locatedAt] is the path the library was found at, or `null` when the search
 /// found nothing. [open] attempts to load it and reports whether that worked.
+///
+/// [locatedByLoader] says [locatedAt] is a bare name for the platform's loader
+/// to search for (Android, where the core sits in the APK's native library
+/// directory), not a file found on disk. Then a failed open is the loader not
+/// finding it — an APK built without the core, which is [absent] — since the
+/// APK carries no ABI the core is not built for.
 CoreLibraryAvailability classifyCoreLibrary({
   required bool platformSupportsOffline,
   required String? locatedAt,
   required bool Function(String path) open,
+  bool locatedByLoader = false,
 }) {
   if (!platformSupportsOffline) {
     return CoreLibraryAvailability.unsupportedPlatform;
@@ -124,8 +131,9 @@ CoreLibraryAvailability classifyCoreLibrary({
   if (locatedAt == null || locatedAt.isEmpty) {
     return CoreLibraryAvailability.absent;
   }
-  return open(locatedAt)
-      ? CoreLibraryAvailability.available
+  if (open(locatedAt)) return CoreLibraryAvailability.available;
+  return locatedByLoader
+      ? CoreLibraryAvailability.absent
       : CoreLibraryAvailability.failedToLoad;
 }
 

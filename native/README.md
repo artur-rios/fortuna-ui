@@ -45,8 +45,9 @@ native library directory.
 
 ## Which core the builds ship
 
-`CORE_VERSION` names the fortuna-api commit (or tag) every build's core is
-built from: its first line that is not a `#` comment. `ci/fetch-core.sh
+`CORE_VERSION` names the fortuna-api commit (its full 40-character sha) or tag
+every build's core is built from: its first line that is not a `#` comment. A
+branch name is refused, as it would build whatever the branch holds that day. `ci/fetch-core.sh
 <linux|android> <destination>` fetches fortuna-api at that version and builds the
 library — a release build of the crate for Linux, fortuna-api's own
 `ci/native-android.sh` for Android — installing a pinned Rust when the machine has

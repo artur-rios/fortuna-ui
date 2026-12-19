@@ -114,8 +114,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                   _ProblemNotice(message: state.message ?? ''),
                 ],
 
-                // AF-03: offered only where it can work. On the web and on
-                // Android there is nothing here at all, and on a desktop
+                // AF-03: offered only where it can work. On the web there is
+                // nothing here at all, and on a desktop or Android
                 // installation without the core there is nothing either.
                 if (instance.offlineAvailable) ...[
                   const SizedBox(height: 24),

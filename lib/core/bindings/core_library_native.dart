@@ -60,6 +60,7 @@ class NativeCoreLibraryProbe implements CoreLibraryProbe {
     platformSupportsOffline:
         Platform.isWindows || Platform.isLinux || Platform.isAndroid,
     locatedAt: locate(),
+    locatedByLoader: Platform.isAndroid,
     open: tryOpen,
   );
 
@@ -74,7 +75,7 @@ class NativeCoreLibraryProbe implements CoreLibraryProbe {
   /// in `lib/<abi>/`, the installer puts it in the app's native library
   /// directory, which is not readable as a path from here, and the loader
   /// searches it for a bare name. Whether it is really there is [tryOpen]'s
-  /// answer.
+  /// answer, and a failed open there means it is not (`absent`).
   static String? locate() {
     if (Platform.isAndroid) {
       return coreLibraryFileName(isWindows: false);

@@ -89,6 +89,23 @@ void main() {
       expect(availability.canRunOffline, isTrue);
     });
 
+    test('Given Android and an APK that does not carry the core '
+        'When the core library is classified '
+        'Then the mode is absent rather than broken (UC-01 AF-03)', () {
+      // The bare name is handed to the loader, not found on disk, so a
+      // failed open is the loader not finding it: an APK built without the
+      // core (`flutter run`, a plain `flutter build apk`), not a broken one.
+      final availability = classifyCoreLibrary(
+        platformSupportsOffline: true,
+        locatedAt: 'libfortuna_core.so',
+        locatedByLoader: true,
+        open: neverOpens,
+      );
+
+      expect(availability, CoreLibraryAvailability.absent);
+      expect(availability.isFailure, isFalse);
+    });
+
     test('Given an unsupported platform '
         'When it is classified '
         'Then loading is never attempted', () {

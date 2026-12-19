@@ -11,9 +11,9 @@
 #
 # fortuna-api is fetched (shallow, that one commit) from FORTUNA_API_URL, default: GitHub's read-only mirror of
 # fortuna-api, which is public, as ci/header-drift.sh does. FORTUNA_API_DIR names a checkout that already exists and is
-# used as it is, without fetching (for a run by hand); a warning says when it is not at CORE_VERSION. The clone is made
+# used without fetching (for a run by hand); it must be checked out at CORE_VERSION, or this fails. The clone is made
 # under build/, in the workspace and not in /tmp, because the Android build unpacks its NDK (about 1.8 GB) inside it;
-# it is removed when this ends.
+# it is removed when this ends, as is the rustup installer.
 #
 # The release image (ghcr.io/cirruslabs/flutter) carries no Rust. When cargo (or, for Android, rustup) is missing,
 # rustup is installed from its pinned, checksummed installer with the pinned toolchain (the one fortuna-api's
@@ -47,11 +47,40 @@ case "$destination" in
   *) destination=$root/$destination ;;
 esac
 
-# The first line of native/CORE_VERSION that is not a comment or blank: a fortuna-api commit or tag.
+# Temporary directories, under build/ in the workspace, removed when this ends.
+cleanup=()
+trap 'rm -rf "${cleanup[@]}"' EXIT
+scratch() {
+  mkdir -p "$root/build"
+  mktemp -d "$root/build/$1.XXXXXX"
+}
+
+# The first line of native/CORE_VERSION that is not a comment or blank: a full fortuna-api commit sha or a tag. A
+# branch name is refused: it would build whatever that branch holds when the build runs.
 core_version=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' -e '/^$/d' native/CORE_VERSION | head -n 1)
 if [ -z "$core_version" ]; then
   echo "ci/fetch-core.sh: native/CORE_VERSION names no fortuna-api version" >&2
   exit 1
+fi
+
+# The commit CORE_VERSION names: itself when it is a sha, the commit its tag points to otherwise. In a checkout named
+# by FORTUNA_API_DIR the tag is looked up there; otherwise on FORTUNA_API_URL.
+if [[ "$core_version" =~ ^[0-9a-f]{40}$ ]]; then
+  expected=$core_version
+elif [ -n "${FORTUNA_API_DIR:-}" ]; then
+  expected=$(git -C "$FORTUNA_API_DIR" rev-parse --verify --quiet "refs/tags/$core_version^{commit}") || {
+    echo "ci/fetch-core.sh: native/CORE_VERSION '$core_version' is neither a 40-character commit sha nor a tag of $FORTUNA_API_DIR" >&2
+    exit 1
+  }
+else
+  # An annotated tag is listed twice, the second time peeled (^{}) to its commit, which is the one wanted.
+  tags=$(git ls-remote --tags "$FORTUNA_API_URL" "refs/tags/$core_version" "refs/tags/$core_version^{}")
+  expected=$(awk -v tag="refs/tags/$core_version" '$2 == tag "^{}" { peeled = $1 } $2 == tag { plain = $1 }
+    END { print (peeled != "" ? peeled : plain) }' <<<"$tags")
+  if [ -z "$expected" ]; then
+    echo "ci/fetch-core.sh: native/CORE_VERSION '$core_version' is neither a 40-character commit sha nor a tag of $FORTUNA_API_URL" >&2
+    exit 1
+  fi
 fi
 
 # ---- Rust ----
@@ -59,36 +88,39 @@ export CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}
 export PATH="$CARGO_HOME/bin:$PATH"
 if ! command -v cargo >/dev/null || { [ "$platform" = android ] && ! command -v rustup >/dev/null; }; then
   echo "ci/fetch-core.sh: installing Rust $RUST_TOOLCHAIN (rustup $RUSTUP_VERSION)"
-  rustup_work=$(mktemp -d)
+  rustup_work=$(scratch rustup)
+  cleanup+=("$rustup_work")
   curl --fail --silent --show-error --location --retry 3 -o "$rustup_work/rustup-init" \
     "https://static.rust-lang.org/rustup/archive/$RUSTUP_VERSION/x86_64-unknown-linux-gnu/rustup-init"
   if ! echo "$RUSTUP_INIT_SHA256  $rustup_work/rustup-init" | sha256sum --check --strict --status; then
     echo "ci/fetch-core.sh: rustup-init does not match its pinned checksum" >&2
-    rm -rf "$rustup_work"
     exit 1
   fi
   chmod +x "$rustup_work/rustup-init"
   "$rustup_work/rustup-init" -y --no-modify-path --profile minimal --default-toolchain "$RUST_TOOLCHAIN"
-  rm -rf "$rustup_work"
 fi
 export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-${YGG_CPUS:-4}}
 cargo --version
 
 # ---- fortuna-api at CORE_VERSION ----
-api_dir=${FORTUNA_API_DIR:-}
-if [ -z "$api_dir" ]; then
-  mkdir -p build
-  api_dir=$(mktemp -d "$root/build/fortuna-api.XXXXXX")
-  trap 'rm -rf "$api_dir"' EXIT
+# The clone is made under build/, in the workspace and not in /tmp, because the Android build unpacks its NDK there.
+if [ -z "${FORTUNA_API_DIR:-}" ]; then
+  api_dir=$(scratch fortuna-api)
+  cleanup+=("$api_dir")
   git -C "$api_dir" init --quiet
-  git -C "$api_dir" fetch --quiet --depth 1 "$FORTUNA_API_URL" "$core_version"
+  if [ "$expected" = "$core_version" ]; then
+    git -C "$api_dir" fetch --quiet --depth 1 "$FORTUNA_API_URL" "$core_version"
+  else
+    git -C "$api_dir" fetch --quiet --depth 1 "$FORTUNA_API_URL" "refs/tags/$core_version"
+  fi
   git -C "$api_dir" checkout --quiet FETCH_HEAD
 else
-  api_dir=$(cd "$api_dir" && pwd)
+  api_dir=$(cd "$FORTUNA_API_DIR" && pwd)
 fi
 head=$(git -C "$api_dir" rev-parse HEAD)
-if [ -n "${FORTUNA_API_DIR:-}" ] && [ "$head" != "$(git -C "$api_dir" rev-parse "$core_version^{commit}" 2>/dev/null)" ]; then
-  echo "ci/fetch-core.sh: warning: $api_dir is at $head, not at CORE_VERSION $core_version" >&2
+if [ "$head" != "$expected" ]; then
+  echo "ci/fetch-core.sh: $api_dir is at $head, not at CORE_VERSION $core_version ($expected)" >&2
+  exit 1
 fi
 echo "ci/fetch-core.sh: the core for $platform from fortuna-api $head"
 
