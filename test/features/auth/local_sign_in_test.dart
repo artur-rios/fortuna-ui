@@ -493,6 +493,30 @@ void main() {
       expect(find.byKey(const Key('auth.webRisk')), findsNothing);
     });
 
+    testWidgets('Given web local mode '
+        'When the local sign-in is shown '
+        'Then it does not say the installation works offline', (tester) async {
+      // The web app is loaded from its server, so it cannot start offline.
+      await pumpScreen(tester, FakeLocalAccounts(), isWeb: true);
+
+      expect(find.textContaining('works offline'), findsNothing);
+      expect(find.textContaining('never leaves'), findsNothing);
+    });
+
+    testWidgets('Given native local mode '
+        'When the local sign-in is shown '
+        'Then it says the installation works offline', (tester) async {
+      await pumpScreen(tester, FakeLocalAccounts());
+
+      expect(
+        find.text(
+          'This installation works offline. Your data never leaves '
+          'this computer.',
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('Given web local mode and a browser whose storage request '
         'fails '
         'When the user signs in, twice '

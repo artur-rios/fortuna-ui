@@ -118,18 +118,19 @@ class _LocalSignInScreenState extends ConsumerState<LocalSignInScreen> {
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 8),
-                Text(
-                  'This installation works offline. Your data never leaves '
-                  'this computer.',
-                  style: theme.textTheme.bodySmall,
-                  textAlign: TextAlign.center,
-                ),
                 // FR-CF-16: a web build without an address lands here in
-                // local mode without having passed setup's statement.
-                if (isWeb) ...[
-                  const SizedBox(height: 8),
-                  const WebRiskStatement(key: Key('auth.webRisk')),
-                ],
+                // local mode without having passed setup's statement. The web
+                // app is loaded from its server, so it never says it works
+                // offline.
+                if (isWeb)
+                  const WebRiskStatement(key: Key('auth.webRisk'))
+                else
+                  Text(
+                    'This installation works offline. Your data never leaves '
+                    'this computer.',
+                    style: theme.textTheme.bodySmall,
+                    textAlign: TextAlign.center,
+                  ),
                 const SizedBox(height: 24),
 
                 // AF-04: nothing to sign in to, so creation is what is offered.

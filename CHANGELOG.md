@@ -14,7 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   keeps its database, `fortuna.db`, in the browser. The browser downloads it only in local mode. Setup offers "Use
   this device only" and says under it that the data stays in this browser and can be deleted with the site's data
   (or by Safari after 7 days unused); the local sign-in and account creation say the same, since a web build without
-  an address starts there, in local mode, without passing setup. A build with an address still opens connected, and
+  an address starts there, in local mode, without passing setup. There the local sign-in does not say the installation
+  works offline, since the web app needs the network to load. A build with an address still opens connected, and
   its sign-in offers "Use this device only".
 - Local mode on the web runs in one tab at a time: while another tab holds the core, every screen says Fortuna is
   open in another tab, with "Try again". Where the browser gives the core no storage (a private window), every screen
