@@ -7,6 +7,8 @@
 /// writes.
 library;
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
 
@@ -175,13 +177,15 @@ class InstanceConfigController extends Notifier<InstanceConfig> {
   /// by a caller that skipped the check (`AF-03`, `AF-04`).
   ///
   /// On the web it first asks the browser to keep this site's storage
-  /// (`FR-CF-13`), while the choice is still the user's gesture. A refusal
-  /// does not stop local mode: Privacy shows whether it was granted.
+  /// (`FR-CF-13`), while the choice is still the user's gesture. It does not
+  /// wait for the answer: Firefox answers only when the user does, and a
+  /// dismissed prompt never answers. A refusal does not stop local mode
+  /// either: Privacy shows whether it was granted.
   Future<bool> useLocalMode() async {
     if (!state.offlineAvailable) return false;
 
     if (ref.read(isWebProvider)) {
-      await ref.read(persistentStorageRequestProvider).request();
+      unawaited(ref.read(persistentStorageRequestProvider).request());
     }
 
     await ref

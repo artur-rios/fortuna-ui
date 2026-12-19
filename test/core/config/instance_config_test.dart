@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/bindings/core_library.dart';
@@ -5,6 +7,7 @@ import 'package:fortuna_ui/core/config/app_config.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
+import 'package:fortuna_ui/core/web/storage_safety.dart';
 
 class _OrderedStore extends InMemoryPreferencesStore {
   final List<String> calls = [];
@@ -20,6 +23,24 @@ class _OrderedStore extends InMemoryPreferencesStore {
     calls.add('remove ${key.name}');
     return super.remove(key);
   }
+}
+
+/// A browser whose persistent-storage prompt stays open: Firefox's, when the
+/// user dismisses the panel without answering it.
+class _UnansweredStorageSafety implements StorageSafety {
+  var requested = 0;
+
+  @override
+  Future<bool> requestPersistentStorage() {
+    requested++;
+    return Completer<bool>().future;
+  }
+
+  @override
+  Future<bool> isStoragePersistent() async => false;
+
+  @override
+  Future<({int usage, int quota})?> storageEstimate() async => null;
 }
 
 void main() {
@@ -379,6 +400,35 @@ void main() {
 
       expect(entered, isFalse);
       expect(await preferences.read(PreferenceKey.instanceMode), isNull);
+    });
+
+    test('Given the web and a persistent-storage prompt the user never answers '
+        'When local mode is chosen '
+        'Then local mode is entered without waiting for the answer', () async {
+      final preferences = InMemoryPreferencesStore();
+      final storage = _UnansweredStorageSafety();
+      final container = ProviderContainer(
+        overrides: [
+          appConfigProvider.overrideWithValue(http),
+          preferencesStoreProvider.overrideWithValue(preferences),
+          coreLibraryProbeProvider.overrideWithValue(
+            const FixedCoreLibraryProbe(CoreLibraryAvailability.available),
+          ),
+          isWebProvider.overrideWithValue(true),
+          storageSafetyProvider.overrideWithValue(storage),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final entered = await container
+          .read(instanceConfigProvider.notifier)
+          .useLocalMode()
+          .timeout(const Duration(seconds: 1));
+
+      expect(entered, isTrue);
+      expect(storage.requested, 1);
+      expect(container.read(instanceConfigProvider).mode, AppMode.local);
+      expect(await preferences.read(PreferenceKey.instanceMode), 'local');
     });
   });
 
