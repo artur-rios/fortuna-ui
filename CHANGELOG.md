@@ -21,6 +21,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `fortuna_core.dll` beside the executable, in the APK under `lib/<abi>/`), built from the fortuna-api version
   `native/CORE_VERSION` names by `ci/fetch-core.sh` and the `Release Windows` workflow. The release build fails if
   the APK or the Linux archive comes out without it.
+- The web zip of a release and the web image ship the Fortuna core for the web (`core/worker.js`,
+  `core/fortuna_core.js` and `core/fortuna_core_bg.wasm`), built from the fortuna-api version `native/CORE_VERSION`
+  names by `ci/fetch-core.sh web` and the Dockerfile's `core` stage. The release build fails if the zip comes out
+  without it, and the image answers a core file it does not hold with a 404, never with the app's page.
 - In desktop offline mode a file import reaches the core: the form's fields travel with the file as base64 in the
   request's JSON body, as the native core reads them, so Excel workbooks and PDF invoices import offline with a core
   that implements them (fortuna-api #200). An upload of more than one file is refused offline with the reason.

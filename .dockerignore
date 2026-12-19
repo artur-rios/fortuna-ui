@@ -1,5 +1,6 @@
 # Only what `flutter build web` reads goes into the build context:
-# pubspec.*, lib/, web/, packages/ and the Docker files.
+# pubspec.*, lib/, web/, packages/ and the Docker files, and what the core
+# stage reads: ci/fetch-core.sh and native/CORE_VERSION.
 # native/ holds the FFI core headers for desktop offline mode; the web
 # build resolves dart:ffi imports to their unsupported stubs instead.
 
@@ -41,8 +42,10 @@ swagger_parser.yaml
 config/local.json
 *.log
 
-# The pipeline: checks, release build, their data
+# The pipeline: checks, release build, their data. The core stage builds the
+# web core with ci/fetch-core.sh at native/CORE_VERSION, so those two stay.
 ci
+!ci/fetch-core.sh
 dist
 yggdrasil.yml
 renovate.json
@@ -51,6 +54,10 @@ renovate.json
 Dockerfile
 .dockerignore
 
-# Desktop-only FFI core and its binding generator config
+# Desktop-only FFI core and its binding generator config (CORE_VERSION is the
+# core stage's), and a web core fetched by hand into web/: the image's comes
+# from the core stage
 native
+!native/CORE_VERSION
 ffigen.yaml
+web/core

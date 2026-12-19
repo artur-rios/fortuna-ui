@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 # Builds the Fortuna core (fortuna-api's native/fortuna-core) at the version native/CORE_VERSION names, and copies
-# the library into a directory of this repository's builds. Called by ci/release-build.sh; it can be run by hand.
+# the library into a directory of this repository's builds. Called by ci/release-build.sh and the Dockerfile; it can
+# be run by hand.
 #
 #   ci/fetch-core.sh linux   <destination>   <destination>/libfortuna_core.so
 #   ci/fetch-core.sh android <destination>   <destination>/{arm64-v8a,x86_64}/libfortuna_core.so (a jniLibs layout)
+#   ci/fetch-core.sh web     <destination>   <destination>/{worker.js,fortuna_core.js,fortuna_core_bg.wasm}
 #
 # A relative destination is taken from the repository's root. The Linux library is a plain release build of the
 # crate; the Android ones are what fortuna-api's own ci/native-android.sh builds and verifies (a pinned NDK, cargo-ndk,
-# 16 KB page alignment), run from the cloned checkout, so the app ships exactly what that check builds.
+# 16 KB page alignment), run from the cloned checkout, so the app ships exactly what that check builds. The web files
+# are what fortuna-api's ci/native-web.sh build writes (the core for wasm32 through wasm-bindgen, shrunk by wasm-opt,
+# its size budget checked, and the worker that runs it); the web app serves them under core/, so the build puts
+# them in web/core/ (git-ignored) before `flutter build web`.
 #
 # fortuna-api is fetched (shallow, that one commit) from FORTUNA_API_URL, default: GitHub's read-only mirror of
 # fortuna-api, which is public, as ci/header-drift.sh does. FORTUNA_API_DIR names a checkout that already exists and is
@@ -18,7 +23,9 @@
 # The release image (ghcr.io/cirruslabs/flutter) carries no Rust. When cargo (or, for Android, rustup) is missing,
 # rustup is installed from its pinned, checksummed installer with the pinned toolchain (the one fortuna-api's
 # native-build check runs in, rust:1.99.1), into CARGO_HOME and RUSTUP_HOME (default: under $HOME), and put on PATH.
-# Cargo runs CARGO_BUILD_JOBS jobs (default: YGG_CPUS, or 4).
+# Cargo runs CARGO_BUILD_JOBS jobs (default: YGG_CPUS, or 4). For the web, ci/native-web.sh installs what it needs
+# itself, at its own pins: Rust the same way, the wasm32 target, wasm-bindgen-cli, binaryen's wasm-opt, and clang,
+# lld and llvm with apt, which needs root when clang is missing (the release agent and the Dockerfile run as root).
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 root=$PWD
@@ -32,14 +39,14 @@ RUST_TOOLCHAIN=1.99.1
 FORTUNA_API_URL=${FORTUNA_API_URL:-https://github.com/artur-rios/fortuna-api.git}
 
 usage() {
-  echo "usage: ci/fetch-core.sh <linux|android> <destination>" >&2
+  echo "usage: ci/fetch-core.sh <linux|android|web> <destination>" >&2
   exit 2
 }
 [ $# -eq 2 ] || usage
 platform=$1
 destination=$2
 case "$platform" in
-  linux | android) ;;
+  linux | android | web) ;;
   *) usage ;;
 esac
 case "$destination" in
@@ -84,9 +91,15 @@ else
 fi
 
 # ---- Rust ----
+# For the web nothing is installed here: ci/native-web.sh installs its own Rust, at the same pins (below).
 export CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}
 export PATH="$CARGO_HOME/bin:$PATH"
-if ! command -v cargo >/dev/null || { [ "$platform" = android ] && ! command -v rustup >/dev/null; }; then
+needs_rust=false
+case "$platform" in
+  linux) command -v cargo >/dev/null || needs_rust=true ;;
+  android) { command -v cargo >/dev/null && command -v rustup >/dev/null; } || needs_rust=true ;;
+esac
+if $needs_rust; then
   echo "ci/fetch-core.sh: installing Rust $RUST_TOOLCHAIN (rustup $RUSTUP_VERSION)"
   rustup_work=$(scratch rustup)
   cleanup+=("$rustup_work")
@@ -100,7 +113,7 @@ if ! command -v cargo >/dev/null || { [ "$platform" = android ] && ! command -v 
   "$rustup_work/rustup-init" -y --no-modify-path --profile minimal --default-toolchain "$RUST_TOOLCHAIN"
 fi
 export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-${YGG_CPUS:-4}}
-cargo --version
+[ "$platform" = web ] || cargo --version
 
 # ---- fortuna-api at CORE_VERSION ----
 # The clone is made under build/, in the workspace and not in /tmp, because the Android build unpacks its NDK there.
@@ -140,5 +153,9 @@ case "$platform" in
       cp "$crate/target/android/jniLibs/$abi/libfortuna_core.so" "$destination/$abi/libfortuna_core.so"
       ls -l "$destination/$abi/libfortuna_core.so"
     done
+    ;;
+  web)
+    # Writes the three files into the destination and fails over the size budget.
+    bash "$api_dir/ci/native-web.sh" build "$destination"
     ;;
 esac
