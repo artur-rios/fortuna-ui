@@ -78,21 +78,21 @@ void main() {
       expect(result, CoreLibraryAvailability.absent);
     });
 
-    test('GivenTheHeadRequestHangs_WhenProbed_ThenItIsAbsent', () async {
+    test('GivenTheHeadRequestHangs_WhenProbed_ThenItIsUnreachable', () async {
       final result = await probeWebCore(
         supported: true,
         head: (_) => Completer<WebCoreHead>().future,
         timeout: const Duration(milliseconds: 10),
       );
-      expect(result, CoreLibraryAvailability.absent);
+      expect(result, CoreLibraryAvailability.unreachable);
     });
 
-    test('GivenTheHeadRequestThrows_WhenProbed_ThenItIsAbsent', () async {
+    test('GivenTheHeadRequestThrows_WhenProbed_ThenItIsUnreachable', () async {
       final result = await probeWebCore(
         supported: true,
         head: (_) async => throw Exception('offline'),
       );
-      expect(result, CoreLibraryAvailability.absent);
+      expect(result, CoreLibraryAvailability.unreachable);
     });
   });
 

@@ -175,11 +175,22 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                   _ProblemNotice(message: state.message ?? ''),
                 ],
 
+                // The web core could not be reached in time: a connection
+                // problem, not a broken installation, so it says what to try.
+                if (instance.offlineUnreachable) ...[
+                  const SizedBox(height: 24),
+                  const _ProblemNotice(
+                    message:
+                        'Local mode could not start: Fortuna could not reach '
+                        'its local core in time. Check your connection, then '
+                        'reload the page.',
+                  ),
+                ]
                 // AF-04: the installation meant to work offline and cannot (a
                 // core that will not load, or a remembered local mode that
                 // could not start), so it says so — and the connected paths
                 // above remain on offer.
-                if (instance.offlineFailed) ...[
+                else if (instance.offlineFailed) ...[
                   const SizedBox(height: 24),
                   const _ProblemNotice(
                     message:

@@ -278,6 +278,56 @@ void main() {
       expect(find.byKey(const Key('setup.offline')), findsNothing);
     });
 
+    testWidgets('Given local mode chosen earlier and a web core that could '
+        'not be reached in time '
+        'When the app starts on setup '
+        'Then it says to check the connection and reload, not that the core '
+        'could not be loaded', (tester) async {
+      final preferences = InMemoryPreferencesStore();
+      await preferences.write(PreferenceKey.instanceMode, 'local');
+      final container = ProviderContainer(
+        overrides: [
+          appConfigProvider.overrideWithValue(
+            const AppConfig(
+              apiBaseUrl: '',
+              googleClientId: '',
+              transport: Transport.http,
+              databasePath: '',
+            ),
+          ),
+          preferencesStoreProvider.overrideWithValue(preferences),
+          coreLibraryProbeProvider.overrideWithValue(
+            const FixedCoreLibraryProbe(CoreLibraryAvailability.unreachable),
+          ),
+          instanceProbeProvider.overrideWithValue(
+            FakeProbe((_) => reachable()),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(instanceConfigProvider.notifier).restore();
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: SetupScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          'Local mode could not start: Fortuna could not reach its local core '
+          'in time. Check your connection, then reload the page.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('could not be loaded'), findsNothing);
+      expect(find.byKey(const Key('setup.connect')), findsOneWidget);
+      // Nothing was forgotten: a reload that reaches the core is local again.
+      expect(await preferences.read(PreferenceKey.instanceMode), 'local');
+    });
+
     testWidgets('Given a reachable, compatible instance '
         'When connect is pressed '
         'Then the address is persisted and the instance resolves '
