@@ -149,6 +149,15 @@ the API, which holds the data; what follows is what a client owes.
 | **BR-41** | The application offers the user a way to take all of their data, and a way to erase their account — each reachable from the interface without contacting anyone. | A right that requires an email to exercise is a right most people never exercise. |
 | **BR-42** | Erasure is presented as irreversible and confirmed explicitly, and is never dressed as the ordinary two-stage deletion of a record. The application states what survives — the audit trail, which no longer identifies the user. | A user who confirms an erasure believing it is recoverable has not consented to what happened. |
 
+### Plans and billing
+
+| # | Rule | Rationale |
+| --- | --- | --- |
+| **BR-43** | Only keeping the data on the server and Open Finance are paid. The application limits nothing else, in any mode, and shows no plan, price or notice where the instance takes no payments. | The whole app is free on the device; a self-hosted instance is free. |
+| **BR-44** | Payment happens only on Moneta's hosted pages, opened in the browser at the address the API answers. The application handles no card detail, sends Moneta nothing, and learns a subscription's state only from the API. | Card details never touch Fortuna, and BR-39 holds: the application's data goes only to the Fortuna API. |
+| **BR-45** | The prices shown are the ones the instance reports from Moneta's catalogue, never written into the application. | The owner changes prices in one place. |
+| **BR-46** | Data moves between the device and the server whole, through the personal-data archive; whichever copy is replaced is first saved as an archive where the user chooses, and nothing is merged. | Nobody loses data when they subscribe, join a device, subscribe again or stop paying. |
+
 ## Validation Constraints
 
 Client-side validation mirrors the API's, to fail fast in the form rather than in a round trip. The
