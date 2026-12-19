@@ -140,7 +140,7 @@ graph LR
 | **Description** | Establish which Fortuna instance this installation talks to and in which of the three shapes it runs, so that every later use case has somewhere to send its requests |
 | **Preconditions** | The application has started |
 | **Postconditions** | The instance address and mode are resolved and persisted; the sign-in paths the mode supports are the ones offered |
-| **Requirements** | FR-CF-01, FR-CF-02, FR-CF-03, FR-CF-04, FR-CF-05, FR-CF-06, FR-CF-07, FR-CF-08, FR-CF-11, FR-DA-01, FR-DA-02, FR-DA-03 |
+| **Requirements** | FR-CF-01, FR-CF-02, FR-CF-03, FR-CF-04, FR-CF-05, FR-CF-06, FR-CF-07, FR-CF-08, FR-CF-11, FR-CF-12, FR-CF-13, FR-CF-14, FR-CF-15, FR-CF-16, NFR-22, FR-DA-01, FR-DA-02, FR-DA-03 |
 
 **Main Flow**
 
@@ -158,13 +158,16 @@ graph LR
 | --- | --- | --- |
 | AF-01 | The supplied address is not a well-formed URL | Rejected in the form, before any request is attempted |
 | AF-02 | The instance is unreachable at the supplied address | The system reports it as unreachable and keeps the user on the setup screen; the address is not persisted |
-| AF-03 | Local mode is chosen on a target that cannot support it | The option is not offered at all on the web, and not offered on a Windows, Linux or Android installation without the core library |
+| AF-03 | Local mode is chosen on a target that cannot support it | The option is not offered on a browser without Web Workers, WebAssembly or OPFS, nor on a Windows, Linux or Android installation without the core library |
 | AF-04 | The core library is present but fails to load | The system reports that offline mode is unavailable in this installation, and offers the connected paths instead |
 | AF-05 | The instance is reachable but reports an incompatible version | The system presents the incompatibility and refuses to proceed rather than failing later in an unrelated screen |
 | AF-06 | The connection is lost after configuration, outside desktop offline mode | The system reports a lost connection as such, and does not serve cached data as though it were current |
 | AF-07 | In local mode, on the local sign-in or the local account creation screen, the user chooses "Use a server instead" | The system presents the setup screen, where "Connect to an instance" is offered; connecting to an instance forgets the stored local mode, so the next start is self-hosted |
 | AF-08 | On the server sign-in, where the core library loads, the user chooses "Use this device only" | The system switches to local mode as the setup screen's "Use this device only" does, stores it so the next start opens in it, and presents the local sign-in. The option is not offered where the core library does not load (AF-03) |
 | AF-09 | Local mode was chosen earlier and, at start-up, the core library no longer loads or is no longer found | The system does not fall back to a stored or build-time address; it presents the setup screen with the notice that local mode could not start, and offers the connected paths |
+| AF-10 | On the web, local mode is chosen and the browser supports Web Workers, WebAssembly and OPFS | Where a build address is present the hosted app still opens connected, and local mode is reached through "Use this device only"; a build without an address defaults to local mode. The system loads the core only now, states the risk of keeping data in this browser (FR-CF-16), and requests persistent storage and shows whether it was granted (FR-CF-13) |
+| AF-11 | On the web, another tab already owns the local database | The system says that another tab has it open, does not open the database, and offers a retry (FR-CF-12) |
+| AF-12 | On the web, local mode is in use and the browser allows installing the application | The system offers installing it (FR-CF-14), and reminds the user to save an archive after 7 days since the last one, or 3 days while storage is not persistent (FR-CF-15) |
 
 ---
 
@@ -1756,7 +1759,7 @@ offered, and is cleared with the other fields when the screen is left (`FR-SE-17
 
 | Use Case | Requirements |
 | --- | --- |
-| UC-01: Configure the Instance and Mode | FR-CF-01 … FR-CF-08, FR-CF-11, FR-DA-01, FR-DA-02, FR-DA-03 |
+| UC-01: Configure the Instance and Mode | FR-CF-01 … FR-CF-08, FR-CF-11 … FR-CF-16, NFR-22, FR-DA-01, FR-DA-02, FR-DA-03 |
 | UC-02: Reach the Fortuna Core Over the Configured Transport | FR-DA-04 … FR-DA-11, FR-DA-13, FR-DA-15, FR-DA-16, FR-PR-11, FR-PR-12 |
 | UC-03: Sign In with Credentials | FR-SE-01, FR-SE-23, FR-DA-14 |
 | UC-04: Complete a Two-Factor Challenge | FR-SE-03, FR-SE-04 |

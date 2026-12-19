@@ -138,11 +138,16 @@ The shape that matters: **features depend on repositories, never on a transport.
 | FR-CF-02 | The system shall let a user of a self-hosted installation set the instance address, and shall validate that it is a well-formed URL before attempting a request. |
 | FR-CF-03 | The system shall operate in one of three modes — connected, self-hosted or desktop offline — and shall present the same interface in all three. |
 | FR-CF-04 | The system shall offer local mode on Windows, Linux and Android wherever the installation provides the core library, and start a new installation in it. |
-| FR-CF-05 | The system shall offer no local mode on the web until the web core exists. |
+| FR-CF-05 | The system shall offer local mode on the web where the browser supports Web Workers, WebAssembly and OPFS (`navigator.storage.getDirectory`). |
 | FR-CF-06 | The system shall report a lost connection as a lost connection outside desktop offline mode, and shall not serve cached data as though it were current. |
 | FR-CF-07 | The system shall present the sign-in paths its mode supports, offering local-account sign-in only in local mode and the identity-provider paths only outside it. |
 | FR-CF-08 | The system shall confine platform-specific behavior to file selection, file saving, window chrome, secure-storage backing and offline availability. |
 | FR-CF-11 | The system shall remember the mode the user chose for this installation, and start in it. |
+| FR-CF-12 | The system shall let one browser tab at a time own the local database on the web; any other tab shall say that another tab has it open and offer a retry. |
+| FR-CF-13 | The system shall request persistent storage when local mode is chosen on the web, and shall show whether the browser granted it. |
+| FR-CF-14 | The system shall offer installing the application on the web where the browser allows it. |
+| FR-CF-15 | The system shall remind the user on the web to save an archive of the local data once 7 days have passed since the last one, or 3 days while storage is not persistent. |
+| FR-CF-16 | The system shall state, where local mode is picked on the web, that the data stays in this browser and can be lost if the browser clears its site data. |
 
 ### 3.3 Data Access and Transport — `DA`
 
@@ -409,7 +414,7 @@ erDiagram
 | --- | --- | --- | --- |
 | Address | string | Required in connected and self-hosted modes; a well-formed URL | Where the API is. Absent in desktop offline mode. |
 | Mode | enum | Required | Which of the three shapes. |
-| OfflineAvailable | bool | Required | Whether this installation carries the core library. False on the web always, until the web core exists. |
+| OfflineAvailable | bool | Required | Whether this installation carries the core library. On the web, true where the browser supports Web Workers, WebAssembly and OPFS. |
 
 ### 4.5 Preferences Fields
 
@@ -533,6 +538,8 @@ every route passes the single central guard (`FR-AD-06`).
 | NFR-18 | Maintainability | The system shall keep generated code generated: the API client and the FFI bindings are never hand-edited, and CI fails on drift. |
 | NFR-19 | Maintainability | The system shall keep the transport invisible above the data layer, so that a feature is written once and works under both. |
 | NFR-20 | Localization | The system shall present every user-facing string, number, date and amount in the chosen locale, with no hard-coded formatting. |
+| NFR-21 | Performance | The system shall keep the web core's `.wasm` file within 2.5 MB gzip-compressed. |
+| NFR-22 | Performance | The system shall load the web core only when local mode is in use, so that connected use downloads none of it. |
 
 ---
 
@@ -612,7 +619,7 @@ that the audit trail survives without identifying the user.
 | Domain area | Code | Requirements |
 | --- | --- | --- |
 | Session and identity | `SE` | FR-SE-01 … FR-SE-35 |
-| Configuration and modes | `CF` | FR-CF-01 … FR-CF-08 |
+| Configuration and modes | `CF` | FR-CF-01 … FR-CF-08, FR-CF-11 … FR-CF-16 |
 | Data access and transport | `DA` | FR-DA-01 … FR-DA-16 |
 | Presentation and preferences | `PS` | FR-PS-01 … FR-PS-13 |
 | Holdings | `HO` | FR-HO-01 … FR-HO-13 |
@@ -634,7 +641,7 @@ that the audit trail survives without identifying the user.
 | --- | --- |
 | F-01 Sign in and session | FR-SE-01 through FR-SE-09, FR-SE-16 through FR-SE-35 |
 | F-02 Credential and two-factor management | FR-SE-10 through FR-SE-15 |
-| F-03 Instance and mode configuration | FR-CF-01 through FR-CF-08 |
+| F-03 Instance and mode configuration | FR-CF-01 through FR-CF-08, FR-CF-11 through FR-CF-16 |
 | F-04 Holdings | FR-HO-01 through FR-HO-05, FR-HO-10 through FR-HO-13 |
 | F-05 Credit card cycles | FR-HO-06 through FR-HO-09 |
 | F-06 Money movement | FR-MM-01 through FR-MM-13 |
@@ -682,7 +689,7 @@ traced by business rule below and exercised by the use cases that cross it.
 | BR-22 Guarding is central | FR-AD-06, NFR-10 |
 | BR-23 Hiding is not protection | FR-AD-07 |
 | BR-24 One interface across modes | FR-CF-03 |
-| BR-25 Local mode where the core is, by default | FR-CF-04, FR-CF-05, FR-CF-07, FR-CF-11 |
+| BR-25 Local mode where the core is, by default | FR-CF-04, FR-CF-05, FR-CF-07, FR-CF-11, FR-CF-12, FR-CF-13, FR-CF-14, FR-CF-15, FR-CF-16, NFR-21, NFR-22 |
 | BR-26 No pretending to be online | FR-CF-06, NFR-14 |
 | BR-27 Platform branching is confined | FR-CF-08, NFR-15 |
 | BR-28 Import files are untouched | FR-IN-07, FR-IN-08 |
