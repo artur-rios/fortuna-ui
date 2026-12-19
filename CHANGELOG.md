@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Local mode on the web is offered where the server sends the core's module, `core/fortuna_core_bg.wasm`, as a generic
+  binary (`application/octet-stream` or `binary/octet-stream`), as a server whose types do not know `.wasm` does, and
+  not only as `application/wasm`. The core loads the same way in Chromium, Firefox and WebKit, compiled from its bytes
+  instead of as it downloads. A missing module answered with the app's page (`text/html`) still offers no local mode.
+
 ## [2.1.0] - 2026-12-19
 
 ### Added
