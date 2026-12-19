@@ -25,6 +25,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   meets a crashed core says Fortuna had a problem and restarted, and one that meets a web core that could not start
   says so, never the core's or the browser's own error. The web app is named
   "Fortuna" and described as "Personal finance" in its page title and install manifest.
+- Local mode on the web keeps the data safer: every screen reminds a signed-in user to save an archive when none was
+  saved in the last 7 days (3 days where the browser may clear the site's storage), with the date of the last one,
+  "Save an archive" (which opens Privacy) and "Later" (a day's pause). Privacy shows whether the browser keeps
+  Fortuna's data, with "Ask the browser to keep it" when it does not, and offers "Install Fortuna" where the browser
+  can install it, or the Share, Add to Home Screen steps in Safari on an iPhone or iPad.
 - Attachments work in local mode: a file is attached to a transaction and downloaded again, as the same bytes with
   their content type and file name, instead of the section saying attaching is unavailable offline. The core holds
   an attachment to the server's 10 MB limit.

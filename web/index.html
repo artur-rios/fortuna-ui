@@ -41,6 +41,21 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <!--
+    The browser offers to install Fortuna once, possibly before Flutter has
+    started: the offer is kept here for Privacy's "Install Fortuna", and let
+    go once Fortuna is installed.
+  -->
+  <script>
+    window.fortunaInstallPrompt = null;
+    window.addEventListener('beforeinstallprompt', function (event) {
+      event.preventDefault();
+      window.fortunaInstallPrompt = event;
+    });
+    window.addEventListener('appinstalled', function () {
+      window.fortunaInstallPrompt = null;
+    });
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

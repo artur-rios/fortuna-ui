@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/format/supported_locales.dart';
+import '../features/data_safety/ui/backup_reminder_banner.dart';
 import '../features/data_safety/ui/core_problem_notice.dart';
 import '../features/preferences/state/preferences_controller.dart';
 import 'router.dart';
@@ -44,9 +45,15 @@ class FortunaApp extends ConsumerWidget {
       // Above the router, so the web core's problems show over every screen:
       // another tab can hold the core at the sign-in as well as after it
       // (FR-CF-12). "Use a server instead" leaves local data where it is.
+      //
+      // The backup reminder sits under it, over every screen as well: in local
+      // mode on the web the data is only in this browser (FR-CF-13).
       builder: (context, child) => CoreProblemNotice(
         onUseServer: () => router.go(Routes.setup),
-        child: child ?? const SizedBox.shrink(),
+        child: BackupReminderBanner(
+          onSaveArchive: () => router.go(Routes.privacy),
+          child: child ?? const SizedBox.shrink(),
+        ),
       ),
     );
   }

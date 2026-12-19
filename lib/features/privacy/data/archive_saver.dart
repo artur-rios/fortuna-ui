@@ -10,7 +10,11 @@ library;
 import 'package:file_saver/file_saver.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/instance_config.dart';
 import '../../../core/result/result.dart';
+import '../../../core/storage/preferences_store.dart';
+import '../../../core/time/clock.dart';
+import '../../data_safety/state/backup_reminder_state.dart';
 import 'personal_export_repository.dart';
 
 abstract interface class ArchiveSaver {
@@ -64,6 +68,55 @@ class PlatformArchiveSaver implements ArchiveSaver {
   }
 }
 
-final archiveSaverProvider = Provider<ArchiveSaver>(
+/// Remembers when an archive was saved, for the backup reminder
+/// (`FR-CF-13`).
+///
+/// Only a save counts: a closed dialog or a refused location is a [Failure]
+/// from the saver it wraps, and leaves the last save's instant as it was.
+class RecordingArchiveSaver implements ArchiveSaver {
+  RecordingArchiveSaver(
+    this._inner, {
+    required this._preferences,
+    required this._clock,
+    this._onSaved,
+  });
+
+  final ArchiveSaver _inner;
+  final PreferencesStore _preferences;
+  final Clock _clock;
+  final void Function()? _onSaved;
+
+  @override
+  Future<Result<String>> save(PersonalArchive archive) async {
+    final saved = await _inner.save(archive);
+
+    if (saved is Success<String>) {
+      try {
+        await _preferences.write(
+          PreferenceKey.lastArchiveSavedAt,
+          _clock().toUtc().toIso8601String(),
+        );
+        _onSaved?.call();
+      } on Object {
+        // The archive is saved; a reminder that comes too soon is the only
+        // cost of not remembering it.
+      }
+    }
+
+    return saved;
+  }
+}
+
+/// The platform's save dialog. Overridden in tests.
+final platformArchiveSaverProvider = Provider<ArchiveSaver>(
   (ref) => const PlatformArchiveSaver(),
+);
+
+final archiveSaverProvider = Provider<ArchiveSaver>(
+  (ref) => RecordingArchiveSaver(
+    ref.watch(platformArchiveSaverProvider),
+    preferences: ref.watch(preferencesStoreProvider),
+    clock: ref.watch(clockProvider),
+    onSaved: () => ref.invalidate(backupReminderProvider),
+  ),
 );
