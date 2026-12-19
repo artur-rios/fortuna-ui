@@ -16,6 +16,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/web/storage_safety.dart';
+import '../../data_safety/ui/web_risk_statement.dart';
 import '../data/local_account_repository.dart';
 import '../state/local_account_controller.dart';
 
@@ -51,6 +53,11 @@ class _CreateLocalAccountScreenState
   }
 
   void _create() {
+    // FR-CF-13, within the gesture and not waited for, as at the local
+    // sign-in: once per run, and a refusal changes nothing here.
+    if (ref.read(isWebProvider)) {
+      unawaited(ref.read(persistentStorageRequestProvider).request());
+    }
     unawaited(
       ref
           .read(localAccountControllerProvider.notifier)
@@ -120,6 +127,7 @@ class _CreateLocalAccountScreenState
                       .confirmCodesKept,
                 ),
                 _ => _Form(
+                  isWeb: ref.watch(isWebProvider),
                   name: _name,
                   secret: _secret,
                   state: state,
@@ -145,9 +153,12 @@ class _Form extends StatelessWidget {
     required this.state,
     required this.onSubmit,
     required this.onChanged,
+    required this.isWeb,
     this.onUseServer,
   });
 
+  /// Whether to say what keeping the data in a browser risks (FR-CF-16).
+  final bool isWeb;
   final VoidCallback? onUseServer;
   final TextEditingController name;
   final TextEditingController secret;
@@ -172,6 +183,10 @@ class _Form extends StatelessWidget {
           'anywhere.',
           style: Theme.of(context).textTheme.bodyMedium,
         ),
+        if (isWeb) ...[
+          const SizedBox(height: 8),
+          const WebRiskStatement(key: Key('auth.webRisk')),
+        ],
         const SizedBox(height: 24),
         TextField(
           key: const Key('localAccount.name'),

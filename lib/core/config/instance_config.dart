@@ -181,7 +181,7 @@ class InstanceConfigController extends Notifier<InstanceConfig> {
     if (!state.offlineAvailable) return false;
 
     if (ref.read(isWebProvider)) {
-      await ref.read(storageSafetyProvider).requestPersistentStorage();
+      await ref.read(persistentStorageRequestProvider).request();
     }
 
     await ref

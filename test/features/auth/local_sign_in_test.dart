@@ -8,11 +8,13 @@ import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
+import 'package:fortuna_ui/core/web/storage_safety.dart';
 import 'package:fortuna_ui/features/auth/data/local_account_repository.dart';
 import 'package:fortuna_ui/features/auth/state/local_sign_in_controller.dart';
 import 'package:fortuna_ui/features/auth/ui/local_sign_in_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../setup/setup_screen_test.dart' show FakeStorageSafety;
 import 'sign_in_controller_test.dart' show tokenFor;
 
 class FakeLocalAccounts implements LocalAccountRepository {
@@ -83,6 +85,8 @@ Future<void> pumpScreen(
   bool accountExists = true,
   VoidCallback? onRecover,
   VoidCallback? onCreateAccount,
+  bool isWeb = false,
+  FakeStorageSafety? storage,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -101,6 +105,8 @@ Future<void> pumpScreen(
         ),
         tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
         localAccountRepositoryProvider.overrideWithValue(repository),
+        isWebProvider.overrideWithValue(isWeb),
+        storageSafetyProvider.overrideWithValue(storage ?? FakeStorageSafety()),
       ],
       child: MaterialApp(
         home: LocalSignInScreen(
@@ -346,6 +352,81 @@ void main() {
         find.text('That name and secret do not match a local account.'),
         findsOneWidget,
       );
+    });
+    testWidgets('Given web local mode '
+        'When the local sign-in is shown '
+        'Then the risk statement is shown (FR-CF-16)', (tester) async {
+      await pumpScreen(tester, FakeLocalAccounts(), isWeb: true);
+
+      final risk = find.byKey(const Key('auth.webRisk'));
+      expect(risk, findsOneWidget);
+      expect(
+        find.descendant(
+          of: risk,
+          matching: find.text(
+            'On the web, your data stays in this browser only. Clearing this '
+            "site's data, or in Safari not opening Fortuna for 7 days, can "
+            'delete it. Install Fortuna and save an archive regularly to keep '
+            'it safe.',
+          ),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Given native local mode '
+        'When the local sign-in is shown '
+        'Then no risk statement', (tester) async {
+      await pumpScreen(tester, FakeLocalAccounts());
+
+      expect(find.byKey(const Key('localSignIn.name')), findsOneWidget);
+      expect(find.byKey(const Key('auth.webRisk')), findsNothing);
+    });
+
+    testWidgets('Given web local mode and a browser whose storage request '
+        'fails '
+        'When the user signs in, twice '
+        'Then persistent storage is requested once and both sign-ins go '
+        'ahead (FR-CF-13)', (tester) async {
+      final repository = FakeLocalAccounts();
+      final storage = FakeStorageSafety(throws: true);
+      await pumpScreen(tester, repository, isWeb: true, storage: storage);
+
+      await tester.enterText(
+        find.byKey(const Key('localSignIn.name')),
+        'Local User',
+      );
+      await tester.enterText(
+        find.byKey(const Key('localSignIn.secret')),
+        'secret',
+      );
+      await tester.tap(find.byKey(const Key('localSignIn.submit')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('localSignIn.submit')));
+      await tester.pumpAndSettle();
+
+      expect(storage.requested, 1);
+      expect(repository.attempts, hasLength(2));
+    });
+
+    testWidgets('Given native local mode '
+        'When the user signs in '
+        'Then persistent storage is not requested', (tester) async {
+      final storage = FakeStorageSafety();
+      await pumpScreen(tester, FakeLocalAccounts(), storage: storage);
+
+      await tester.enterText(
+        find.byKey(const Key('localSignIn.name')),
+        'Local User',
+      );
+      await tester.enterText(
+        find.byKey(const Key('localSignIn.secret')),
+        'secret',
+      );
+      await tester.tap(find.byKey(const Key('localSignIn.submit')));
+      await tester.pumpAndSettle();
+
+      expect(storage.requested, 0);
     });
   });
 }

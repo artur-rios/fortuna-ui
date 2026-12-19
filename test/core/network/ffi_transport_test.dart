@@ -437,7 +437,7 @@ void main() {
 
     test('Given the core cannot be reached '
         'When a request is made '
-        'Then a failure response carries the reason and no exception escapes '
+        'Then a failure response says so and no exception escapes '
         '(UC-02 AF-01)', () async {
       final dispatcher = FakeDispatcher(
         fail: const CoreUnavailable('The core could not be loaded.'),
@@ -451,8 +451,35 @@ void main() {
       expect(response.statusCode, 503);
       expect(
         (response.data!['errors']! as List).first,
-        'The core could not be loaded.',
+        'Fortuna could not start its local core. Restart Fortuna, or connect '
+        'to an instance.',
       );
+    });
+
+    test('Given the web worker could not be started '
+        'When a request is made '
+        "Then the user is told the core could not start, not the browser's "
+        'error', () async {
+      final dispatcher = FakeDispatcher(
+        fail: const CoreUnavailable(
+          'The core worker could not be started: SecurityError: Failed to '
+          "construct 'Worker'.",
+        ),
+      );
+
+      final response = await offlineDio(dispatcher).get<Map<String, dynamic>>(
+        '/api/tags',
+        options: Options(validateStatus: (_) => true),
+      );
+
+      expect(response.statusCode, 503);
+      final said = (response.data!['errors']! as List).first as String;
+      expect(
+        said,
+        'Fortuna could not start its local core. Restart Fortuna, or connect '
+        'to an instance.',
+      );
+      expect(said, isNot(contains('SecurityError')));
     });
 
     test('Given a core that is unavailable in each way '
@@ -460,7 +487,9 @@ void main() {
         'Then it answers 503 with what the user can do, never the raw '
         'reason (FR-CF-12)', () async {
       const said = {
-        CoreUnavailableKind.unavailable: 'The core is unavailable.',
+        CoreUnavailableKind.unavailable:
+            'Fortuna could not start its local core. Restart Fortuna, or '
+            'connect to an instance.',
         CoreUnavailableKind.openElsewhere:
             'Fortuna is open in another tab. Close it there, then select Try '
             'again.',

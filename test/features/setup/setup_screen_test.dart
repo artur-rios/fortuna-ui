@@ -27,14 +27,18 @@ class FakeProbe implements InstanceProbe {
 /// Answers the browser's storage questions from memory, and records the
 /// request.
 class FakeStorageSafety implements StorageSafety {
-  FakeStorageSafety({this.grants = false});
+  FakeStorageSafety({this.grants = false, this.throws = false});
 
   final bool grants;
+
+  /// Whether the request fails, as a browser without the Storage API does.
+  final bool throws;
   var requested = 0;
 
   @override
   Future<bool> requestPersistentStorage() async {
     requested++;
+    if (throws) throw StateError('navigator.storage is not available');
     return grants;
   }
 
@@ -351,10 +355,16 @@ void main() {
       final risk = find.byKey(const Key('setup.webRisk'));
       expect(risk, findsOneWidget);
       expect(
-        tester.widget<Text>(risk).data,
-        'On the web, your data stays in this browser only. Clearing this '
-        "site's data, or in Safari not opening Fortuna for 7 days, can delete "
-        'it. Install Fortuna and save an archive regularly to keep it safe.',
+        find.descendant(
+          of: risk,
+          matching: find.text(
+            'On the web, your data stays in this browser only. Clearing this '
+            "site's data, or in Safari not opening Fortuna for 7 days, can "
+            'delete it. Install Fortuna and save an archive regularly to keep '
+            'it safe.',
+          ),
+        ),
+        findsOneWidget,
       );
       final button = tester.getTopLeft(find.byKey(const Key('setup.offline')));
       expect(tester.getTopLeft(risk).dy, greaterThan(button.dy));

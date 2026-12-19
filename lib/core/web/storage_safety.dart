@@ -13,6 +13,7 @@ library;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'storage_safety.dart' as storage_safety;
 import 'storage_safety_unsupported.dart'
     if (dart.library.js_interop) 'storage_safety_web.dart'
     as platform;
@@ -40,15 +41,46 @@ class StorageSafety {
   const StorageSafety();
 
   Future<bool> requestPersistentStorage() =>
-      platform.platformRequestPersistentStorage();
+      storage_safety.requestPersistentStorage();
 
-  Future<bool> isStoragePersistent() => platform.platformIsStoragePersistent();
+  Future<bool> isStoragePersistent() => storage_safety.isStoragePersistent();
 
   Future<({int usage, int quota})?> storageEstimate() =>
-      platform.platformStorageEstimate();
+      storage_safety.storageEstimate();
 }
 
 /// The browser's storage. Overridden in tests.
 final storageSafetyProvider = Provider<StorageSafety>(
   (ref) => const StorageSafety(),
+);
+
+/// Asks the browser to keep this site's storage at most once per run of the
+/// app, and never fails.
+///
+/// Asked on the user's first local-mode action (choosing local mode, signing
+/// in, creating the account) because a browser may prompt for it, and a prompt
+/// needs the user's gesture: so the request starts synchronously, within the
+/// gesture, and nobody needs to wait for it. A refusal, or a browser without
+/// the Storage API, answers `false`; it never holds up or fails the action.
+class PersistentStorageRequest {
+  PersistentStorageRequest(this._storage);
+
+  final StorageSafety _storage;
+  Future<bool>? _asked;
+
+  /// Whether the browser keeps this site's storage, as it said the first time.
+  Future<bool> request() => _asked ??= _ask();
+
+  Future<bool> _ask() async {
+    try {
+      return await _storage.requestPersistentStorage();
+    } on Object {
+      return false;
+    }
+  }
+}
+
+/// The one [PersistentStorageRequest] of this run.
+final persistentStorageRequestProvider = Provider<PersistentStorageRequest>(
+  (ref) => PersistentStorageRequest(ref.watch(storageSafetyProvider)),
 );

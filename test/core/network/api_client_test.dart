@@ -570,7 +570,7 @@ void main() {
 
     test('Given the offline core cannot be started '
         'When the failure is read '
-        "Then the adapter's 503 keeps its reason", () async {
+        "Then the adapter's 503 keeps what it says", () async {
       final dio = ffiDio(
         UnavailableDispatcher('The core worker could not be started.'),
       );
@@ -578,7 +578,11 @@ void main() {
       final failure = await failureOf(() => dio.get<void>('/api/tags'));
 
       expect(failure.kind, FailureKind.serverError);
-      expect(failure.message, 'The core worker could not be started.');
+      expect(
+        failure.message,
+        'Fortuna could not start its local core. Restart Fortuna, or connect '
+        'to an instance.',
+      );
     });
 
     for (final (label, body) in [

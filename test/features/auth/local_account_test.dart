@@ -6,10 +6,13 @@ import 'package:fortuna_ui/core/config/app_config.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
+import 'package:fortuna_ui/core/web/storage_safety.dart';
 import 'package:fortuna_ui/features/auth/data/local_account_repository.dart';
 import 'package:fortuna_ui/features/auth/state/local_account_controller.dart';
 import 'package:fortuna_ui/features/auth/ui/create_local_account_screen.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../setup/setup_screen_test.dart' show FakeStorageSafety;
 
 class FakeLocalAccounts implements LocalAccountRepository {
   FakeLocalAccounts(this.answer);
@@ -92,6 +95,8 @@ Future<void> pumpScreen(
   Transport transport = Transport.ffi,
   CoreLibraryAvailability core = CoreLibraryAvailability.available,
   bool pushed = false,
+  bool isWeb = false,
+  FakeStorageSafety? storage,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -107,6 +112,8 @@ Future<void> pumpScreen(
         preferencesStoreProvider.overrideWithValue(InMemoryPreferencesStore()),
         coreLibraryProbeProvider.overrideWithValue(FixedCoreLibraryProbe(core)),
         localAccountRepositoryProvider.overrideWithValue(repository),
+        isWebProvider.overrideWithValue(isWeb),
+        storageSafetyProvider.overrideWithValue(storage ?? FakeStorageSafety()),
       ],
       child: MaterialApp(
         home: pushed
@@ -620,6 +627,64 @@ void main() {
       );
       expect(find.byKey(const Key('localAccount.create')), findsNothing);
       expect(repository.created, isEmpty);
+    });
+    testWidgets('Given web local mode '
+        'When account creation is shown '
+        'Then the risk statement is shown (FR-CF-16)', (tester) async {
+      await pumpScreen(
+        tester,
+        FakeLocalAccounts((_, _) => createdOk()),
+        isWeb: true,
+      );
+
+      final risk = find.byKey(const Key('auth.webRisk'));
+      expect(risk, findsOneWidget);
+      expect(
+        find.descendant(
+          of: risk,
+          matching: find.text(
+            'On the web, your data stays in this browser only. Clearing this '
+            "site's data, or in Safari not opening Fortuna for 7 days, can "
+            'delete it. Install Fortuna and save an archive regularly to keep '
+            'it safe.',
+          ),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Given native local mode '
+        'When account creation is shown '
+        'Then no risk statement', (tester) async {
+      await pumpScreen(tester, FakeLocalAccounts((_, _) => createdOk()));
+
+      expect(find.byKey(const Key('localAccount.name')), findsOneWidget);
+      expect(find.byKey(const Key('auth.webRisk')), findsNothing);
+    });
+
+    testWidgets('Given web local mode and a browser that refuses persistent '
+        'storage '
+        'When the account is created '
+        'Then persistent storage is requested once and the account is '
+        'created (FR-CF-13)', (tester) async {
+      final repository = FakeLocalAccounts((_, _) => createdOk());
+      final storage = FakeStorageSafety();
+      await pumpScreen(tester, repository, isWeb: true, storage: storage);
+
+      await tester.enterText(
+        find.byKey(const Key('localAccount.name')),
+        'Local User',
+      );
+      await tester.enterText(
+        find.byKey(const Key('localAccount.secret')),
+        'secret',
+      );
+      await tester.tap(find.byKey(const Key('localAccount.create')));
+      await tester.pumpAndSettle();
+
+      expect(storage.requested, 1);
+      expect(repository.created, hasLength(1));
+      expect(find.byKey(const Key('localAccount.codes')), findsOneWidget);
     });
   });
 }

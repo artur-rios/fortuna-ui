@@ -17,10 +17,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   the next request.
 - Local mode on the web: where the browser can run the core, setup offers "Use this device only", says under it that
   the data stays in this browser and can be deleted with the site's data (or by Safari after 7 days unused), and asks
-  the browser to keep the site's storage when it is chosen; a refusal does not stop local mode. While another tab
+  the browser to keep the site's storage when it is chosen; a refusal does not stop local mode. The local sign-in and
+  account creation say the same on the web, and ask for the storage once, at the first sign-in or creation, since a
+  web build without an address starts there in local mode without passing setup. While another tab
   holds the core, every screen says so with "Try again"; where the browser gives the core no storage (a private
   window), it says so with "Use a server instead", which opens setup and leaves the local data alone. A request that
-  meets a crashed core says Fortuna had a problem and restarted, not the core's own error. The web app is named
+  meets a crashed core says Fortuna had a problem and restarted, and one that meets a core that could not start says
+  so, never the core's or the browser's own error. The web app is named
   "Fortuna" and described as "Personal finance" in its page title and install manifest.
 - Attachments work in local mode: a file is attached to a transaction and downloaded again, as the same bytes with
   their content type and file name, instead of the section saying attaching is unavailable offline. The core holds

@@ -19,6 +19,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/config/instance_config.dart';
 import '../../../core/web/storage_safety.dart';
+import '../../data_safety/ui/web_risk_statement.dart';
 import '../state/setup_controller.dart';
 
 class SetupScreen extends ConsumerStatefulWidget {
@@ -113,15 +114,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                   // the browser may clear it, which is said where the choice
                   // is made.
                   if (isWeb)
-                    Text(
-                      'On the web, your data stays in this browser only. '
-                      "Clearing this site's data, or in Safari not opening "
-                      'Fortuna for 7 days, can delete it. Install Fortuna and '
-                      'save an archive regularly to keep it safe.',
-                      key: const Key('setup.webRisk'),
-                      style: theme.textTheme.bodySmall,
-                      textAlign: TextAlign.center,
-                    )
+                    const WebRiskStatement(key: Key('setup.webRisk'))
                   else
                     Text(
                       'Your data stays on this device. No server, no network.',
