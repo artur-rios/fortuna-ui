@@ -91,7 +91,9 @@ request rather than the release:
 flutter build web --release --no-web-resources-cdn
 ```
 
-`ci/analyze-and-test.sh` runs all of it in that order, as the `analyze-and-test` check does.
+`ci/analyze-and-test.sh` runs all of it in that order, as the `analyze-and-test` check does. It
+removes `web/core/` before its web build, so build the core again afterwards if you run local mode in
+a browser.
 
 ## Building the web app with the core
 

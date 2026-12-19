@@ -29,5 +29,7 @@ flutter test --coverage --concurrency "${YGG_CPUS:-4}" build/test-bundles
 # The web build, so the files only the web compiles (every `dart.library.js_interop` import: the web core's worker
 # dispatcher, its probe, the storage and install interop) are compiled on every change, not first at the release.
 # It runs without the web core (web/core/, which ci/fetch-core.sh fills for the release and the image): the app's
-# probe then finds the core absent, which this build does not exercise.
+# probe then finds the core absent, which this build does not exercise. A web/core/ left by a build by hand is
+# removed first, so this build is the same on every machine.
+rm -rf web/core
 flutter build web --release --no-web-resources-cdn
