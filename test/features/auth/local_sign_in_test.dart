@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -63,6 +65,17 @@ class FakeLocalAccounts implements LocalAccountRepository {
 
 /// A container in core local mode, or, with [connected], pointed at an
 /// instance whose API serves its own local accounts.
+/// A core that answers a sign-in only when the test says so.
+class PendingLocalAccounts extends FakeLocalAccounts {
+  final answer = Completer<Result<String>>();
+
+  @override
+  Future<Result<String>> authenticate({
+    required String name,
+    required String secret,
+  }) => answer.future;
+}
+
 ProviderContainer containerWith(
   FakeLocalAccounts repository, {
   bool connected = false,
@@ -303,6 +316,41 @@ void main() {
         container.read(localSignInControllerProvider),
         isA<LocalSignInReady>(),
       );
+    });
+
+    test('Given a sign-in waiting on the core '
+        'When the core is replaced before it answers '
+        'Then the answer is dropped, the form is ready and no session is '
+        'held', () async {
+      final repository = PendingLocalAccounts();
+      final container = containerWith(
+        repository,
+        extra: [
+          coreDispatcherProvider.overrideWith((ref) {
+            final dispatcher = FakeProblemDispatcher();
+            ref.onDispose(dispatcher.dispose);
+            return dispatcher;
+          }),
+        ],
+      );
+      final submitted = container
+          .read(localSignInControllerProvider.notifier)
+          .submit(name: 'Local User', secret: 'secret');
+
+      container.invalidate(coreDispatcherProvider);
+      expect(
+        container.read(localSignInControllerProvider),
+        isA<LocalSignInReady>(),
+      );
+      repository.answer.complete(const Success(coreSessionToken));
+      await submitted;
+
+      expect(
+        container.read(localSignInControllerProvider),
+        isA<LocalSignInReady>(),
+      );
+      expect(container.read(sessionProvider).isAuthenticated, isFalse);
+      expect(container.read(sessionProvider), isA<SignedOut>());
     });
 
     test('Given a connected instance whose API issues a token this client '

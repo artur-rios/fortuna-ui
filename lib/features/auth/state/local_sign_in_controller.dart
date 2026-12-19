@@ -113,10 +113,20 @@ class LocalSignInController extends Notifier<LocalSignInState> {
 
     state = const LocalSignInSubmitting();
     ref.read(sessionProvider.notifier).beginAuthentication();
+    final core = ref.read(coreDispatcherProvider);
 
     final result = await ref
         .read(localAccountRepositoryProvider)
         .authenticate(name: name.trim(), secret: secret);
+
+    // Gone, or the core was replaced meanwhile ("Try again", see build): the
+    // answer is the old core's, and so would its session be, which the new
+    // core does not know. The form is ready again; the attempt is dropped.
+    if (!ref.mounted) return;
+    if (!identical(ref.read(coreDispatcherProvider), core)) {
+      ref.read(sessionProvider.notifier).challengeAbandoned();
+      return;
+    }
 
     switch (result) {
       case Failure<String>(:final message, :final kind):
