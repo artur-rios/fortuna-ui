@@ -21,7 +21,9 @@ import 'dart:isolate';
 import 'package:ffi/ffi.dart';
 
 import 'core_dispatcher.dart';
+import 'database_lock_native.dart';
 import 'fortuna_bindings.dart';
+import 'locking_core_dispatcher.dart';
 
 /// Every routed export shares one signature, so one typed lookup serves every
 /// one of them (and `fortuna_capabilities`) rather than a switch over generated
@@ -237,6 +239,9 @@ _Reply _invoke(
   }
 }
 
-/// The dispatcher for a native target.
+/// The dispatcher for a native target: one copy of Fortuna per database.
 CoreDispatcher platformCoreDispatcher({required String libraryPath}) =>
-    IsolateCoreDispatcher(libraryPath: libraryPath);
+    LockingCoreDispatcher(
+      IsolateCoreDispatcher(libraryPath: libraryPath),
+      acquire: acquireDatabaseFileLock,
+    );

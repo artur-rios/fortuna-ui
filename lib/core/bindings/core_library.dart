@@ -41,6 +41,14 @@ enum CoreLibraryAvailability {
   /// cannot (`AF-04`).
   failedToLoad,
 
+  /// The web core is served with the page, and the check for it failed or took
+  /// longer than its timeout: a slow or broken connection, most often.
+  ///
+  /// Distinct from [failedToLoad] because nothing is wrong with the
+  /// installation: a reload that reaches the core runs local mode again, so
+  /// the user is told to check the connection, not that the core is broken.
+  unreachable,
+
   /// Present, loadable, and offline mode can be offered.
   available;
 
@@ -170,8 +178,9 @@ const webCoreModuleContentType = 'application/wasm';
 /// [webCoreModuleContentType] counts: a server that answers a missing file
 /// with the app's page (a single-page-app fallback) sends `text/html`, and the
 /// core would then fail on every request. Any exception, or a request still
-/// pending after [timeout], is absent too, so a hanging server cannot hold up
-/// the start of the app.
+/// pending after [timeout], is [CoreLibraryAvailability.unreachable], so a
+/// hanging server cannot hold up the start of the app, and a slow connection
+/// is not reported as a missing core.
 Future<CoreLibraryAvailability> probeWebCore({
   required bool supported,
   required Future<WebCoreHead> Function(String url) head,
@@ -184,7 +193,7 @@ Future<CoreLibraryAvailability> probeWebCore({
         ? CoreLibraryAvailability.available
         : CoreLibraryAvailability.absent;
   } on Object {
-    return CoreLibraryAvailability.absent;
+    return CoreLibraryAvailability.unreachable;
   }
 }
 

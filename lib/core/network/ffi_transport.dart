@@ -116,7 +116,8 @@ String coreUnavailableMessage(CoreUnavailable error) =>
 String? coreProblemMessage(CoreUnavailableKind kind) => switch (kind) {
   CoreUnavailableKind.unavailable => null,
   CoreUnavailableKind.openElsewhere =>
-    'Fortuna is open in another tab. Close it there, then select Try again.',
+    'Fortuna is open in another tab or window. Close it there, then select '
+        'Try again.',
   CoreUnavailableKind.storageUnavailable =>
     "This browser cannot keep Fortuna's data here, for example in a private "
         'window. Use a regular window, or connect to an instance.',

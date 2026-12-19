@@ -653,6 +653,38 @@ void main() {
       );
     });
 
+    testWidgets('Given web local mode '
+        'When account creation is shown '
+        'Then it says the account is only in this browser', (tester) async {
+      await pumpScreen(
+        tester,
+        FakeLocalAccounts((_, _) => createdOk()),
+        isWeb: true,
+      );
+
+      expect(
+        find.text(
+          'This account exists only in this browser. Nothing is sent '
+          'anywhere.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Given native local mode '
+        'When account creation is shown '
+        'Then it says the account is only on this device', (tester) async {
+      await pumpScreen(tester, FakeLocalAccounts((_, _) => createdOk()));
+
+      expect(
+        find.text(
+          'This account exists only on this device. Nothing is sent '
+          'anywhere.',
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('Given native local mode '
         'When account creation is shown '
         'Then no risk statement', (tester) async {

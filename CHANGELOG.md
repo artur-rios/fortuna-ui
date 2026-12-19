@@ -16,7 +16,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   (or by Safari after 7 days unused); the local sign-in and account creation say the same, since a web build without
   an address starts there, in local mode, without passing setup. There the local sign-in does not say the installation
   works offline, since the web app needs the network to load. A build with an address still opens connected, and
-  its sign-in offers "Use this device only".
+  its sign-in offers "Use this device only". When the check for the core fails or takes longer than 3 seconds, setup
+  says Fortuna could not reach its local core in time, to check the connection and reload, and the choice of local
+  mode is kept for the next start.
+- Local mode on desktop and Android runs one copy of Fortuna per database: the app holds a lock on
+  `fortuna.db.lock`, beside the database, and a second copy says Fortuna is open in another tab or window, with
+  "Try again", instead of opening the database too.
 - Local mode on the web runs in one tab at a time: while another tab holds the core, every screen says Fortuna is
   open in another tab, with "Try again". Where the browser gives the core no storage (a private window), every screen
   says so with "Use a server instead", which opens setup and leaves the local data alone. A core that crashed is
@@ -96,6 +101,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Privacy no longer says the consents could not be read in local mode: local mode sends nothing anywhere and asks
+  for no consents, and Privacy now says so.
+- Creating a local account says the account exists only "on this device" (on the web, "in this browser"), not "on
+  this computer", which was wrong on a phone.
 - Signing in to a local account, or recovering one, always failed against a real Fortuna core with "The core issued a
   session this application could not read.": the app required a JWT, and the core issues an opaque session token by
   design (fortuna-api NFR-33). In local mode the core's token is now taken as it is, for the account owner, and a

@@ -350,6 +350,26 @@ void main() {
       expect(instance.isResolved, isFalse);
     });
 
+    test(
+      'Given a web core that could not be reached and no local mode '
+      'chosen earlier '
+      'When the app starts '
+      'Then no failure is reported and the core is reported unreachable',
+      () async {
+        final container = containerFor(
+          CoreLibraryAvailability.unreachable,
+          InMemoryPreferencesStore(),
+        );
+
+        await container.read(instanceConfigProvider.notifier).restore();
+
+        final instance = container.read(instanceConfigProvider);
+        expect(instance.offlineFailed, isFalse);
+        expect(instance.offlineUnreachable, isTrue);
+        expect(instance.offlineAvailable, isFalse);
+      },
+    );
+
     test('Given an absent core and no local mode chosen earlier '
         'When the app starts '
         'Then no failure is reported', () async {

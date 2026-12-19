@@ -203,7 +203,12 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
                   const SizedBox(height: 12),
                 ],
                 if (consents.isEmpty)
-                  const Text('This instance asks for no consents.')
+                  Text(
+                    mode == AppMode.local
+                        ? 'Local mode sends nothing anywhere, so it asks for '
+                              'no consents.'
+                        : 'This instance asks for no consents.',
+                  )
                 else
                   for (final consent in consents)
                     _ConsentTile(

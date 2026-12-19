@@ -480,7 +480,7 @@ void main() {
       const said = {
         CoreUnavailableKind.unavailable: 'The core is unavailable.',
         CoreUnavailableKind.openElsewhere:
-            'Fortuna is open in another tab. Close it there, then select Try '
+            'Fortuna is open in another tab or window. Close it there, then select Try '
             'again.',
         CoreUnavailableKind.storageUnavailable:
             "This browser cannot keep Fortuna's data here, for example in a "

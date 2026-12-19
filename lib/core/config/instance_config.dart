@@ -71,6 +71,11 @@ class InstanceConfig {
   /// core that will not load, or a remembered local mode that could not start.
   bool get offlineFailed => coreLibrary.isFailure || localModeLost;
 
+  /// Whether the web core could not be reached in time, so local mode is not
+  /// offered on this start; a reload may reach it.
+  bool get offlineUnreachable =>
+      coreLibrary == CoreLibraryAvailability.unreachable;
+
   /// Whether the application has somewhere to send requests. False sends the
   /// user to the setup screen rather than failing later (`UC-01`).
   bool get isResolved => mode == AppMode.local || address.isNotEmpty;

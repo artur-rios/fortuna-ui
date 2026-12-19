@@ -290,7 +290,7 @@ void main() {
         FakeLocalAccounts(
           onAuthenticate: (_, _) => const Failure(
             message:
-                'Fortuna is open in another tab. Close it there, then '
+                'Fortuna is open in another tab or window. Close it there, then '
                 'select Try again.',
             kind: FailureKind.unreachable,
           ),
