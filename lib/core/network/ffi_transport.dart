@@ -73,7 +73,13 @@ class FfiHttpClientAdapter implements HttpClientAdapter {
       // that holds it.
       if (resolved.symbol == _attachmentReadSymbol && response.status == 200) {
         final record = _recordOf(response.body);
-        if (record != null) return coreAttachmentResponse(record);
+        if (record == null) {
+          return _json(
+            502,
+            'The core answered an attachment without its file.',
+          );
+        }
+        return coreAttachmentResponse(record);
       }
 
       return ResponseBody.fromString(
@@ -95,24 +101,30 @@ class FfiHttpClientAdapter implements HttpClientAdapter {
 
 const _attachmentReadSymbol = 'fortuna_api_attachments_by_id_get';
 
-/// The `data` of the core's envelope when it is a record carrying a file.
+/// The `data` of the core's envelope when it is a record carrying a file, or
+/// `null` when the answer holds none.
 Map<String, Object?>? _recordOf(String body) {
   try {
     final envelope = jsonDecode(body);
     if (envelope is Map<String, Object?> &&
         envelope['data'] is Map<String, Object?>) {
       final record = envelope['data']! as Map<String, Object?>;
-      if (record['content'] is String) return record;
+      if (record['content'] is String) {
+        base64Decode(record['content']! as String);
+        return record;
+      }
     }
   } on FormatException {
-    // Not JSON: left to the caller as the core wrote it.
+    // Not JSON, or not base64: there is no file to hand over.
   }
   return null;
 }
 
 /// The response of `GET /api/attachments/{id}`: the file's bytes, with the
-/// `content-type` and `content-disposition` the HTTP API sends, from the
-/// core's attachment [record] (its `content` in base64).
+/// `content-type` and `content-disposition` the HTTP API sends (what ASP.NET's
+/// `File(bytes, type, fileName)` writes: the name, and its RFC 5987 form for
+/// any name that is not plain ASCII), from the core's attachment [record] (its
+/// `content` in base64).
 ResponseBody coreAttachmentResponse(Map<String, Object?> record) {
   final bytes = base64Decode(record['content']! as String);
   final fileName = (record['fileName'] as String?) ?? 'attachment';
@@ -124,12 +136,32 @@ ResponseBody coreAttachmentResponse(Map<String, Object?> record) {
     200,
     headers: {
       Headers.contentTypeHeader: [contentType],
-      'content-disposition': [
-        'attachment; filename="${fileName.replaceAll('"', "'")}"',
-      ],
+      'content-disposition': [_contentDisposition(fileName)],
       Headers.contentLengthHeader: ['${bytes.length}'],
     },
   );
+}
+
+String _contentDisposition(String fileName) {
+  final ascii = fileName.runes
+      .map(
+        (rune) => rune < 0x20 || rune > 0x7e ? '_' : String.fromCharCode(rune),
+      )
+      .join();
+  final plain = RegExp(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$").hasMatch(ascii);
+  final name = plain
+      ? ascii
+      : '"${ascii.replaceAll(r'\', r'\\').replaceAll('"', r'\"')}"';
+  final encoded = StringBuffer();
+  for (final byte in utf8.encode(fileName)) {
+    final char = String.fromCharCode(byte);
+    encoded.write(
+      byte < 0x80 && RegExp(r'[0-9A-Za-z!#$&+\-.^_`|~]').hasMatch(char)
+          ? char
+          : '%${byte.toRadixString(16).toUpperCase().padLeft(2, '0')}',
+    );
+  }
+  return "attachment; filename=$name; filename*=UTF-8''$encoded";
 }
 
 /// The JSON body a multipart [form] becomes for the core: its fields as they

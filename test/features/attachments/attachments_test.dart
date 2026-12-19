@@ -126,6 +126,27 @@ class _StoringDispatcher implements CoreDispatcher {
   Future<void> dispose() async {}
 }
 
+/// A core that refuses every attachment with [errors], as a 400.
+class _RefusingDispatcher implements CoreDispatcher {
+  _RefusingDispatcher(this.errors);
+
+  final List<String> errors;
+
+  @override
+  Future<CoreResponse> initialize(String requestJson) async =>
+      const CoreResponse(status: 200, body: '');
+
+  @override
+  Future<CoreResponse> call(String symbol, String requestJson) async =>
+      CoreResponse(
+        status: 400,
+        body: jsonEncode({'data': null, 'errors': errors, 'success': false}),
+      );
+
+  @override
+  Future<void> dispose() async {}
+}
+
 class FakePicker implements FilePickerService {
   FakePicker(this.next);
 
@@ -167,6 +188,7 @@ Future<void> pumpSection(
   FakeAttachments fake, {
   FakePicker? picker,
   FakeSaver? saver,
+  AttachmentRepository? repository,
   bool offline = false,
   bool canAttach = true,
   bool settle = true,
@@ -178,7 +200,7 @@ Future<void> pumpSection(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        attachmentRepositoryProvider.overrideWithValue(fake),
+        attachmentRepositoryProvider.overrideWithValue(repository ?? fake),
         filePickerServiceProvider.overrideWithValue(
           picker ?? FakePicker(() => null),
         ),
@@ -531,6 +553,34 @@ void main() {
 
       expect(byKey('attachments.add'), findsOneWidget);
       expect(byKey('attachments.offline'), findsNothing);
+    });
+
+    testWidgets('Given local mode and a renamed file the core refuses '
+        'When it is attached '
+        'Then the core\'s reasons are shown as they were written', (
+      tester,
+    ) async {
+      final dio = Dio(BaseOptions(baseUrl: 'core://fortuna/'))
+        ..httpClientAdapter = FfiHttpClientAdapter(
+          _RefusingDispatcher(const [
+            'The document content does not match its declared content type.',
+          ]),
+        );
+      await pumpSection(
+        tester,
+        FakeAttachments(),
+        repository: HttpAttachmentRepository(dio),
+        picker: FakePicker(() => picked('photo.pdf')),
+        offline: true,
+      );
+
+      await tester.tap(byKey('attachments.add'));
+      await tester.pumpAndSettle();
+
+      expect(
+        textOf(tester, 'attachments.problem'),
+        'The document content does not match its declared content type.',
+      );
     });
 
     test('Given local mode and the largest PDF an instance accepts '
