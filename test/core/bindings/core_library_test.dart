@@ -11,6 +11,62 @@ void main() {
     });
   });
 
+  group('probeWebCore', () {
+    test(
+      'GivenAnUnsupportedBrowser_WhenProbed_ThenItIsUnsupportedPlatform',
+      () async {
+        final result = await probeWebCore(
+          supported: false,
+          head: (_) async => 200,
+        );
+        expect(result, CoreLibraryAvailability.unsupportedPlatform);
+      },
+    );
+
+    test('GivenTheCoreAssetsAreServed_WhenProbed_ThenItIsAvailable', () async {
+      String? asked;
+      final result = await probeWebCore(
+        supported: true,
+        head: (url) async {
+          asked = url;
+          return 200;
+        },
+      );
+      expect(result, CoreLibraryAvailability.available);
+      expect(asked, 'core/fortuna_core_bg.wasm');
+    });
+
+    test('GivenTheCoreAssetsAre404_WhenProbed_ThenItIsAbsent', () async {
+      final result = await probeWebCore(
+        supported: true,
+        head: (_) async => 404,
+      );
+      expect(result, CoreLibraryAvailability.absent);
+    });
+
+    test('GivenTheHeadRequestThrows_WhenProbed_ThenItIsAbsent', () async {
+      final result = await probeWebCore(
+        supported: true,
+        head: (_) async => throw Exception('offline'),
+      );
+      expect(result, CoreLibraryAvailability.absent);
+    });
+  });
+
+  group('resolveDatabasePath', () {
+    test('GivenAFixedPath_WhenResolved_ThenItWinsOverEverything', () {
+      expect(
+        resolveDatabasePath(
+          configured: '/data/x.db',
+          executableDirectory: '/app',
+          separator: '/',
+          fixedPath: 'fortuna.db',
+        ),
+        'fortuna.db',
+      );
+    });
+  });
+
   group('classifyCoreLibrary', () {
     bool neverOpens(String path) => false;
     bool alwaysOpens(String path) => true;

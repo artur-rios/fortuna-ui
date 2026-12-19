@@ -44,6 +44,9 @@ String? platformDocumentsDirectory() {
   return directory;
 }
 
+/// No name is dictated: the platform's own resolution applies.
+String? platformFixedDatabasePath() => null;
+
 Future<void> platformPrepareDirectories() async {
   if (!Platform.isAndroid) return;
   _androidDocumentsDirectory = (await getApplicationDocumentsDirectory()).path;

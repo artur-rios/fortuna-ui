@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Local mode on the web, first step: the app checks that the browser can run the core (Worker, WebAssembly and
+  the origin-private file system) and that the deployment serves it under `core/`, and names the web database
+  `fortuna.db`.
 - Attachments work in local mode: a file is attached to a transaction and downloaded again, as the same bytes with
   their content type and file name, instead of the section saying attaching is unavailable offline. The core holds
   an attachment to the server's 10 MB limit.

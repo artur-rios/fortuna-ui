@@ -767,6 +767,37 @@ void main() {
   });
 
   group('coreDispatcherProvider', () {
+    test('GivenLocalModeOnTheWeb_WhenTheDispatcherIsBuilt_ThenTheDatabaseIsFortunaDb', () {
+      final container = ProviderContainer(
+        overrides: [
+          appConfigProvider.overrideWithValue(_offline()),
+          // The web's answer, which the VM's platform cannot give.
+          databasePathResolverProvider.overrideWithValue(
+            (configured) => resolveDatabasePath(
+              configured: configured,
+              executableDirectory: '',
+              separator: '/',
+              fixedPath: defaultDatabaseFileName,
+            ),
+          ),
+          coreLibraryProbeProvider.overrideWithValue(
+            const FixedCoreLibraryProbe(
+              CoreLibraryAvailability.available,
+              libraryPath: 'core/',
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final dispatcher = container.read(coreDispatcherProvider)!;
+
+      expect(
+        (dispatcher as InitializingCoreDispatcher).configurationJson,
+        contains('"databasePath":"fortuna.db"'),
+      );
+    });
+
     test('Given a connected build '
         'When the dispatcher is asked for '
         'Then there is none, so requests go over HTTP', () {
