@@ -67,15 +67,18 @@ class _LocalSignInScreenState extends ConsumerState<LocalSignInScreen> {
 
   /// `AF-03`, `FR-SE-09`. Explains rather than fails.
   Future<void> _explainNoReset() async {
+    final where = ref.read(isWebProvider)
+        ? 'in this browser'
+        : 'on this device';
     final recover = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('There is no password reset here'),
-        content: const Text(
+        content: Text(
           'Resetting a password means proving who you are through some other '
-          'channel — an email, usually. This account exists only on this '
-          'computer and there is no such channel, so there is nothing to '
-          'reset through.\n\n'
+          'channel — an email, usually. This account exists only $where '
+          'and there is no such channel, so there is nothing to reset '
+          'through.\n\n'
           'Your recovery codes are that proof instead.',
         ),
         actions: [
@@ -127,7 +130,7 @@ class _LocalSignInScreenState extends ConsumerState<LocalSignInScreen> {
                 else
                   Text(
                     'This installation works offline. Your data never leaves '
-                    'this computer.',
+                    'this device.',
                     style: theme.textTheme.bodySmall,
                     textAlign: TextAlign.center,
                   ),
