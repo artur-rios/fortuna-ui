@@ -38,8 +38,9 @@ enum CoreUnavailableKind {
   /// the core could not be initialized, or the dispatcher was disposed.
   unavailable,
 
-  /// Another browser tab holds the web core (its Web Lock); only one tab of an
-  /// origin may run it at a time.
+  /// Another browser tab holds the web core (its Web Lock), or natively
+  /// another copy of Fortuna holds the database's lock file; only one may run
+  /// the core on a database at a time.
   openElsewhere,
 
   /// The browser refused the web core its storage (the origin-private file

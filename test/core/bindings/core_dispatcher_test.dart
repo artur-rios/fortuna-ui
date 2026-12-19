@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/bindings/core_dispatcher.dart';
 import 'package:fortuna_ui/core/bindings/core_dispatcher_native.dart';
+import 'package:fortuna_ui/core/bindings/locking_core_dispatcher.dart';
 
 /// Stands in for the boundary, so the lifecycle is tested without a library.
 class FakeDispatcher implements CoreDispatcher {
@@ -211,18 +212,22 @@ void main() {
   group('createCoreDispatcher', () {
     test('Given a library path on a target with dart:ffi '
         'When the dispatcher is created '
-        'Then it is the isolate-backed one for that path, and nothing is '
-        'loaded until it is used', () async {
+        'Then it is the isolate-backed one for that path, behind the '
+        "database's lock, and nothing is loaded until it is used", () async {
       final dispatcher = createCoreDispatcher(
         libraryPath: 'missing/fortuna_core.dll',
       );
 
       expect(
         dispatcher,
-        isA<IsolateCoreDispatcher>().having(
-          (native) => native.libraryPath,
-          'libraryPath',
-          'missing/fortuna_core.dll',
+        isA<LockingCoreDispatcher>().having(
+          (locking) => locking.inner,
+          'inner',
+          isA<IsolateCoreDispatcher>().having(
+            (native) => native.libraryPath,
+            'libraryPath',
+            'missing/fortuna_core.dll',
+          ),
         ),
       );
       await dispatcher.dispose();

@@ -96,7 +96,7 @@ void main() {
       expect(notice, findsOneWidget);
       expect(
         tester.widget<Text>(notice).data,
-        'Fortuna is open in another tab. Close it there, then select Try '
+        'Fortuna is open in another tab or window. Close it there, then select Try '
         'again.',
       );
       expect(find.text('The overview'), findsOneWidget);
@@ -192,7 +192,7 @@ void main() {
         tester.getSemantics(find.byKey(const Key('core.openElsewhere'))),
         matchesSemantics(
           label:
-              'Fortuna is open in another tab. Close it there, then select Try '
+              'Fortuna is open in another tab or window. Close it there, then select Try '
               'again.',
           isLiveRegion: true,
         ),

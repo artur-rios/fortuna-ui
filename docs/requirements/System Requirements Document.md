@@ -143,7 +143,7 @@ The shape that matters: **features depend on repositories, never on a transport.
 | FR-CF-07 | The system shall present the sign-in paths its mode supports, offering local-account sign-in only in local mode and the identity-provider paths only outside it. |
 | FR-CF-08 | The system shall confine platform-specific behavior to file selection, file saving, window chrome, secure-storage backing and offline availability. |
 | FR-CF-11 | The system shall remember the mode the user chose for this installation, and start in it. |
-| FR-CF-12 | The system shall let one browser tab at a time own the local database on the web; any other tab shall say that another tab has it open and offer a retry. |
+| FR-CF-12 | The system shall let one browser tab at a time own the local database on the web, and one copy of the application at a time own it natively (a lock on `<database>.lock`); any other tab or copy shall say that Fortuna is open elsewhere and offer a retry. |
 | FR-CF-13 | The system shall request persistent storage when local mode is chosen on the web, and shall show whether the browser granted it. |
 | FR-CF-14 | The system shall offer installing the application on the web where the browser allows it. |
 | FR-CF-15 | The system shall remind the user on the web to save an archive of the local data once 7 days have passed since the last one, or 3 days while storage is not persistent. |
