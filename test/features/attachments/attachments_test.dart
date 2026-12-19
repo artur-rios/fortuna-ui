@@ -1,11 +1,15 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fortuna_ui/core/bindings/core_dispatcher.dart';
 import 'package:fortuna_ui/core/bindings/core_library.dart';
 import 'package:fortuna_ui/core/config/app_config.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
+import 'package:fortuna_ui/core/network/ffi_transport.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/features/attachments/data/attachment_repository.dart';
@@ -83,6 +87,43 @@ class FakeAttachments implements AttachmentRepository {
     }
     return result;
   }
+}
+
+/// The core, as far as one attachment goes: keeps the record it is given and
+/// gives it back, as the core's attachment routes do.
+class _StoringDispatcher implements CoreDispatcher {
+  Map<String, Object?>? _stored;
+
+  @override
+  Future<CoreResponse> initialize(String requestJson) async =>
+      const CoreResponse(status: 200, body: '');
+
+  @override
+  Future<CoreResponse> call(String symbol, String requestJson) async {
+    final request = jsonDecode(requestJson) as Map<String, Object?>;
+    if (symbol == 'fortuna_api_transactions_by_id_attachments_post') {
+      final body = request['body']! as Map<String, Object?>;
+      _stored = {
+        'id': 'at1',
+        ...body,
+        'sizeInBytes': base64Decode(body['content']! as String).length,
+      };
+      return CoreResponse(
+        status: 201,
+        body: jsonEncode({
+          'data': {..._stored!}..remove('content'),
+          'success': true,
+        }),
+      );
+    }
+    return CoreResponse(
+      status: 200,
+      body: jsonEncode({'data': _stored, 'success': true}),
+    );
+  }
+
+  @override
+  Future<void> dispose() async {}
 }
 
 class FakePicker implements FilePickerService {
@@ -483,16 +524,39 @@ void main() {
       expect(fake.listed, 2);
     });
 
-    testWidgets('Given the offline desktop '
-        'When the section is shown '
-        'Then attaching is said to be unavailable rather than offered', (
-      tester,
-    ) async {
+    testWidgets('Given local mode '
+        'When the attachments section is shown '
+        'Then the add button is offered', (tester) async {
       await pumpSection(tester, FakeAttachments(), offline: true);
 
-      expect(byKey('attachments.offline'), findsOneWidget);
-      expect(byKey('attachments.add'), findsNothing);
-      expect(byKey('attachments.emptyAdd'), findsNothing);
+      expect(byKey('attachments.add'), findsOneWidget);
+      expect(byKey('attachments.offline'), findsNothing);
+    });
+
+    test('Given local mode and the largest PDF an instance accepts '
+        'When it is attached and downloaded '
+        'Then the same bytes come back', () async {
+      // The server's own limit (FORTUNA_UPLOAD_MAX_BYTES, 10 MB) is the
+      // largest file that can be attached, so it is the one to round-trip.
+      final bytes = Uint8List(AttachmentPolicy.maximumBytes);
+      for (var i = 0; i < bytes.length; i += 4099) {
+        bytes[i] = i % 251;
+      }
+      final dispatcher = _StoringDispatcher();
+      final dio = Dio(BaseOptions(baseUrl: 'core://fortuna/'))
+        ..httpClientAdapter = FfiHttpClientAdapter(dispatcher);
+      final repository = HttpAttachmentRepository(dio);
+
+      final uploaded = await repository.upload(
+        't1',
+        fileName: 'statement.pdf',
+        bytes: bytes,
+      );
+      final downloaded = await repository.download('at1');
+
+      expect(uploaded.isSuccess, isTrue);
+      expect(downloaded, isA<Success<Uint8List>>());
+      expect((downloaded as Success<Uint8List>).value, orderedEquals(bytes));
     });
 
     testWidgets('Given a deleted transaction '

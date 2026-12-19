@@ -69,6 +69,13 @@ class FfiHttpClientAdapter implements HttpClientAdapter {
         jsonEncode(buildCoreRequest(options, resolved, body: body)),
       );
 
+      // A file is read as the file, as over HTTP: the core answers the record
+      // that holds it.
+      if (resolved.symbol == _attachmentReadSymbol && response.status == 200) {
+        final record = _recordOf(response.body);
+        if (record != null) return coreAttachmentResponse(record);
+      }
+
       return ResponseBody.fromString(
         response.body,
         response.status,
@@ -84,6 +91,45 @@ class FfiHttpClientAdapter implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+const _attachmentReadSymbol = 'fortuna_api_attachments_by_id_get';
+
+/// The `data` of the core's envelope when it is a record carrying a file.
+Map<String, Object?>? _recordOf(String body) {
+  try {
+    final envelope = jsonDecode(body);
+    if (envelope is Map<String, Object?> &&
+        envelope['data'] is Map<String, Object?>) {
+      final record = envelope['data']! as Map<String, Object?>;
+      if (record['content'] is String) return record;
+    }
+  } on FormatException {
+    // Not JSON: left to the caller as the core wrote it.
+  }
+  return null;
+}
+
+/// The response of `GET /api/attachments/{id}`: the file's bytes, with the
+/// `content-type` and `content-disposition` the HTTP API sends, from the
+/// core's attachment [record] (its `content` in base64).
+ResponseBody coreAttachmentResponse(Map<String, Object?> record) {
+  final bytes = base64Decode(record['content']! as String);
+  final fileName = (record['fileName'] as String?) ?? 'attachment';
+  final contentType =
+      (record['contentType'] as String?) ?? 'application/octet-stream';
+
+  return ResponseBody.fromBytes(
+    bytes,
+    200,
+    headers: {
+      Headers.contentTypeHeader: [contentType],
+      'content-disposition': [
+        'attachment; filename="${fileName.replaceAll('"', "'")}"',
+      ],
+      Headers.contentLengthHeader: ['${bytes.length}'],
+    },
+  );
 }
 
 /// The JSON body a multipart [form] becomes for the core: its fields as they

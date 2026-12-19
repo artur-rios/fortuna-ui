@@ -67,6 +67,58 @@ Dio offlineDio(CoreDispatcher dispatcher) =>
       ..httpClientAdapter = FfiHttpClientAdapter(dispatcher);
 
 void main() {
+  test('Given the core answers an attachment record '
+      'When the app downloads it '
+      'Then it receives the decoded bytes with the record\'s content type '
+      'and file name', () async {
+    final dispatcher = FakeDispatcher(
+      answer: CoreResponse(
+        status: 200,
+        body: jsonEncode({
+          'data': {
+            'id': 'at1',
+            'fileName': 'a.pdf',
+            'contentType': 'application/pdf',
+            'content': base64Encode([1, 2, 3]),
+          },
+          'success': true,
+        }),
+      ),
+    );
+
+    final response = await offlineDio(dispatcher).get<List<int>>(
+      '/api/attachments/at1',
+      options: Options(responseType: ResponseType.bytes),
+    );
+
+    expect(dispatcher.symbols, ['fortuna_api_attachments_by_id_get']);
+    expect(response.data, [1, 2, 3]);
+    expect(response.headers.value('content-type'), 'application/pdf');
+    expect(
+      response.headers.value('content-disposition'),
+      'attachment; filename="a.pdf"',
+    );
+  });
+
+  test('Given the core refuses an attachment read '
+      'When the app downloads it '
+      'Then the failure reaches it as the core wrote it', () async {
+    final dispatcher = FakeDispatcher(
+      answer: const CoreResponse(
+        status: 404,
+        body: '{"success":false,"errors":["The attachment was not found."]}',
+      ),
+    );
+
+    final response = await offlineDio(dispatcher).get<Map<String, dynamic>>(
+      '/api/attachments/at1',
+      options: Options(validateStatus: (_) => true),
+    );
+
+    expect(response.statusCode, 404);
+    expect(response.data!['errors'], ['The attachment was not found.']);
+  });
+
   group('buildCoreRequest', () {
     RequestOptions options({
       String method = 'GET',

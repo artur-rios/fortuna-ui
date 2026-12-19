@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Attachments work in local mode: a file is attached to a transaction and downloaded again, as the same bytes with
+  their content type and file name, instead of the section saying attaching is unavailable offline. The core holds
+  an attachment to the server's 10 MB limit.
 - Local mode on Android: the app loads the Fortuna core from its APK and keeps the database in the app's documents
   directory, which an update of the app keeps. The APK is built for arm64-v8a and x86_64, the ABIs the core is built
   for.
