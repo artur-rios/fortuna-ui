@@ -99,11 +99,11 @@ class InstanceConfigController extends Notifier<InstanceConfig> {
   /// Resolves the mode a start-up opens in (`FR-CF-11`), in this order.
   ///
   /// A build wired for FFI is already local and stays so. Otherwise: local mode
-  /// chosen earlier, when the core is available; a stored address, which is
-  /// self-hosted; nothing stored, when the core is available, which is local
-  /// because that is the default; and anything else is as [build] left it. A
-  /// stored local mode whose core no longer loads falls through to setup, where
-  /// the failure is reported (`AF-04`).
+  /// chosen earlier, when the core is available (when it is not, setup, with
+  /// the failure notice, `AF-04`); a stored address, which is self-hosted; and
+  /// nothing stored, when the core is available and the build names no
+  /// instance, which is local because that is the default. Anything else is as
+  /// [build] left it, which is the build's own instance (`UC-01` step 3).
   Future<void> restore() async {
     if (state.mode == AppMode.local) return;
 

@@ -835,6 +835,44 @@ void main() {
       expect(restarted.read(instanceConfigProvider).mode, AppMode.selfHosted);
     });
 
+    testWidgets('Given local mode '
+        'When the user goes to setup and back to this device twice, then '
+        'chooses an instance '
+        'Then every round trip completes', (tester) async {
+      final (container, router) = await pumpApp(
+        tester,
+        offline: true,
+        localAccounts: FakeLocalAccounts(),
+        instanceProbe: _Probe(),
+      );
+
+      for (var round = 0; round < 2; round++) {
+        await tester.tap(find.byKey(const Key('localSignIn.useServer')));
+        await tester.pumpAndSettle();
+        expect(locationOf(router), Routes.setup, reason: 'round $round');
+
+        await tester.tap(find.byKey(const Key('setup.offline')));
+        await tester.pumpAndSettle();
+        expect(
+          locationOf(router),
+          startsWith(Routes.localSignIn),
+          reason: 'round $round',
+        );
+      }
+
+      await tester.tap(find.byKey(const Key('localSignIn.useServer')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('setup.address')),
+        'https://fortuna.example',
+      );
+      await tester.tap(find.byKey(const Key('setup.connect')));
+      await tester.pumpAndSettle();
+
+      expect(container.read(instanceConfigProvider).mode, AppMode.selfHosted);
+      expect(locationOf(router), startsWith(Routes.signIn));
+    });
+
     testWidgets('Given no local account '
         'When the creation screen offers "Use a server instead" '
         'Then it opens setup', (tester) async {

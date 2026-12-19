@@ -5,9 +5,11 @@
 /// paths this installation can actually take: an instance address always, and
 /// local mode only where the core is present and loads (`AF-03`).
 ///
-/// Nothing here navigates on success. Resolving the instance changes
-/// `instanceConfigProvider`, the router listens to it, and the guard moves the
-/// user on — one redirect, as `router.dart` requires.
+/// On success the screen calls [SetupScreen.onComplete] and the router moves the
+/// user on. It cannot leave that to the guard: setup is reachable while the
+/// instance is resolved too (from the local sign-in, to choose a server), and
+/// an anonymous route is admitted whatever the mode. The setup state starts
+/// fresh each time the screen opens, so a completion is always a change.
 library;
 
 import 'dart:async';
@@ -30,6 +32,17 @@ class SetupScreen extends ConsumerStatefulWidget {
 
 class _SetupScreenState extends ConsumerState<SetupScreen> {
   final _address = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    // The controller outlives the screen; a state left by an earlier visit
+    // (SetupComplete) would swallow the next completion, which is only seen
+    // as a change.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(setupControllerProvider.notifier).reset();
+    });
+  }
 
   @override
   void dispose() {

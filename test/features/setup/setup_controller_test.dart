@@ -264,7 +264,7 @@ void main() {
       expect(container.read(instanceConfigProvider).mode, isNot(AppMode.local));
     });
 
-    test('Given a platform that cannot host offline mode '
+    test('Given a platform that cannot host local mode '
         'When local mode is chosen anyway '
         'Then it is refused rather than entered (UC-01 AF-03)', () async {
       for (final core in [
