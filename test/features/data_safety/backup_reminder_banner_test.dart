@@ -41,6 +41,7 @@ Future<ProviderContainer> pumpBanner(
   FakeBrowserStorage? storage,
   ArchiveSaver? platformSaver,
   VoidCallback? onSaveArchive,
+  Clock? clock,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -67,7 +68,7 @@ Future<ProviderContainer> pumpBanner(
         storageSafetyProvider.overrideWithValue(
           storage ?? FakeBrowserStorage(persistent: true),
         ),
-        clockProvider.overrideWithValue(() => _now),
+        clockProvider.overrideWithValue(clock ?? () => _now),
         if (signedIn) sessionProvider.overrideWith(_SignedInSession.new),
         if (platformSaver != null)
           platformArchiveSaverProvider.overrideWithValue(platformSaver),
@@ -201,6 +202,84 @@ void main() {
 
       expect(find.textContaining('Last archive saved'), findsNothing);
     });
+
+    testWidgets(
+      'GivenLaterExpired_WhenAnHourPasses_ThenTheReminderShowsAgain',
+      (tester) async {
+        final preferences = InMemoryPreferencesStore();
+        await preferences.write(
+          PreferenceKey.backupReminderSnoozedUntil,
+          '2026-12-19T12:30:00.000Z',
+        );
+        var now = _now;
+        await pumpBanner(tester, preferences: preferences, clock: () => now);
+        expect(find.text(_never), findsNothing);
+
+        now = _now.add(const Duration(hours: 1));
+        await tester.pump(const Duration(hours: 1));
+        await tester.pumpAndSettle();
+
+        expect(find.text(_never), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'GivenTheAppResumes_WhenTheLastArchiveIsOld_ThenTheReminderShows',
+      (tester) async {
+        final preferences = InMemoryPreferencesStore();
+        // Six days and 23 hours before _now: not due yet.
+        await preferences.write(
+          PreferenceKey.lastArchiveSavedAt,
+          '2026-12-12T13:00:00.000Z',
+        );
+        var now = _now;
+        await pumpBanner(tester, preferences: preferences, clock: () => now);
+        expect(find.textContaining('Last archive saved'), findsNothing);
+
+        // The tab comes back the next day, well within the hourly check.
+        now = _now.add(const Duration(days: 1));
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump();
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(
+            'Your data is only in this browser. Last archive saved: '
+            'Dec 12, 2026.',
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'GivenANarrowPhone_WhenTheBannerShows_ThenTheButtonsSitUnderTheText',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 640);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+
+        await pumpBanner(tester);
+
+        expect(tester.takeException(), isNull);
+        final text = tester.getRect(find.text(_never));
+        expect(
+          tester.getRect(find.text('Save an archive')).top,
+          greaterThanOrEqualTo(text.bottom),
+        );
+        expect(
+          tester.getRect(find.text('Later')).top,
+          greaterThanOrEqualTo(text.bottom),
+        );
+        // The text has the banner's width, not what the buttons leave.
+        expect(text.width, greaterThan(200));
+      },
+    );
 
     testWidgets('GivenConnectedMode_WhenShown_ThenNoBanner', (tester) async {
       await pumpBanner(tester, local: false);

@@ -19,12 +19,19 @@ import '../backup_reminder_controller.dart';
 import '../state/backup_reminder_state.dart';
 
 /// Shows [child], with the backup reminder above it while one is due.
-class BackupReminderBanner extends ConsumerWidget {
+///
+/// The reminder is decided again when the app comes back to the front and
+/// every hour, so a tab or an installed app left open for days still shows
+/// it once it is due, and once "Later" has run out.
+class BackupReminderBanner extends ConsumerStatefulWidget {
   const BackupReminderBanner({
     required this.child,
     required this.onSaveArchive,
     super.key,
   });
+
+  /// How often the reminder is decided again while the app stays open.
+  static const recheckEvery = Duration(hours: 1);
 
   /// The application's screens.
   final Widget child;
@@ -33,7 +40,39 @@ class BackupReminderBanner extends ConsumerWidget {
   final VoidCallback onSaveArchive;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<BackupReminderBanner> createState() =>
+      _BackupReminderBannerState();
+}
+
+class _BackupReminderBannerState extends ConsumerState<BackupReminderBanner> {
+  late final AppLifecycleListener _lifecycle;
+  late final Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    // On the web, Flutter reports a tab coming back into view as a resume.
+    _lifecycle = AppLifecycleListener(onResume: _recheck);
+    _timer = Timer.periodic(
+      BackupReminderBanner.recheckEvery,
+      (_) => _recheck(),
+    );
+  }
+
+  /// Decides again, by the application's clock, from what is stored now.
+  void _recheck() {
+    if (mounted) ref.invalidate(backupReminderProvider);
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final reminder = ref.watch(backupReminderProvider).value;
     final shown = reminder != null && reminder.show;
 
@@ -42,7 +81,7 @@ class BackupReminderBanner extends ConsumerWidget {
         if (shown)
           _Banner(
             lastSaved: reminder.lastSaved,
-            onSaveArchive: onSaveArchive,
+            onSaveArchive: widget.onSaveArchive,
             onLater: () =>
                 unawaited(ref.read(backupReminderProvider.notifier).later()),
           ),
@@ -54,7 +93,7 @@ class BackupReminderBanner extends ConsumerWidget {
             context: context,
             // The banner takes the top inset.
             removeTop: shown,
-            child: child,
+            child: widget.child,
           ),
         ),
       ],
@@ -88,33 +127,49 @@ class _Banner extends ConsumerWidget {
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-          child: Row(
+          padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+          // The buttons go under the text, so a narrow phone does not
+          // squeeze it.
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Icon(
-                Icons.backup_outlined,
-                size: 20,
-                color: scheme.onSecondaryContainer,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  'Your data is only in this browser. Last archive saved: '
-                  '$when.',
-                  key: const Key('backup.reminder'),
-                  style: TextStyle(color: scheme.onSecondaryContainer),
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.backup_outlined,
+                      size: 20,
+                      color: scheme.onSecondaryContainer,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Your data is only in this browser. Last archive '
+                        'saved: $when.',
+                        key: const Key('backup.reminder'),
+                        style: TextStyle(color: scheme.onSecondaryContainer),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 8),
-              TextButton(
-                key: const Key('backup.later'),
-                onPressed: onLater,
-                child: const Text('Later'),
-              ),
-              TextButton(
-                key: const Key('backup.save'),
-                onPressed: onSaveArchive,
-                child: const Text('Save an archive'),
+              OverflowBar(
+                alignment: MainAxisAlignment.end,
+                overflowAlignment: OverflowBarAlignment.end,
+                children: [
+                  TextButton(
+                    key: const Key('backup.later'),
+                    onPressed: onLater,
+                    child: const Text('Later'),
+                  ),
+                  TextButton(
+                    key: const Key('backup.save'),
+                    onPressed: onSaveArchive,
+                    child: const Text('Save an archive'),
+                  ),
+                ],
               ),
             ],
           ),

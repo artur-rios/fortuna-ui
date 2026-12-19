@@ -110,6 +110,26 @@ void main() {
       },
     );
 
+    testWidgets(
+      'GivenTheBrowserOffersInstallLater_WhenTheAppResumes_ThenInstallFortunaShows',
+      (tester) async {
+        final install = FakeInstallOffer();
+        await pumpSection(tester, install: install);
+        expect(find.text('Install Fortuna'), findsNothing);
+
+        install.canPrompt = true;
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Install Fortuna'), findsOneWidget);
+      },
+    );
+
     testWidgets('GivenTheBrowserCannotPrompt_WhenShown_ThenNoInstallButton', (
       tester,
     ) async {

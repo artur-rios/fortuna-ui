@@ -29,10 +29,21 @@ class _StorageStatusSectionState extends ConsumerState<StorageStatusSection> {
   /// Whether the browser keeps the storage; `null` until it has said.
   bool? _persistent;
 
+  late final AppLifecycleListener _lifecycle;
+
   @override
   void initState() {
     super.initState();
     unawaited(_refresh());
+    // The browser may offer to install, or keep the storage, while the
+    // screen is open: coming back to it reads both again.
+    _lifecycle = AppLifecycleListener(onResume: () => unawaited(_refresh()));
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
   }
 
   Future<void> _refresh() async {
