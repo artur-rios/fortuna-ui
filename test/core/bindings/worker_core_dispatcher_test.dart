@@ -110,6 +110,63 @@ void main() {
       expect(problems, [CoreUnavailableKind.openElsewhere]);
     });
 
+    test('GivenAProblemBeforeAnyoneListens_WhenProblemsIsListenedTo_ThenTheLatestProblemIsDelivered', () async {
+      // At start the first calls meet another tab's lock before the notice
+      // is listening; a broadcast alone would drop the problem.
+      final ports = FakePorts([failingWith(CoreUnavailableKind.openElsewhere)]);
+      final dispatcher = WorkerCoreDispatcher(ports.open);
+
+      await expectLater(
+        dispatcher.call('fortuna_api_local_accounts_status_get', '{}'),
+        throwsKind(CoreUnavailableKind.openElsewhere),
+      );
+
+      final problems = <CoreUnavailableKind>[];
+      dispatcher.problems.listen(problems.add);
+      await pumpEventQueue();
+
+      expect(problems, [CoreUnavailableKind.openElsewhere]);
+    });
+
+    test('GivenASuccessfulCallAfterAProblem_WhenProblemsIsListenedTo_ThenNothingStaleIsDelivered', () async {
+      final ports = FakePorts([
+        failingWith(CoreUnavailableKind.openElsewhere),
+        ok,
+      ]);
+      final dispatcher = WorkerCoreDispatcher(ports.open);
+      await expectLater(
+        dispatcher.call('fortuna_api_tags_get', '{}'),
+        throwsKind(CoreUnavailableKind.openElsewhere),
+      );
+      await dispatcher.call('fortuna_api_tags_get', '{}');
+
+      final problems = <CoreUnavailableKind>[];
+      dispatcher.problems.listen(problems.add);
+      await pumpEventQueue();
+
+      expect(problems, isEmpty);
+    });
+
+    test(
+      'GivenAListener_WhenAProblemIsReported_ThenItIsDeliveredOnce',
+      () async {
+        final ports = FakePorts([
+          failingWith(CoreUnavailableKind.storageUnavailable),
+        ]);
+        final dispatcher = WorkerCoreDispatcher(ports.open);
+        final problems = <CoreUnavailableKind>[];
+        dispatcher.problems.listen(problems.add);
+
+        await expectLater(
+          dispatcher.call('fortuna_api_tags_get', '{}'),
+          throwsKind(CoreUnavailableKind.storageUnavailable),
+        );
+        await pumpEventQueue();
+
+        expect(problems, [CoreUnavailableKind.storageUnavailable]);
+      },
+    );
+
     test('GivenACrash_WhenTwoCallsArePending_ThenBothFailCrashed_AndTheNextCallReinitializesOnANewPort', () async {
       const configuration = '{"databasePath":"fortuna.db"}';
       final ports = FakePorts([

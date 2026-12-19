@@ -3,10 +3,14 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/bindings/core_dispatcher.dart';
+import 'package:fortuna_ui/core/bindings/worker_core_dispatcher.dart';
 import 'package:fortuna_ui/core/network/api_client.dart';
 import 'package:fortuna_ui/features/data_safety/ui/core_problem_notice.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../core/bindings/worker_core_dispatcher_test.dart'
+    show FakePorts, failingWith;
 
 /// A core that reports the problems a test tells it to, and records the calls
 /// that reach it.
@@ -133,6 +137,46 @@ void main() {
       expect(find.text('The setup'), findsOneWidget);
       expect(find.byKey(const Key('core.storageUnavailable')), findsNothing);
     });
+
+    testWidgets(
+      'Given the web core met another tab at start, before the notice '
+      'was built '
+      'When the app is shown '
+      'Then the notice shows it (FR-CF-12, UC-01 AF-11)',
+      (tester) async {
+        final ports = FakePorts([
+          failingWith(CoreUnavailableKind.openElsewhere),
+        ]);
+        final dispatcher = WorkerCoreDispatcher(ports.open);
+        addTearDown(dispatcher.dispose);
+        await tester.runAsync(
+          () => dispatcher
+              .call('fortuna_api_local_accounts_status_get', '{}')
+              .then((_) {}, onError: (Object _) {}),
+        );
+
+        final router = GoRouter(
+          routes: [
+            GoRoute(path: '/', builder: (_, _) => const Text('The sign-in')),
+          ],
+        );
+        addTearDown(router.dispose);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [coreDispatcherProvider.overrideWithValue(dispatcher)],
+            child: MaterialApp.router(
+              routerConfig: router,
+              builder: (context, child) =>
+                  CoreProblemNotice(onUseServer: () {}, child: child!),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('core.openElsewhere')), findsOneWidget);
+        expect(find.text('The sign-in'), findsOneWidget);
+      },
+    );
 
     testWidgets('Given the core crashed '
         'When it is reported '

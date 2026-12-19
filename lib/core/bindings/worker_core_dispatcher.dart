@@ -106,6 +106,12 @@ class WorkerCoreDispatcher implements CoreDispatcher, CoreProblemSource {
   final CoreWorkerPortFactory _startWorker;
 
   final _problems = StreamController<CoreUnavailableKind>.broadcast();
+
+  /// The last problem reported, until a call succeeds: replayed to a listener
+  /// that arrives after it, since the first calls at start (another tab's
+  /// lock, a private window) usually fail before the screen that explains
+  /// them is listening.
+  CoreUnavailableKind? _latestProblem;
   final _pending = <int, Completer<CoreResponse>>{};
   var _nextId = 0;
 
@@ -131,7 +137,16 @@ class WorkerCoreDispatcher implements CoreDispatcher, CoreProblemSource {
   static const _disposedMessage = 'The core has already been shut down.';
 
   @override
-  Stream<CoreUnavailableKind> get problems => _problems.stream;
+  Stream<CoreUnavailableKind> get problems => Stream.multi((listener) {
+    final latest = _latestProblem;
+    if (latest != null) listener.add(latest);
+    final subscription = _problems.stream.listen(
+      listener.add,
+      onError: listener.addError,
+      onDone: listener.close,
+    );
+    listener.onCancel = subscription.cancel;
+  });
 
   @override
   Future<CoreResponse> initialize(String requestJson) {
@@ -237,9 +252,12 @@ class WorkerCoreDispatcher implements CoreDispatcher, CoreProblemSource {
     final kind = reply.kind;
     if (kind != null) {
       _stop(CoreUnavailable(reply.message, kind: kind));
+      _latestProblem = kind;
       if (!_problems.isClosed) _problems.add(kind);
       return;
     }
+    // The core answers again, so what stopped it is over.
+    _latestProblem = null;
     _pending
         .remove(reply.id)
         ?.complete(CoreResponse(status: reply.status!, body: reply.body!));
