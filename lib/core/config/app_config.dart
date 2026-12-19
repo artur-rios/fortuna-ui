@@ -13,8 +13,8 @@ enum Transport {
   /// Over HTTP, against a remote or self-hosted instance.
   http,
 
-  /// In process, across the FFI boundary — desktop offline mode, Windows and
-  /// Linux only.
+  /// In process, across the FFI boundary — local mode, on the platforms
+  /// that carry the core (Windows, Linux and Android).
   ffi,
 }
 
@@ -51,8 +51,9 @@ class AppConfig {
   /// Which transport this build was wired for.
   final Transport transport;
 
-  /// Where the offline database lives, for an FFI build. Empty means "beside
-  /// the executable", which is what makes the portable package portable.
+  /// Where the offline database lives, for an FFI build. Empty means
+  /// `fortuna.db` beside the executable, which is what makes the portable
+  /// package portable; `platformDatabasePath` resolves it.
   final String databasePath;
 
   /// Whether this build names a default instance.
@@ -61,6 +62,6 @@ class AppConfig {
   /// Whether Google sign-in can be offered (`AF-04` of `UC-05`).
   bool get supportsGoogleSignIn => googleClientId.isNotEmpty;
 
-  /// Whether this build is wired for desktop offline mode.
+  /// Whether this build is wired for local mode.
   bool get isOffline => transport == Transport.ffi;
 }

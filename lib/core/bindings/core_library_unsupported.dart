@@ -9,5 +9,18 @@ import 'core_library.dart';
 
 /// Always reports [CoreLibraryAvailability.unsupportedPlatform], and never a
 /// path — there is nothing here to open.
+/// No executable to sit beside: offline mode is not offered here.
+String platformExecutableDirectory() => '';
+
+String platformPathSeparator() => '/';
+
+/// No documents directory for the core's database: there is no core here.
+String? platformDocumentsDirectory() => null;
+
+/// No name is dictated: the platform's own resolution applies.
+String? platformFixedDatabasePath() => null;
+
+Future<void> platformPrepareDirectories() async {}
+
 CoreLibraryProbe platformCoreLibraryProbe() =>
     const FixedCoreLibraryProbe(CoreLibraryAvailability.unsupportedPlatform);

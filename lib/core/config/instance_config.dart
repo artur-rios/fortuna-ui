@@ -7,15 +7,15 @@
 /// writes.
 library;
 
-import 'dart:io' show Platform;
+import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
 
 import '../bindings/core_library.dart';
 import '../session/session.dart';
 import '../storage/preferences_store.dart';
+import '../web/storage_safety.dart';
 import 'app_config.dart';
 
 /// Supplies the build-time configuration. Overridden in tests.
@@ -45,9 +45,10 @@ class InstanceConfig {
     required this.address,
     required this.mode,
     required this.coreLibrary,
+    this.localModeLost = false,
   });
 
-  /// Where the API is. Empty in desktop offline mode, and empty before the user
+  /// Where the API is. Empty in local mode, and empty before the user
   /// has chosen an instance.
   final String address;
 
@@ -57,20 +58,37 @@ class InstanceConfig {
   /// can be offered at all (`FR-CF-04`, `FR-CF-05`).
   final CoreLibraryAvailability coreLibrary;
 
-  /// Whether desktop offline mode can be offered (`AF-03`).
+  /// Whether local mode was chosen earlier and could not start on this start,
+  /// whatever the probe said about the core (`AF-09`). Android reports a core
+  /// that will not load as [CoreLibraryAvailability.absent], so the probe
+  /// alone cannot tell this installation's user that something went wrong.
+  final bool localModeLost;
+
+  /// Whether local mode can be offered (`AF-03`).
   bool get offlineAvailable => coreLibrary.canRunOffline;
 
-  /// Whether the installation meant to run offline and cannot (`AF-04`).
-  bool get offlineFailed => coreLibrary.isFailure;
+  /// Whether the installation meant to run offline and cannot (`AF-04`): a
+  /// core that will not load, or a remembered local mode that could not start.
+  bool get offlineFailed => coreLibrary.isFailure || localModeLost;
+
+  /// Whether the web core could not be reached in time, so local mode is not
+  /// offered on this start; a reload may reach it.
+  bool get offlineUnreachable =>
+      coreLibrary == CoreLibraryAvailability.unreachable;
 
   /// Whether the application has somewhere to send requests. False sends the
   /// user to the setup screen rather than failing later (`UC-01`).
-  bool get isResolved => mode == AppMode.desktopOffline || address.isNotEmpty;
+  bool get isResolved => mode == AppMode.local || address.isNotEmpty;
 
-  InstanceConfig copyWith({String? address, AppMode? mode}) => InstanceConfig(
+  InstanceConfig copyWith({
+    String? address,
+    AppMode? mode,
+    bool? localModeLost,
+  }) => InstanceConfig(
     address: address ?? this.address,
     mode: mode ?? this.mode,
     coreLibrary: coreLibrary,
+    localModeLost: localModeLost ?? this.localModeLost,
   );
 }
 
@@ -94,30 +112,47 @@ class InstanceConfigController extends Notifier<InstanceConfig> {
 
     return InstanceConfig(
       address: runsOffline ? '' : config.apiBaseUrl,
-      mode: runsOffline ? AppMode.desktopOffline : AppMode.connected,
+      mode: runsOffline ? AppMode.local : AppMode.connected,
       coreLibrary: coreLibrary,
     );
   }
 
-  /// Whether this platform can host desktop offline mode at all.
+  /// Resolves the mode a start-up opens in (`FR-CF-11`), in this order.
   ///
-  /// Windows and Linux only, and never the web or Android — an offline option
-  /// that cannot work is worse than no option (`FR-CF-05`).
-  static bool get supportsOfflineMode {
-    if (kIsWeb) return false;
-    return Platform.isWindows || Platform.isLinux;
-  }
-
-  /// Loads a previously stored address, if the user set one.
+  /// A build wired for FFI is already local and stays so. Otherwise: local mode
+  /// chosen earlier, when the core is available (when it is not, setup, with
+  /// the failure notice, `AF-04`); a stored address, which is self-hosted; and
+  /// nothing stored, when the core is available and the build names no
+  /// instance, which is local because that is the default. Anything else is as
+  /// [build] left it, which is the build's own instance (`UC-01` step 3).
   Future<void> restore() async {
-    if (state.mode == AppMode.desktopOffline) return;
+    if (state.mode == AppMode.local) return;
 
-    final stored = await ref
-        .read(preferencesStoreProvider)
-        .read(PreferenceKey.instanceAddress);
+    final preferences = ref.read(preferencesStoreProvider);
+    final mode = await preferences.read(PreferenceKey.instanceMode);
+    final stored = await preferences.read(PreferenceKey.instanceAddress);
+    final hasAddress = stored != null && stored.isNotEmpty;
 
-    if (stored != null && stored.isNotEmpty) {
+    if (mode == _localMode) {
+      if (state.offlineAvailable) {
+        _enterLocal();
+      } else {
+        // The user chose local mode and its core no longer loads, or is no
+        // longer found (which is how Android reports one that will not load):
+        // setup, with the failure notice, rather than a silent connection to
+        // some instance they did not choose for this (`AF-09`).
+        state = state.copyWith(
+          address: '',
+          mode: AppMode.connected,
+          localModeLost: true,
+        );
+      }
+    } else if (hasAddress) {
       state = state.copyWith(address: stored, mode: AppMode.selfHosted);
+    } else if (state.offlineAvailable &&
+        !ref.read(appConfigProvider).hasDefaultInstance) {
+      // A build that names an instance keeps it (`UC-01` step 3).
+      _enterLocal();
     }
   }
 
@@ -128,25 +163,51 @@ class InstanceConfigController extends Notifier<InstanceConfig> {
   /// contract this build understands — `AF-02` requires that a bad address
   /// leave no trace to come back to on the next start.
   Future<void> useInstance(String address) async {
-    await ref
-        .read(preferencesStoreProvider)
-        .write(PreferenceKey.instanceAddress, address);
-    state = state.copyWith(address: address, mode: AppMode.selfHosted);
+    final preferences = ref.read(preferencesStoreProvider);
+    // Removed first: a crash between the two writes must not bring the
+    // installation back in local mode.
+    await preferences.remove(PreferenceKey.instanceMode);
+    await preferences.write(PreferenceKey.instanceAddress, address);
+    state = state.copyWith(
+      address: address,
+      mode: AppMode.selfHosted,
+      localModeLost: false,
+    );
   }
 
-  /// Switches this installation to desktop offline mode (`UC-01` step 6).
+  /// Switches this installation to local mode and remembers it (`UC-01`
+  /// step 6, `FR-CF-11`).
   ///
   /// Refuses where the core cannot run, so that the mode can never be entered
   /// by a caller that skipped the check (`AF-03`, `AF-04`).
-  bool useOfflineMode() {
+  ///
+  /// On the web it first asks the browser to keep this site's storage
+  /// (`FR-CF-13`), while the choice is still the user's gesture. It does not
+  /// wait for the answer: Firefox answers only when the user does, and a
+  /// dismissed prompt never answers. A refusal does not stop local mode
+  /// either: Privacy shows whether it was granted.
+  Future<bool> useLocalMode() async {
     if (!state.offlineAvailable) return false;
 
+    if (ref.read(isWebProvider)) {
+      unawaited(ref.read(persistentStorageRequestProvider).request());
+    }
+
+    await ref
+        .read(preferencesStoreProvider)
+        .write(PreferenceKey.instanceMode, _localMode);
+    _enterLocal();
+    return true;
+  }
+
+  static const _localMode = 'local';
+
+  void _enterLocal() {
     state = InstanceConfig(
       address: '',
-      mode: AppMode.desktopOffline,
+      mode: AppMode.local,
       coreLibrary: state.coreLibrary,
     );
-    return true;
   }
 
   /// Whether [address] is a well-formed absolute http(s) URL (`FR-CF-02`).

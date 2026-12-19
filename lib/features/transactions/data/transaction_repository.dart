@@ -285,16 +285,15 @@ abstract interface class TransactionRepository {
   /// restoration instead of claiming the transaction never existed.
   Future<Result<Transaction>> read(String id);
 
-  /// Updates the editable fields (`FR-MM-06`).
+  /// Updates the editable fields (`FR-MM-06`). The account or card and the
+  /// currency are not among them: the API keeps a transaction on what it was
+  /// recorded on.
   Future<Result<Transaction>> update({
     required String id,
     required DateTime occurredOn,
     required String amount,
     required Direction direction,
     required String categoryId,
-    required String currencyCode,
-    String? financialAccountId,
-    String? creditCardId,
     String? description,
     String? counterparty,
     List<String> tags,
@@ -434,9 +433,6 @@ class HttpTransactionRepository implements TransactionRepository {
     required String amount,
     required Direction direction,
     required String categoryId,
-    required String currencyCode,
-    String? financialAccountId,
-    String? creditCardId,
     String? description,
     String? counterparty,
     List<String> tags = const [],
@@ -449,9 +445,12 @@ class HttpTransactionRepository implements TransactionRepository {
           amount: amount,
           direction: direction.asApi,
           categoryId: categoryId,
-          currencyCode: currencyCode,
-          financialAccountId: financialAccountId,
-          creditCardId: creditCardId,
+          // Fixed once recorded: the API refuses any value for these
+          // (`UpdateTransactionCommandValidator`), and a null keeps the
+          // stored one, online and in the offline core alike.
+          currencyCode: null,
+          financialAccountId: null,
+          creditCardId: null,
           description: description,
           counterparty: counterparty,
           tags: tags.isEmpty ? null : tags,

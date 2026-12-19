@@ -52,3 +52,9 @@ app.*.map.json
 
 # Release files (ci/release-build.sh)
 /dist/
+
+# The core, copied in by ci/fetch-core.sh for the Android build (ci/release-build.sh)
+/android/app/src/main/jniLibs/
+
+# The web core, copied in by ci/fetch-core.sh for the web build (ci/release-build.sh)
+/web/core/

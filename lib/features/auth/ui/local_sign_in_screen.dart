@@ -10,11 +10,14 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/web/storage_safety.dart';
+import '../../data_safety/ui/web_risk_statement.dart';
 import '../state/local_sign_in_controller.dart';
 
 class LocalSignInScreen extends ConsumerStatefulWidget {
   const LocalSignInScreen({
     this.onRecover,
+    this.onUseServer,
     this.onCreateAccount,
     this.accountExists = true,
     super.key,
@@ -22,6 +25,9 @@ class LocalSignInScreen extends ConsumerStatefulWidget {
 
   /// Recovery by code (`UC-08`), offered in place of a password reset.
   final VoidCallback? onRecover;
+
+  /// Opens setup, to use a server instead of this device.
+  final VoidCallback? onUseServer;
 
   /// `AF-04`: creation (`UC-06`), offered where no local account exists.
   final VoidCallback? onCreateAccount;
@@ -46,6 +52,12 @@ class _LocalSignInScreenState extends ConsumerState<LocalSignInScreen> {
   }
 
   void _submit() {
+    // FR-CF-13, within the gesture and not waited for: a web build without an
+    // address enters local mode without "Use this device only", so this is
+    // its first chance. Asked once per run; a refusal changes nothing here.
+    if (ref.read(isWebProvider)) {
+      unawaited(ref.read(persistentStorageRequestProvider).request());
+    }
     unawaited(
       ref
           .read(localSignInControllerProvider.notifier)
@@ -55,15 +67,18 @@ class _LocalSignInScreenState extends ConsumerState<LocalSignInScreen> {
 
   /// `AF-03`, `FR-SE-09`. Explains rather than fails.
   Future<void> _explainNoReset() async {
+    final where = ref.read(isWebProvider)
+        ? 'in this browser'
+        : 'on this device';
     final recover = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('There is no password reset here'),
-        content: const Text(
+        content: Text(
           'Resetting a password means proving who you are through some other '
-          'channel — an email, usually. This account exists only on this '
-          'computer and there is no such channel, so there is nothing to '
-          'reset through.\n\n'
+          'channel — an email, usually. This account exists only $where '
+          'and there is no such channel, so there is nothing to reset '
+          'through.\n\n'
           'Your recovery codes are that proof instead.',
         ),
         actions: [
@@ -87,6 +102,7 @@ class _LocalSignInScreenState extends ConsumerState<LocalSignInScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(localSignInControllerProvider);
+    final isWeb = ref.watch(isWebProvider);
     final theme = Theme.of(context);
 
     return Scaffold(
@@ -105,12 +121,19 @@ class _LocalSignInScreenState extends ConsumerState<LocalSignInScreen> {
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 8),
-                Text(
-                  'This installation works offline. Your data never leaves '
-                  'this computer.',
-                  style: theme.textTheme.bodySmall,
-                  textAlign: TextAlign.center,
-                ),
+                // FR-CF-16: a web build without an address lands here in
+                // local mode without having passed setup's statement. The web
+                // app is loaded from its server, so it never says it works
+                // offline.
+                if (isWeb)
+                  const WebRiskStatement(key: Key('auth.webRisk'))
+                else
+                  Text(
+                    'This installation works offline. Your data never leaves '
+                    'this device.',
+                    style: theme.textTheme.bodySmall,
+                    textAlign: TextAlign.center,
+                  ),
                 const SizedBox(height: 24),
 
                 // AF-04: nothing to sign in to, so creation is what is offered.
@@ -180,15 +203,24 @@ class _LocalSignInScreenState extends ConsumerState<LocalSignInScreen> {
                     child: const Text('Forgotten your secret?'),
                   ),
 
-                  // Nothing says whether this installation has an account
-                  // yet, so creation is always a step away (#110); the core
-                  // refuses a second one with its own message.
+                  // Offered beside the form only when the core could not say
+                  // whether this installation has an account (#110, #308);
+                  // it refuses a second one with its own message.
                   if (widget.onCreateAccount case final create?)
                     TextButton(
                       key: const Key('localSignIn.createAccount'),
                       onPressed: create,
                       child: const Text('No local account yet? Create one'),
                     ),
+                ],
+
+                if (widget.onUseServer case final useServer?) ...[
+                  const SizedBox(height: 8),
+                  TextButton(
+                    key: const Key('localSignIn.useServer'),
+                    onPressed: useServer,
+                    child: const Text('Use a server instead'),
+                  ),
                 ],
               ],
             ),

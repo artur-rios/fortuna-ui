@@ -44,7 +44,7 @@ import 'transactions/record_transfer_test.dart'
 import 'transactions/transactions_table_test.dart'
     show SearchableTransactions, pumpTable;
 
-/// Desktop offline mode, against a core that publishes its gaps.
+/// Local mode, against a core that publishes its gaps.
 ///
 /// Already read, as it is in the application by the time any of these screens
 /// is reached: `main` reads the capabilities when offline mode starts.

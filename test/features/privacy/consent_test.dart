@@ -6,6 +6,8 @@ import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
+import 'package:fortuna_ui/core/web/install_offer.dart';
+import 'package:fortuna_ui/core/web/storage_safety.dart';
 import 'package:fortuna_ui/features/ingestion/data/connection_repository.dart';
 import 'package:fortuna_ui/features/privacy/data/archive_saver.dart';
 import 'package:fortuna_ui/features/privacy/data/consent_repository.dart';
@@ -15,6 +17,7 @@ import 'package:fortuna_ui/features/privacy/state/personal_export_controller.dar
 import 'package:fortuna_ui/features/privacy/ui/privacy_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../support/fake_browser.dart';
 import 'personal_export_test.dart' show FakeExports, FakeSaver, completed;
 
 class FakeConsents implements ConsentRepository {
@@ -131,6 +134,9 @@ Future<void> pumpPrivacy(
   Transport transport = Transport.http,
   FakeExports? exports,
   FakeSaver? saver,
+  bool isWeb = false,
+  FakeBrowserStorage? storage,
+  FakeInstallOffer? install,
 }) async {
   // The screen's ListView builds lazily; a tall window builds every section.
   tester.view.physicalSize = const Size(1200, 4000);
@@ -168,6 +174,11 @@ Future<void> pumpPrivacy(
         archiveSaverProvider.overrideWithValue(
           saver ?? FakeSaver((_) => const Success('/tmp/archive.zip')),
         ),
+        isWebProvider.overrideWithValue(isWeb),
+        storageSafetyProvider.overrideWithValue(
+          storage ?? FakeBrowserStorage(),
+        ),
+        installOfferProvider.overrideWithValue(install ?? FakeInstallOffer()),
       ],
       child: const MaterialApp(home: PrivacyScreen()),
     ),
@@ -244,7 +255,7 @@ void main() {
         'When the controller is resolved '
         'Then it is the user, and no operator notice is implied '
         '(UC-42 AF-05, FR-PR-09)', () {
-      for (final mode in [AppMode.selfHosted, AppMode.desktopOffline]) {
+      for (final mode in [AppMode.selfHosted, AppMode.local]) {
         final controller = DataController.forMode(mode);
 
         expect(controller, DataController.theUser, reason: '$mode');
@@ -424,7 +435,35 @@ void main() {
       },
     );
 
-    test('Given a desktop offline installation '
+    test('Given a local installation '
+        'When the consents load '
+        'Then none are asked of the core and none are listed', () async {
+      var asked = 0;
+      final container = containerWith(
+        consents: FakeConsents(
+          onList: () {
+            asked++;
+            return const Failure(
+              message: 'This is not available offline: GET /api/consents.',
+              kind: FailureKind.unavailableOffline,
+            );
+          },
+        ),
+        transport: Transport.ffi,
+        apiBaseUrl: '',
+      );
+      final controller = container.read(consentControllerProvider.notifier);
+
+      await controller.load();
+
+      expect(asked, 0);
+      final state = container.read(consentControllerProvider);
+      expect(state, isA<ConsentsReady>());
+      expect((state as ConsentsReady).consents, isEmpty);
+      expect(controller.permits('open-banking'), isFalse);
+    });
+
+    test('Given a local installation '
         'When the controller asks who controls the data '
         'Then it is the user (UC-42 AF-05)', () {
       final container = containerWith(
@@ -534,6 +573,49 @@ void main() {
   });
 
   group('PrivacyScreen', () {
+    testWidgets('Given local mode on the web '
+        'When the screen settles '
+        'Then the storage status and the install offer show '
+        '(FR-CF-13)', (tester) async {
+      await pumpPrivacy(
+        tester,
+        consents: FakeConsents(),
+        transport: Transport.ffi,
+        isWeb: true,
+        install: FakeInstallOffer(canPrompt: true),
+      );
+
+      expect(find.byKey(const Key('storage.status')), findsOneWidget);
+      expect(find.text('Ask the browser to keep it'), findsOneWidget);
+      expect(find.text('Install Fortuna'), findsOneWidget);
+    });
+
+    testWidgets('Given a connected instance on the web '
+        'When the screen settles '
+        'Then no storage status shows', (tester) async {
+      await pumpPrivacy(
+        tester,
+        consents: FakeConsents(),
+        isWeb: true,
+        install: FakeInstallOffer(canPrompt: true),
+      );
+
+      expect(find.byKey(const Key('storage.status')), findsNothing);
+      expect(find.text('Install Fortuna'), findsNothing);
+    });
+
+    testWidgets('Given a native local installation '
+        'When the screen settles '
+        'Then no storage status shows', (tester) async {
+      await pumpPrivacy(
+        tester,
+        consents: FakeConsents(),
+        transport: Transport.ffi,
+      );
+
+      expect(find.byKey(const Key('storage.status')), findsNothing);
+    });
+
     testWidgets('Given a shared instance '
         'When the screen settles '
         'Then the operator is named as controller (FR-PR-10)', (tester) async {
@@ -543,7 +625,7 @@ void main() {
       expect(find.byKey(const Key('privacy.operatorNotice')), findsOneWidget);
     });
 
-    testWidgets('Given a desktop offline installation '
+    testWidgets('Given a local installation '
         'When the screen settles '
         'Then the user is the controller and no operator is implied '
         '(UC-42 AF-05)', (tester) async {
@@ -558,6 +640,29 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const Key('privacy.operatorNotice')), findsNothing);
+    });
+
+    testWidgets('Given a local installation '
+        'When the screen settles '
+        'Then it says local mode asks for no consents', (tester) async {
+      await pumpPrivacy(
+        tester,
+        consents: FakeConsents(
+          onList: () => const Failure(
+            message: 'This is not available offline: GET /api/consents.',
+            kind: FailureKind.unavailableOffline,
+          ),
+        ),
+        transport: Transport.ffi,
+      );
+
+      expect(
+        find.text(
+          'Local mode sends nothing anywhere, so it asks for no consents.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('privacy.retry')), findsNothing);
     });
 
     testWidgets('Given an outdated consent '

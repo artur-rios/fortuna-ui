@@ -226,47 +226,47 @@ void main() {
     });
   });
 
-  group('SetupController.useOfflineMode', () {
-    test('Given an installation whose core loads '
-        'When offline mode is chosen '
-        'Then the mode is entered and setup completes (UC-01 main flow)', () {
-      final container = containerWith(
-        probe: FakeProbe((_) => reachable()),
-        core: CoreLibraryAvailability.available,
-      );
+  group('SetupController.useLocalMode', () {
+    test(
+      'Given an installation whose core loads '
+      'When local mode is chosen '
+      'Then the mode is entered and setup completes (UC-01 main flow)',
+      () async {
+        final container = containerWith(
+          probe: FakeProbe((_) => reachable()),
+          core: CoreLibraryAvailability.available,
+        );
 
-      container.read(setupControllerProvider.notifier).useOfflineMode();
+        await container.read(setupControllerProvider.notifier).useLocalMode();
 
-      expect(container.read(setupControllerProvider), isA<SetupComplete>());
-      final instance = container.read(instanceConfigProvider);
-      expect(instance.mode, AppMode.desktopOffline);
-      expect(instance.isResolved, isTrue);
-      expect(instance.address, isEmpty);
-    });
+        expect(container.read(setupControllerProvider), isA<SetupComplete>());
+        final instance = container.read(instanceConfigProvider);
+        expect(instance.mode, AppMode.local);
+        expect(instance.isResolved, isTrue);
+        expect(instance.address, isEmpty);
+      },
+    );
 
     test('Given a core library that is present and will not load '
-        'When offline mode is chosen '
+        'When local mode is chosen '
         'Then it is reported unavailable and the mode is not entered '
-        '(UC-01 AF-04)', () {
+        '(UC-01 AF-04)', () async {
       final container = containerWith(
         probe: FakeProbe((_) => reachable()),
         core: CoreLibraryAvailability.failedToLoad,
       );
 
-      container.read(setupControllerProvider.notifier).useOfflineMode();
+      await container.read(setupControllerProvider.notifier).useLocalMode();
 
       final state = container.read(setupControllerProvider);
       expect(state, isA<SetupOfflineUnavailable>());
       expect(state.message, contains('could not be loaded'));
-      expect(
-        container.read(instanceConfigProvider).mode,
-        isNot(AppMode.desktopOffline),
-      );
+      expect(container.read(instanceConfigProvider).mode, isNot(AppMode.local));
     });
 
-    test('Given a platform that cannot host offline mode '
-        'When offline mode is chosen anyway '
-        'Then it is refused rather than entered (UC-01 AF-03)', () {
+    test('Given a platform that cannot host local mode '
+        'When local mode is chosen anyway '
+        'Then it is refused rather than entered (UC-01 AF-03)', () async {
       for (final core in [
         CoreLibraryAvailability.unsupportedPlatform,
         CoreLibraryAvailability.absent,
@@ -276,7 +276,7 @@ void main() {
           core: core,
         );
 
-        container.read(setupControllerProvider.notifier).useOfflineMode();
+        await container.read(setupControllerProvider.notifier).useLocalMode();
 
         expect(
           container.read(setupControllerProvider),
@@ -285,7 +285,7 @@ void main() {
         );
         expect(
           container.read(instanceConfigProvider).mode,
-          isNot(AppMode.desktopOffline),
+          isNot(AppMode.local),
         );
       }
     });
@@ -317,7 +317,7 @@ void main() {
 
     test('Given a build wired for offline mode whose core loads '
         'When the instance is resolved '
-        'Then it starts in desktop offline mode with no address', () {
+        'Then it starts in local mode with no address', () {
       final container = containerWith(
         probe: FakeProbe((_) => reachable()),
         core: CoreLibraryAvailability.available,
@@ -331,7 +331,7 @@ void main() {
 
       final instance = container.read(instanceConfigProvider);
 
-      expect(instance.mode, AppMode.desktopOffline);
+      expect(instance.mode, AppMode.local);
       expect(instance.address, isEmpty);
       expect(instance.isResolved, isTrue);
     });

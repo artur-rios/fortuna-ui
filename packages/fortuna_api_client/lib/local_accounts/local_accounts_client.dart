@@ -5,7 +5,15 @@ import 'dart:convert' as convert;
 import 'package:dio/dio.dart'
     show Dio, Options, ResponseType, CancelToken, RequestOptions;
 import 'package:retrofit/retrofit.dart'
-    show RestApi, Extras, CancelRequest, POST, ParseErrorLogger, Body, Headers;
+    show
+        RestApi,
+        Extras,
+        CancelRequest,
+        POST,
+        GET,
+        ParseErrorLogger,
+        Body,
+        Headers;
 
 import '../attachments/models/object_data_output_response.dart'
     show ObjectDataOutput$Response;
@@ -17,6 +25,8 @@ import 'models/create_local_account_command.dart'
     show CreateLocalAccountCommand;
 import 'models/create_local_account_command_output_data_output_response.dart'
     show CreateLocalAccountCommandOutputDataOutput$Response;
+import 'models/get_local_account_status_query_output_data_output_response.dart'
+    show GetLocalAccountStatusQueryOutputDataOutput$Response;
 import 'models/recover_local_account_command.dart'
     show RecoverLocalAccountCommand;
 import 'models/recover_local_account_command_output_data_output_response.dart'
@@ -255,6 +265,42 @@ abstract class LocalAccountsClient {
     Options? options,
     @Body() required RegenerateLocalAccountRecoveryCodesCommand body,
   });
+  Future<GetLocalAccountStatusQueryOutputDataOutput$Response>
+  _getApiLocalAccountsStatusWithOptions({
+    Map<String, Object?> extra = const {
+      "openapi.security": [{}],
+      "openapi.securitySchemes": {},
+    },
+    CancelToken? cancelToken,
+    Options? options,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/local-accounts/status",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return GetLocalAccountStatusQueryOutputDataOutput$Response.fromJson(
+      response.data as Map<String, Object?>,
+    );
+  }
+
+  @GET('/api/local-accounts/status')
+  Future<GetLocalAccountStatusQueryOutputDataOutput$Response>
+  getApiLocalAccountsStatus({
+    @Extras()
+    Map<String, Object?> extra = const {
+      "openapi.security": [{}],
+      "openapi.securitySchemes": {},
+    },
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+  });
 }
 
 class _LocalAccountsClientWithOptions extends _LocalAccountsClient {
@@ -383,6 +429,29 @@ class _LocalAccountsClientWithOptions extends _LocalAccountsClient {
             cancelToken: cancelToken,
             options: options,
             body: body,
+          );
+  }
+
+  @override
+  Future<GetLocalAccountStatusQueryOutputDataOutput$Response>
+  getApiLocalAccountsStatus({
+    Map<String, Object?> extra = const {
+      "openapi.security": [{}],
+      "openapi.securitySchemes": {},
+    },
+    CancelToken? cancelToken,
+    Options? options,
+  }) {
+    return options == null
+        ? super.getApiLocalAccountsStatus(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+          )
+        : _getApiLocalAccountsStatusWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
           );
   }
 }

@@ -13,6 +13,7 @@ import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
+import 'package:fortuna_ui/core/time/clock.dart';
 import 'package:fortuna_ui/features/auth/data/credentials_repository.dart';
 import 'package:fortuna_ui/features/auth/data/google_identity.dart';
 import 'package:fortuna_ui/features/auth/state/sign_in_controller.dart';
@@ -66,8 +67,33 @@ class FakeCredentials implements CredentialsRepository {
     required String challengeToken,
     String? code,
     String? recoveryCode,
-  }) async =>
+  }) async {
+    verified.add((
+      challengeToken: challengeToken,
+      code: code,
+      recoveryCode: recoveryCode,
+    ));
+    return verifyAnswer();
+  }
+
+  /// What a second factor is answered with, and what each submission carried.
+  Result<SignInGranted> Function() verifyAnswer = () =>
       const Failure(message: 'not used here', kind: FailureKind.serverError);
+  final List<({String challengeToken, String? code, String? recoveryCode})>
+  verified = [];
+
+  /// What a resend is answered with, and the challenges it was asked for.
+  Result<String> Function() resendAnswer = () =>
+      const Success('A new code was sent to your email.');
+  final List<String> resent = [];
+
+  @override
+  Future<Result<String>> resendChallengeCode({
+    required String challengeToken,
+  }) async {
+    resent.add(challengeToken);
+    return resendAnswer();
+  }
 }
 
 /// Answers as the platform's Google sheet would, without one.
@@ -83,6 +109,7 @@ class FixedGoogleIdentity implements GoogleIdentityService {
 ProviderContainer containerWith(
   CredentialsRepository credentials, {
   GoogleIdentityService? google,
+  Clock? clock,
 }) {
   final container = ProviderContainer(
     overrides: [
@@ -102,6 +129,7 @@ ProviderContainer containerWith(
       credentialsRepositoryProvider.overrideWithValue(credentials),
       if (google != null)
         googleIdentityServiceProvider.overrideWithValue(google),
+      if (clock != null) clockProvider.overrideWithValue(clock),
     ],
   );
   addTearDown(container.dispose);

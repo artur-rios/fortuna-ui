@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/bindings/core_dispatcher.dart';
 import 'package:fortuna_ui/core/bindings/core_dispatcher_native.dart';
+import 'package:fortuna_ui/core/bindings/locking_core_dispatcher.dart';
 
 /// Stands in for the boundary, so the lifecycle is tested without a library.
 class FakeDispatcher implements CoreDispatcher {
@@ -27,6 +28,21 @@ class FakeDispatcher implements CoreDispatcher {
 
   @override
   Future<void> dispose() async => disposed = true;
+}
+
+/// Refuses its first initialization the way the web worker does when another
+/// tab holds the core, then initializes.
+class ThrowingOnceDispatcher extends FakeDispatcher {
+  @override
+  Future<CoreResponse> initialize(String requestJson) async {
+    if (initializations++ == 0) {
+      throw const CoreUnavailable(
+        'Fortuna is open in another tab.',
+        kind: CoreUnavailableKind.openElsewhere,
+      );
+    }
+    return initializeWith;
+  }
 }
 
 void main() {
@@ -132,6 +148,34 @@ void main() {
       expect(inner.calls, ['a']);
     });
 
+    test(
+      'GivenAnInitializeThatThrows_WhenCalledAgain_ThenItIsRetried',
+      () async {
+        // The web worker refuses with an exception (another tab holds the
+        // core); "Try again" must reach the core again, not the old failure.
+        final inner = ThrowingOnceDispatcher();
+        final dispatcher = InitializingCoreDispatcher(
+          inner,
+          configurationJson: '{}',
+        );
+
+        await expectLater(
+          dispatcher.call('a', '{}'),
+          throwsA(
+            isA<CoreUnavailable>().having(
+              (error) => error.kind,
+              'kind',
+              CoreUnavailableKind.openElsewhere,
+            ),
+          ),
+        );
+        await dispatcher.call('a', '{}');
+
+        expect(inner.initializations, 2);
+        expect(inner.calls, ['a']);
+      },
+    );
+
     test('Given a dispatcher in use '
         'When it is disposed '
         'Then the boundary beneath it is disposed too', () async {
@@ -168,18 +212,22 @@ void main() {
   group('createCoreDispatcher', () {
     test('Given a library path on a target with dart:ffi '
         'When the dispatcher is created '
-        'Then it is the isolate-backed one for that path, and nothing is '
-        'loaded until it is used', () async {
+        'Then it is the isolate-backed one for that path, behind the '
+        "database's lock, and nothing is loaded until it is used", () async {
       final dispatcher = createCoreDispatcher(
         libraryPath: 'missing/fortuna_core.dll',
       );
 
       expect(
         dispatcher,
-        isA<IsolateCoreDispatcher>().having(
-          (native) => native.libraryPath,
-          'libraryPath',
-          'missing/fortuna_core.dll',
+        isA<LockingCoreDispatcher>().having(
+          (locking) => locking.inner,
+          'inner',
+          isA<IsolateCoreDispatcher>().having(
+            (native) => native.libraryPath,
+            'libraryPath',
+            'missing/fortuna_core.dll',
+          ),
         ),
       );
       await dispatcher.dispose();

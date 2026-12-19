@@ -20,9 +20,9 @@ checks:
     run: ci/analyze-and-test.sh
     archive: "coverage/lcov.info"        # read, not gated: there is no coverage threshold
     # Every Dart file (flutter analyze reads them all, packages/ and tool/ included), the packages' manifests and the
-    # analyzer's configuration, the tests and what they read (api/fortuna.json, the vendored header, config/), and
-    # ci/. Not docs, the Markdown files, the platform folders (android/, linux/, windows/, web/), the Dockerfile and
-    # docker/, .github/ or renovate.json.
+    # analyzer's configuration, the tests and what they read (api/fortuna.json, the vendored header, config/), ci/,
+    # and web/, which the web build reads. Not docs, the Markdown files, the other platform folders (android/,
+    # linux/, windows/), the Dockerfile and docker/, .github/ or renovate.json.
     paths:
       - "**/*.dart"
       - "**/pubspec*"
@@ -38,6 +38,7 @@ checks:
       - "l10n.yaml"
       - "build.yaml"
       - "dart_test.yaml"
+      - "web/**"
   api-client-drift:                      # the generated API client matches api/fortuna.json (check-generated.yml)
     image: ghcr.io/cirruslabs/flutter:3.44.0@sha256:46691e311715845de03a3ba4753a475476936805b29431b1f00f1816981033f8
     run: ci/api-client-drift.sh
@@ -75,8 +76,7 @@ checks:
       - ".gitattributes"
 
 release:
-  # build.yml's Linux jobs (web, android, linux), on the release agent from the release's tag. There is no
-  # release keystore, so no credentials.
+  # build.yml's Linux jobs (web, android, linux), on the release agent from the release's tag.
   build:
     image: ghcr.io/cirruslabs/flutter:3.44.0@sha256:46691e311715845de03a3ba4753a475476936805b29431b1f00f1816981033f8
     run: ci/release-build.sh
@@ -84,6 +84,10 @@ release:
       - "dist/*.zip"
       - "dist/*.tar.gz"
       - "dist/*.apk"
+    credentials:                         # ENV_VAR: Jenkins credential id (the catalog's releaseCredentials)
+      FORTUNA_UI_KEYSTORE_BASE64: fortuna-ui-android-keystore
+      FORTUNA_UI_KEYSTORE_PASSWORD: fortuna-ui-android-keystore-password
+      FORTUNA_UI_KEY_ALIAS: fortuna-ui-android-key-alias
   # build.yml's Windows job, on GitHub Actions: dispatched on the tag, with tag=<tag>.
   windows:
     workflow: release-windows.yml

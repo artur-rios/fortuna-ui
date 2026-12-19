@@ -191,35 +191,8 @@ class FortunaBindings {
   /// external processing only), POST /api/local-accounts/password-reset (use recovery
   /// codes), and the HTTP-host health routes.
   ///
-  /// Exported but not implemented offline: each of these always answers
-  /// FORTUNA_STATUS_NOT_IMPLEMENTED (501) with a failure envelope stating the reason, and
-  /// fortuna_capabilities lists it under notImplemented instead of operations:
-  /// GET /api/budgets/{id}/consumption
-  /// GET /api/credit-cards/{id}/statements
-  /// POST /api/exports
-  /// GET /api/goals/{id}/progress
-  /// POST /api/import-jobs/{id}/retry
-  /// POST /api/imports/excel
-  /// POST /api/imports/pdf
-  /// POST /api/installment-plans
-  /// DELETE /api/installment-plans/{id}
-  /// GET /api/installment-plans/{id}
-  /// POST /api/installment-plans/{id}/restore
-  /// GET /api/projections/cash-flow
-  /// GET /api/projections/commitments
-  /// POST /api/recurring-transactions/materialize
-  /// GET /api/reports/aggregate
-  /// GET /api/reports/drill-down
-  /// GET /api/reports/net-position
-  /// POST /api/reports/table
-  /// GET /api/statements/{id}
-  /// POST /api/statements/{id}/close
-  /// POST /api/statements/{id}/settle
-  /// POST /api/transactions/{id}/reconcile
-  /// POST /api/transfers
-  /// DELETE /api/transfers/{id}
-  /// GET /api/transfers/{id}
-  /// POST /api/transfers/{id}/restore
+  /// Every export is implemented offline: fortuna_capabilities lists no route under
+  /// notImplemented.
   ///
   /// Call fortuna_capabilities to discover the machine-readable availability contract.
   int fortuna_api_accounts_get(
@@ -2018,6 +1991,31 @@ class FortunaBindings {
       >('fortuna_api_local_accounts_recovery_codes_regenerate_post');
   late final _fortuna_api_local_accounts_recovery_codes_regenerate_post =
       _fortuna_api_local_accounts_recovery_codes_regenerate_postPtr
+          .asFunction<
+            int Function(
+              ffi.Pointer<ffi.Char>,
+              ffi.Pointer<ffi.Pointer<ffi.Char>>,
+            )
+          >();
+
+  int fortuna_api_local_accounts_status_get(
+    ffi.Pointer<ffi.Char> request_json,
+    ffi.Pointer<ffi.Pointer<ffi.Char>> response_json,
+  ) {
+    return _fortuna_api_local_accounts_status_get(request_json, response_json);
+  }
+
+  late final _fortuna_api_local_accounts_status_getPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+          )
+        >
+      >('fortuna_api_local_accounts_status_get');
+  late final _fortuna_api_local_accounts_status_get =
+      _fortuna_api_local_accounts_status_getPtr
           .asFunction<
             int Function(
               ffi.Pointer<ffi.Char>,

@@ -26,16 +26,23 @@ class FakeUploads implements ImportUploadRepository {
 
   Result<String> Function() next;
   final List<PendingUpload> uploaded = [];
+  final List<ImportRequest> requests = [];
 
   @override
   Future<Result<String>> upload(
-    PendingUpload upload, {
-    String? targetId,
-  }) async {
+    PendingUpload upload,
+    ImportRequest request,
+  ) async {
     uploaded.add(upload);
+    requests.add(request);
     return next();
   }
 }
+
+const workbookRequest = ImportRequest(
+  target: ImportTarget(id: 'a1', kind: ImportTargetKind.account),
+  mapping: ColumnMapping(date: 'Date', amount: 'Amount', direction: 'Type'),
+);
 
 PickedFile file(String name, {int bytes = 1024}) =>
     PickedFile(name: name, bytes: Uint8List(bytes));
@@ -167,7 +174,7 @@ void main() {
         final controller = h.container.read(importUploadProvider.notifier);
 
         await controller.choose(ImportSource.excel);
-        await controller.upload();
+        await controller.upload(workbookRequest);
 
         final state = h.container.read(importUploadProvider);
         expect(state, isA<ImportStarted>());
@@ -189,7 +196,7 @@ void main() {
         final controller = h.container.read(importUploadProvider.notifier);
 
         await controller.choose(ImportSource.excel);
-        await controller.upload();
+        await controller.upload(workbookRequest);
 
         final state = h.container.read(importUploadProvider);
         expect(state, isA<ImportFailed>());
@@ -220,11 +227,13 @@ void main() {
         final controller = h.container.read(importUploadProvider.notifier);
 
         await controller.choose(ImportSource.excel);
-        await controller.upload();
-        await controller.upload();
+        await controller.upload(workbookRequest);
+        await controller.retry();
 
         expect(h.container.read(importUploadProvider), isA<ImportStarted>());
         expect(h.uploads.uploaded, hasLength(2));
+        // Sent as it was asked for the first time.
+        expect(h.uploads.requests, [workbookRequest, workbookRequest]);
         // The picker was opened once, not twice.
         expect(h.picker.calls, 1);
       },
@@ -243,7 +252,7 @@ void main() {
       final controller = h.container.read(importUploadProvider.notifier);
 
       await controller.choose(ImportSource.excel);
-      await controller.upload();
+      await controller.upload(workbookRequest);
 
       final state = h.container.read(importUploadProvider);
       expect(state, isA<ImportFailed>());
@@ -263,7 +272,7 @@ void main() {
       final controller = h.container.read(importUploadProvider.notifier);
 
       await controller.choose(ImportSource.excel);
-      await controller.upload();
+      await controller.upload(workbookRequest);
 
       // The raw record is evidence, not a draft: nothing here parses,
       // transforms, filters or repairs it.
@@ -275,7 +284,9 @@ void main() {
         'Then it does nothing rather than sending an empty request', () async {
       final h = harness();
 
-      await h.container.read(importUploadProvider.notifier).upload();
+      await h.container
+          .read(importUploadProvider.notifier)
+          .upload(workbookRequest);
 
       expect(h.uploads.uploaded, isEmpty);
       expect(h.container.read(importUploadProvider), isA<ImportIdle>());

@@ -35,7 +35,7 @@ enum DataController {
 
   static DataController forMode(AppMode mode) => switch (mode) {
     AppMode.connected => DataController.operator,
-    AppMode.selfHosted || AppMode.desktopOffline => DataController.theUser,
+    AppMode.selfHosted || AppMode.local => DataController.theUser,
   };
 
   /// Whether an operator's privacy notice and rights route apply.
@@ -105,6 +105,14 @@ class ConsentController extends Notifier<ConsentsState> {
       DataController.forMode(ref.read(instanceConfigProvider).mode);
 
   Future<void> load() async {
+    // Local mode sends nothing anywhere, so nothing in it needs a consent,
+    // and the core deliberately has no consents route to ask: asking would
+    // only report its refusal as a failure to read them.
+    if (ref.read(instanceConfigProvider).mode == AppMode.local) {
+      state = const ConsentsReady([]);
+      return;
+    }
+
     state = const ConsentsLoading();
 
     final result = await ref.read(consentRepositoryProvider).list();

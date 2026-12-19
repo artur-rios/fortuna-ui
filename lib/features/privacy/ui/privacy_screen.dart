@@ -14,6 +14,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/config/instance_config.dart';
 import '../../../core/format/supported_locales.dart';
+import '../../../core/session/session.dart';
+import '../../../core/web/storage_safety.dart';
+import '../../data_safety/ui/storage_status_section.dart';
 import '../../preferences/state/preferences_controller.dart';
 import '../data/consent_repository.dart';
 import '../state/consent_controller.dart';
@@ -137,9 +140,10 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(consentControllerProvider);
-    final controller = DataController.forMode(
-      ref.watch(instanceConfigProvider).mode,
-    );
+    final mode = ref.watch(instanceConfigProvider).mode;
+    final controller = DataController.forMode(mode);
+    // FR-CF-13: only a browser holding the data has a status to show.
+    final browserHoldsData = mode == AppMode.local && ref.watch(isWebProvider);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Privacy')),
@@ -147,6 +151,10 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           _Controller(controller: controller),
+          if (browserHoldsData) ...[
+            const SizedBox(height: 8),
+            const StorageStatusSection(),
+          ],
           const SizedBox(height: 24),
 
           Text('Consents', style: Theme.of(context).textTheme.titleMedium),
@@ -195,7 +203,12 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
                   const SizedBox(height: 12),
                 ],
                 if (consents.isEmpty)
-                  const Text('This instance asks for no consents.')
+                  Text(
+                    mode == AppMode.local
+                        ? 'Local mode sends nothing anywhere, so it asks for '
+                              'no consents.'
+                        : 'This instance asks for no consents.',
+                  )
                 else
                   for (final consent in consents)
                     _ConsentTile(

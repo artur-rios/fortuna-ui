@@ -104,7 +104,7 @@ and appears here only where the client adds something of its own.
 | # | Rule | Rationale |
 | --- | --- | --- |
 | **BR-24** | The three modes — connected, self-hosted and desktop offline — share one interface. They differ in which instance is addressed and which sign-in paths are offered, never in what the application looks like or how a feature behaves. | "One interface, four platforms" is the point of the project; a mode-specific interface is a second application. |
-| **BR-25** | Desktop offline mode is available on Windows and Linux only, and is offered only where the installation actually provides a local instance. It is never offered on the web or Android. | An offline option that cannot work is worse than no option. |
+| **BR-25** | Local mode is available on Windows, Linux and Android wherever the installation carries the core library, and is the default for a new installation. On the web it is available wherever the browser can run the core (Web Workers, WebAssembly and the origin-private file system), and is the default in a build without an address. | An offline option that cannot work is worse than no option; one that can work is the better default. |
 | **BR-26** | Outside desktop offline mode, the application does not pretend to work without the API. A lost connection is reported as a lost connection. | A cache impersonating a live system shows stale money as current. |
 | **BR-27** | Platform differences are confined to what genuinely differs — file selection, file saving, window chrome, secure-storage backing and the availability of offline mode. Nothing else branches on platform. | Every avoidable branch is a place the four targets drift apart. |
 

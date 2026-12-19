@@ -114,6 +114,7 @@ fortuna-ui/
 │   ├── include/fortuna_core.h       the core's C header, vendored verbatim
 │   ├── windows/fortuna_core.dll     the core library for Windows (not committed)
 │   └── linux/libfortuna_core.so     the core library for Linux (not committed)
+├── web/core/                        the web core assets: worker.js, fortuna_core.js, fortuna_core_bg.wasm (built by the Dockerfile's core stage, not committed)
 ├── packages/
 │   └── fortuna_api_client/          generated: DTOs and retrofit clients
 ├── lib/
@@ -211,7 +212,7 @@ output, which is what makes the drift check meaningful.
 | IR-18 | The application shall include no analytics, telemetry, crash reporting or any third-party component that observes use. |
 | IR-19 | CI shall run `flutter analyze` and `flutter test` on every pull request into, and every push to, `develop` and `main`, and shall fail on either. |
 | IR-20 | CI shall build every target — web, Windows, Linux and Android — and publish the resulting artifacts. |
-| IR-21 | The desktop packages shall include the Flutter application, the Fortuna core native library and the SQLite database file, and shall work with nothing else installed. |
+| IR-21 | The desktop and Android packages shall include the Flutter application, the Fortuna core native library and the SQLite database file, and shall work with nothing else installed. |
 | IR-22 | The web image shall serve the built application as static files and shall carry no application secret. |
 
 ---
@@ -225,8 +226,8 @@ decides** versus **what the user decides**.
 | --- | --- | --- |
 | API base address | `--dart-define FORTUNA_API_BASE_URL` | The default instance for this build: the web UI's own origin in a deployed web build, the local API (`config/local.json`, via `--dart-define-from-file`) locally — see [section 5](#5-environments). Absent in a desktop offline build. |
 | Google client identifier | `--dart-define FORTUNA_GOOGLE_CLIENT_ID` | Public by nature; not a secret. Absent where Google sign-in is not offered. |
-| Transport selection | `--dart-define FORTUNA_TRANSPORT_FFI` | `true` selects the FFI transport; absent or `false`, the HTTP one. Decides which repository implementations are wired. |
-| Database path, offline builds | `--dart-define FORTUNA_DB_PATH`, defaulting beside the executable | So a portable installation keeps its database with itself rather than in a user profile. |
+| Forced local mode | `--dart-define FORTUNA_TRANSPORT_FFI` | Release builds do not set it: the mode is resolved at start-up (below), and local mode, with the FFI transport, is the default wherever the core loads. `true`, for developer builds, forces local mode on every start where the core loads, whatever was stored; unset or `false` leaves the choice to the start-up order. |
+| Database path, local mode | `--dart-define FORTUNA_DB_PATH`, defaulting to `fortuna.db` beside the executable on Windows and Linux, and to `<documents>/fortuna.db` on Android (the app's documents directory, `getApplicationDocumentsDirectory()`) | So a portable desktop installation keeps its database with itself rather than in a user profile, and an Android update of the app keeps it; Android's installation directory is read-only. |
 | Instance address, self-hosted | Stored locally, entered by the user (UC-01) | Overrides the build-time address where present. |
 | Theme, locale, display currency | Stored locally as preferences (UC-13) | Never a token, never a credential. |
 | Session token | Platform secure storage only | Never a `--dart-define`, never a preference, never a file this application writes. |
@@ -235,8 +236,12 @@ decides** versus **what the user decides**.
 anything inside it is readable — which is why the token is obtained at run time and the only
 compiled-in values are addresses and public identifiers.
 
-A build with no `FORTUNA_API_BASE_URL` and no stored address presents the setup screen rather than
-failing (UC-01).
+A start resolves its mode in this order (FR-CF-11, UC-01): a stored local mode, where the core
+loads; a stored instance address, which is self-hosted; the build's `FORTUNA_API_BASE_URL`; local
+mode, as the default, wherever the core loads; and only then the setup screen. A stored local mode
+whose core no longer loads skips the rest and opens setup, with the notice that local mode could not
+start. So a build with no `FORTUNA_API_BASE_URL` and no stored address presents the setup screen,
+rather than failing, only where the core does not load (a browser without Web Workers, WebAssembly or OPFS, or an installation without it). The hosted web app keeps opening connected, because a build address wins; local mode on the web is reached through "Use this device only", and a web build with no address defaults to local mode.
 
 ---
 
@@ -313,17 +318,19 @@ tag, on the GitHub copy) for Windows.
 
 | Target | Artifact | Contents |
 | --- | --- | --- |
-| **Web** | A Docker image | The static build served by a minimal web server. No application secret is baked in. |
+| **Web** | A Docker image | The static build served by a minimal web server, with the web core under `core/` (`worker.js`, `fortuna_core.js`, `fortuna_core_bg.wasm`), built in the Dockerfile's `core` stage. No application secret is baked in. |
 | **Windows** | An `.exe` installer **and** a portable `.zip` | The application, the Fortuna core `.dll`, and the SQLite database file. |
 | **Linux** | An installer | The application, the Fortuna core `.so`, and the SQLite database file. |
-| **Android** | An `.apk` | The application alone. Connected mode only. |
+| **Android** | An `.apk` | The application and the Fortuna core for arm64-v8a and x86_64. Local mode by default. |
 
-The desktop packages are the substantial ones: they carry the core library and the database, which
-is what lets desktop offline mode work with no network, no server and nothing else installed
+The desktop and Android packages are the substantial ones: they carry the core library and the
+database, which is what lets local mode work with no network, no server and nothing else installed
 (`IR-21`). The portable archive keeps its database beside the executable, so that copying the folder
 copies the installation.
 
 ### 6.3 Web deployment
+
+**The web core.** The core assets are served from `core/` beside the application: `worker.js`, `fortuna_core.js` and `fortuna_core_bg.wasm`. The Dockerfile's `core` stage builds them, and `.wasm` stays within 2.5 MB gzip-compressed (`NFR-21`). nginx's `location /core/` answers 404 for a file that does not exist, never the `try_files` fallback to `index.html`, so a missing asset fails as a missing asset. At start-up the application sends one HEAD request for `core/fortuna_core_bg.wasm`, and offers local mode only when it answers 200 as `application/wasm` (the stock `mime.types`); a server that answers a missing file with the application's page (`text/html`) therefore offers no local mode, rather than one that fails on every request. A request that fails or takes longer than 3 seconds offers no local mode on that start either, and setup says to check the connection and reload, because a reload that reaches the core runs local mode again. The application downloads these files only in local mode (`NFR-22`).
 
 The web image runs on a **VPS under Docker**, once per environment (development, homologation and
 production, each from its own build), behind **Traefik** as the reverse proxy and TLS terminator. Traefik routes to the container and obtains the certificate; the container serves static

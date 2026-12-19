@@ -29,6 +29,12 @@ const _admin = SignedIn(
   subjectReference: 'subject-2',
 );
 
+final _pending = ChallengePending(
+  challengeToken: 'challenge',
+  methods: const ['app'],
+  expiresAt: DateTime.now().add(const Duration(minutes: 5)),
+);
+
 String? redirect({
   required InstanceConfig instance,
   required SessionState session,
@@ -166,23 +172,23 @@ void main() {
       }
     });
 
-    test('Given a two-factor challenge is outstanding '
-        'When an authenticated route is requested '
-        'Then it is treated as having no session (UC-46 AF-03, BR-19)', () {
-      final pending = ChallengePending(
-        challengeToken: 'challenge',
-        methods: const ['authenticator'],
-        expiresAt: DateTime.now().add(const Duration(minutes: 5)),
-      );
+    test(
+      'Given a two-factor challenge is outstanding '
+      'When an authenticated route is requested '
+      'Then it is treated as having no session: the challenge is answered '
+      'first, and the route remembered (UC-46 AF-03, BR-19, UC-04 AF-04)',
+      () {
+        final target = redirect(
+          instance: _configured,
+          session: _pending,
+          location: Routes.home,
+        );
 
-      final target = redirect(
-        instance: _configured,
-        session: pending,
-        location: Routes.home,
-      );
-
-      expect(Uri.parse(target!).path, Routes.signIn);
-    });
+        final uri = Uri.parse(target!);
+        expect(uri.path, Routes.twoFactor);
+        expect(uri.queryParameters[Routes.destinationParameter], Routes.home);
+      },
+    );
 
     test(
       'Given an account owner '
@@ -273,12 +279,31 @@ void main() {
       );
     });
 
-    test('Given desktop offline mode with no address '
+    test('Given local mode and no session '
+        'When setup is requested '
+        'Then it is admitted, so the user can choose a server', () {
+      const local = InstanceConfig(
+        address: '',
+        mode: AppMode.local,
+        coreLibrary: CoreLibraryAvailability.available,
+      );
+
+      expect(
+        redirect(
+          instance: local,
+          session: const SignedOut(),
+          location: Routes.setup,
+        ),
+        isNull,
+      );
+    });
+
+    test('Given local mode with no address '
         'When a route is requested '
         'Then the instance counts as resolved and setup is not forced', () {
       const offline = InstanceConfig(
         address: '',
-        mode: AppMode.desktopOffline,
+        mode: AppMode.local,
         coreLibrary: CoreLibraryAvailability.available,
       );
 
@@ -331,16 +356,16 @@ void main() {
   group('Local-account and two-factor routes (#110)', () {
     const offline = InstanceConfig(
       address: '',
-      mode: AppMode.desktopOffline,
+      mode: AppMode.local,
       coreLibrary: CoreLibraryAvailability.available,
     );
     const localOwner = SignedIn(
       role: Role.accountOwner,
-      mode: AppMode.desktopOffline,
+      mode: AppMode.local,
       subjectReference: 'local-1',
     );
 
-    test('Given desktop offline mode and no session '
+    test('Given local mode and no session '
         'When the local-account screens are requested '
         'Then they are admitted (UC-06 … UC-08)', () {
       for (final location in Routes.localAccount) {
@@ -404,7 +429,7 @@ void main() {
     });
 
     test(
-      'Given desktop offline mode and no session '
+      'Given local mode and no session '
       'When a protected screen or the connected sign-in is requested '
       'Then the local sign-in opens, remembering the destination (FR-CF-07)',
       () {
@@ -472,7 +497,7 @@ void main() {
     });
 
     test(
-      'Given desktop offline mode '
+      'Given local mode '
       'When two-factor settings are requested '
       'Then settings opens instead: a local account has no second factor',
       () {
@@ -497,6 +522,82 @@ void main() {
           location: Routes.twoFactorSettings,
         ),
         startsWith(Routes.signIn),
+      );
+    });
+  });
+  group('UC-04 two-factor challenge', () {
+    test('Given a sign-in answered with a challenge '
+        'When the sign-in route is shown '
+        'Then the challenge screen takes over, destination and all', () {
+      expect(
+        redirect(
+          instance: _configured,
+          session: _pending,
+          location: Routes.signIn,
+        ),
+        Routes.twoFactor,
+      );
+      expect(
+        redirect(
+          instance: _configured,
+          session: _pending,
+          location: Routes.signIn,
+          destination: Routes.transactions,
+        ),
+        '${Routes.twoFactor}?${Routes.destinationParameter}=%2Ftransactions',
+      );
+    });
+
+    test('Given a challenge is outstanding '
+        'When the challenge screen or another anonymous route is requested '
+        'Then it is admitted: navigating away is being signed out (AF-04)', () {
+      for (final location in [Routes.twoFactor, Routes.signUp]) {
+        expect(
+          redirect(
+            instance: _configured,
+            session: _pending,
+            location: location,
+          ),
+          isNull,
+          reason: location,
+        );
+      }
+    });
+
+    test('Given no challenge is held '
+        'When the challenge screen is requested '
+        'Then sign-in starts over, as nothing could be answered (AF-03)', () {
+      expect(
+        redirect(
+          instance: _configured,
+          session: const SignedOut(),
+          location: Routes.twoFactor,
+        ),
+        Routes.signIn,
+      );
+      expect(
+        redirect(
+          instance: _configured,
+          session: const SignedOut(),
+          location: Routes.twoFactor,
+          destination: Routes.transactions,
+        ),
+        '${Routes.signIn}?${Routes.destinationParameter}=%2Ftransactions',
+      );
+    });
+
+    test('Given the challenge was answered '
+        'When the challenge screen re-evaluates '
+        'Then the remembered destination is where the user lands (main flow '
+        'step 5)', () {
+      expect(
+        redirect(
+          instance: _configured,
+          session: _owner,
+          location: Routes.twoFactor,
+          destination: Routes.transactions,
+        ),
+        Routes.transactions,
       );
     });
   });

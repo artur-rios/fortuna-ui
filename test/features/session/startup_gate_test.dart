@@ -4,8 +4,10 @@ import 'package:flutter/services.dart'
     show LogicalKeyboardKey, MethodCall, SystemChannels;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fortuna_ui/core/bindings/core_dispatcher.dart';
 import 'package:fortuna_ui/core/config/app_config.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
+import 'package:fortuna_ui/core/network/ffi_transport.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
@@ -150,6 +152,29 @@ void main() {
       expect(find.text('The instance could not be reached.'), findsOneWidget);
       expect(find.widgetWithText(FilledButton, 'Retry'), findsOneWidget);
       expect(find.text('the application'), findsNothing);
+    });
+
+    testWidgets('Given the web core is open in another tab '
+        'When the gate settles '
+        'Then its message is offered with "Try again", the action it names '
+        '(FR-CF-12)', (tester) async {
+      final message = coreProblemMessage(CoreUnavailableKind.openElsewhere)!;
+      final repository = _Repository(
+        () => Failure(message: message, kind: FailureKind.unreachable),
+      );
+
+      await tester.pumpWidget(
+        harness(tokenStore: await _storeWithToken(), repository: repository),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(message), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Try again'), findsOneWidget);
+      expect(find.text('Retry'), findsNothing);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Try again'));
+      await tester.pumpAndSettle();
+      expect(repository.calls, 2);
     });
 
     testWidgets('Given a failed restoration '

@@ -36,7 +36,7 @@ abstract final class Routes {
 
   /// Signing in to the desktop local account (`UC-07`): offline, the sign-in.
   ///
-  /// The local-account routes exist only in desktop offline mode; the guard
+  /// The local-account routes exist only in local mode; the guard
   /// sends a signed-out user here instead of [signIn] there, and refuses all
   /// three elsewhere (`FR-CF-07`).
   static const localSignIn = '$signIn/local';
@@ -116,6 +116,9 @@ abstract final class Routes {
 
   /// Recording an installment purchase (`UC-22`).
   static const recordInstallment = '/installments/new';
+
+  /// Recurring commitments, as rules (`UC-23`).
+  static const recurring = '/recurring';
 
   /// Budgets and goals (`UC-28`, `UC-29`).
   static const budgets = '/budgets';

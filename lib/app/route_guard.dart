@@ -32,9 +32,9 @@ String? resolveRedirect({
     return location == Routes.setup ? null : Routes.setup;
   }
 
-  final offline = instance.mode == AppMode.desktopOffline;
+  final offline = instance.mode == AppMode.local;
 
-  // A local account belongs to desktop offline mode (UC-06 … UC-08). Anywhere
+  // A local account belongs to local mode (UC-06 … UC-08). Anywhere
   // else its screens would create or recover an identity nothing signs in as.
   if (Routes.localAccount.contains(location)) {
     if (!offline) {
@@ -59,13 +59,38 @@ String? resolveRedirect({
 
     // ChallengePending lands here too, deliberately: until the second factor is
     // accepted, the application is in the same state as signed out (BR-19).
+    // What it adds is somewhere to answer the challenge (UC-04): the sign-in
+    // form and every protected route lead there, the destination kept, while
+    // the other anonymous screens stay reachable (AF-04).
+    final challenged = session is ChallengePending;
+    final remembered = destination == null || destination.isEmpty
+        ? null
+        : {Routes.destinationParameter: destination};
+    if (challenged && location == Routes.signIn) {
+      return Uri(
+        path: Routes.twoFactor,
+        queryParameters: remembered,
+      ).toString();
+    }
+    // Without a challenge there is nothing to answer: sign-in starts over
+    // (AF-03), going where it was going.
+    if (!challenged && location == Routes.twoFactor) {
+      return Uri(
+        path: offline ? Routes.localSignIn : Routes.signIn,
+        queryParameters: remembered,
+      ).toString();
+    }
     if (Routes.anonymous.contains(location)) return null;
 
     // AF-02: the destination is remembered, so signing in returns the user to
     // where they were going rather than dropping them on a home screen and
     // making them find it again. A path, never a token (FR-DA-12).
     return Uri(
-      path: offline ? Routes.localSignIn : Routes.signIn,
+      path: challenged
+          ? Routes.twoFactor
+          : offline
+          ? Routes.localSignIn
+          : Routes.signIn,
       queryParameters: {Routes.destinationParameter: location},
     ).toString();
   }

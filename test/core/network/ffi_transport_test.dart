@@ -67,6 +67,113 @@ Dio offlineDio(CoreDispatcher dispatcher) =>
       ..httpClientAdapter = FfiHttpClientAdapter(dispatcher);
 
 void main() {
+  test('Given the core answers an attachment record '
+      'When the app downloads it '
+      'Then it receives the decoded bytes with the record\'s content type '
+      'and file name', () async {
+    final dispatcher = FakeDispatcher(
+      answer: CoreResponse(
+        status: 200,
+        body: jsonEncode({
+          'data': {
+            'id': 'at1',
+            'fileName': 'a.pdf',
+            'contentType': 'application/pdf',
+            'content': base64Encode([1, 2, 3]),
+          },
+          'success': true,
+        }),
+      ),
+    );
+
+    final response = await offlineDio(dispatcher).get<List<int>>(
+      '/api/attachments/at1',
+      options: Options(responseType: ResponseType.bytes),
+    );
+
+    expect(dispatcher.symbols, ['fortuna_api_attachments_by_id_get']);
+    expect(response.data, [1, 2, 3]);
+    expect(response.headers.value('content-type'), 'application/pdf');
+    expect(
+      response.headers.value('content-disposition'),
+      "attachment; filename=a.pdf; filename*=UTF-8''a.pdf",
+    );
+  });
+
+  test('Given a file name with a space and an accent '
+      'When the app downloads it '
+      'Then the disposition is the one ASP.NET sends', () async {
+    final dispatcher = FakeDispatcher(
+      answer: CoreResponse(
+        status: 200,
+        body: jsonEncode({
+          'data': {
+            'fileName': 'Recibo março.pdf',
+            'contentType': 'application/pdf',
+            'content': base64Encode([1]),
+          },
+          'success': true,
+        }),
+      ),
+    );
+
+    final response = await offlineDio(dispatcher).get<List<int>>(
+      '/api/attachments/at1',
+      options: Options(responseType: ResponseType.bytes),
+    );
+
+    expect(
+      response.headers.value('content-disposition'),
+      'attachment; filename="Recibo mar_o.pdf"; '
+      "filename*=UTF-8''Recibo%20mar%C3%A7o.pdf",
+    );
+  });
+
+  test(
+    'Given a successful answer that holds no file '
+    'When the app downloads it '
+    'Then it is an error response and not the envelope as file bytes',
+    () async {
+      final dispatcher = FakeDispatcher(
+        answer: const CoreResponse(
+          status: 200,
+          body: '{"data":{"id":"at1","fileName":"a.pdf"},"success":true}',
+        ),
+      );
+
+      final response = await offlineDio(dispatcher).get<Map<String, dynamic>>(
+        '/api/attachments/at1',
+        options: Options(validateStatus: (_) => true),
+      );
+
+      expect(response.statusCode, 502);
+      expect(response.data!['success'], isFalse);
+      expect(
+        (response.data!['errors']! as List).first,
+        'The core answered an attachment without its file.',
+      );
+    },
+  );
+
+  test('Given the core refuses an attachment read '
+      'When the app downloads it '
+      'Then the failure reaches it as the core wrote it', () async {
+    final dispatcher = FakeDispatcher(
+      answer: const CoreResponse(
+        status: 404,
+        body: '{"success":false,"errors":["The attachment was not found."]}',
+      ),
+    );
+
+    final response = await offlineDio(dispatcher).get<Map<String, dynamic>>(
+      '/api/attachments/at1',
+      options: Options(validateStatus: (_) => true),
+    );
+
+    expect(response.statusCode, 404);
+    expect(response.data!['errors'], ['The attachment was not found.']);
+  });
+
   group('buildCoreRequest', () {
     RequestOptions options({
       String method = 'GET',
@@ -247,8 +354,61 @@ void main() {
       expect(response.data, jsonDecode(body));
     });
 
+    test('Given a multipart upload '
+        'When it is made offline '
+        "Then the core receives the form's fields with the file as base64 content", () async {
+      final dispatcher = FakeDispatcher();
+      final bytes = Uint8List.fromList([0x50, 0x4B, 0x03, 0x04, 0xFF]);
+
+      final response = await offlineDio(dispatcher).post<Map<String, dynamic>>(
+        '/api/imports/excel',
+        data: FormData.fromMap({
+          'File': MultipartFile.fromBytes(bytes, filename: 'statement.xlsx'),
+          'TargetId': 'abc',
+          'TargetType': '1',
+        }),
+        options: Options(validateStatus: (_) => true),
+      );
+
+      expect(response.statusCode, 200);
+      expect(dispatcher.symbols, ['fortuna_api_imports_excel_post']);
+      expect(dispatcher.requests.single['body'], {
+        'TargetId': 'abc',
+        'TargetType': '1',
+        'fileName': 'statement.xlsx',
+        // The part's type, as it would go over HTTP: dio infers it from the name.
+        'contentType':
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'content': base64Encode(bytes),
+      });
+    });
+
+    test('Given a multipart upload with a stated content type '
+        'When it is made offline '
+        'Then the content type travels beside the file', () async {
+      final dispatcher = FakeDispatcher();
+
+      await offlineDio(dispatcher).post<Map<String, dynamic>>(
+        '/api/transactions/t-1/attachments',
+        data: FormData.fromMap({
+          'File': MultipartFile.fromBytes(
+            [1, 2, 3],
+            filename: 'receipt.pdf',
+            contentType: DioMediaType('application', 'pdf'),
+          ),
+        }),
+        options: Options(validateStatus: (_) => true),
+      );
+
+      expect(dispatcher.requests.single['body'], {
+        'fileName': 'receipt.pdf',
+        'contentType': 'application/pdf',
+        'content': base64Encode([1, 2, 3]),
+      });
+    });
+
     test(
-      'Given a multipart upload, which cannot cross the boundary as JSON '
+      'Given a multipart upload of more than one file '
       'When it is made offline '
       'Then it is refused with a reason and the core is never called',
       () async {
@@ -257,14 +417,19 @@ void main() {
         final response = await offlineDio(dispatcher)
             .post<Map<String, dynamic>>(
               '/api/imports/excel',
-              data: FormData.fromMap({'TargetId': 'abc'}),
+              data: FormData.fromMap({
+                'File': [
+                  MultipartFile.fromBytes([1], filename: 'a.xlsx'),
+                  MultipartFile.fromBytes([2], filename: 'b.xlsx'),
+                ],
+              }),
               options: Options(validateStatus: (_) => true),
             );
 
         expect(response.statusCode, 501);
         expect(
           (response.data!['errors']! as List).first,
-          contains('not available offline'),
+          'Only one file can be uploaded offline: POST /api/imports/excel.',
         );
         expect(dispatcher.symbols, isEmpty);
       },
@@ -287,6 +452,77 @@ void main() {
       expect(
         (response.data!['errors']! as List).first,
         'The core could not be loaded.',
+      );
+    });
+
+    test('Given a native core that will not load '
+        'When a request is made '
+        "Then the loader's own reason is shown unchanged", () async {
+      const reason =
+          'Failed to load dynamic library '
+          "'/opt/fortuna/libfortuna_core.so': cannot open shared object "
+          'file: No such file or directory';
+      final dispatcher = FakeDispatcher(fail: const CoreUnavailable(reason));
+
+      final response = await offlineDio(dispatcher).get<Map<String, dynamic>>(
+        '/api/tags',
+        options: Options(validateStatus: (_) => true),
+      );
+
+      expect(response.statusCode, 503);
+      expect((response.data!['errors']! as List).first, reason);
+    });
+
+    test('Given a core that is unavailable in each way '
+        'When a request is made '
+        'Then it answers 503 with what the user can do; an unavailable core '
+        'keeps its reason (FR-CF-12)', () async {
+      const said = {
+        CoreUnavailableKind.unavailable: 'The core is unavailable.',
+        CoreUnavailableKind.openElsewhere:
+            'Fortuna is open in another tab or window. Close it there, then select Try '
+            'again.',
+        CoreUnavailableKind.storageUnavailable:
+            "This browser cannot keep Fortuna's data here, for example in a "
+            'private window. Use a regular window, or connect to an instance.',
+        CoreUnavailableKind.crashed:
+            'Fortuna had a problem and restarted. Try again.',
+      };
+      for (final kind in CoreUnavailableKind.values) {
+        final dispatcher = FakeDispatcher(
+          fail: CoreUnavailable('The core is ${kind.name}.', kind: kind),
+        );
+
+        final response = await offlineDio(dispatcher).get<Map<String, dynamic>>(
+          '/api/tags',
+          options: Options(validateStatus: (_) => true),
+        );
+
+        expect(response.statusCode, 503, reason: kind.name);
+        expect((response.data!['errors']! as List).first, said[kind]);
+      }
+    });
+
+    test('Given the web core crashed with a panic '
+        'When a request is made '
+        'Then the user is told it restarted, not the panic', () async {
+      final dispatcher = FakeDispatcher(
+        fail: const CoreUnavailable(
+          'panicked at src/lib.rs:42:7: called `Option::unwrap()` on a '
+          '`None` value',
+          kind: CoreUnavailableKind.crashed,
+        ),
+      );
+
+      final response = await offlineDio(dispatcher).get<Map<String, dynamic>>(
+        '/api/tags',
+        options: Options(validateStatus: (_) => true),
+      );
+
+      expect(response.statusCode, 503);
+      expect(
+        (response.data!['errors']! as List).first,
+        'Fortuna had a problem and restarted. Try again.',
       );
     });
 

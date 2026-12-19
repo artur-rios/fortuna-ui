@@ -15,6 +15,7 @@ import 'package:json_annotation/json_annotation.dart'
     show BadKeyException, CheckedFromJsonException;
 
 import '../bindings/core_dispatcher.dart';
+import '../bindings/core_library.dart';
 import '../config/instance_config.dart';
 import '../result/result.dart';
 import '../session/session.dart';
@@ -56,7 +57,7 @@ class ApiClientFactory {
   final String baseUrl;
   final TokenStore tokenStore;
 
-  /// Set in desktop offline mode. When present, requests go to the in-process
+  /// Set in local mode. When present, requests go to the in-process
   /// core instead of the network — the same `dio`, a different way out of it
   /// (`UC-02`, `FR-DA-02`).
   final CoreDispatcher? offlineDispatcher;
@@ -272,13 +273,21 @@ Object? _decodedBody(Object? body) {
   }
 }
 
-/// The core dispatcher, in desktop offline mode only (`UC-02`).
+/// Resolves the database path handed to the core; the platform's by default.
+///
+/// A provider so a test can stand in for another platform, as the web, whose
+/// answer is not reachable from the VM.
+final databasePathResolverProvider = Provider<String Function(String)>(
+  (ref) => platformDatabasePath,
+);
+
+/// The core dispatcher, in local mode only (`UC-02`).
 ///
 /// `null` on every other transport, which is what makes the offline branch in
 /// [dioProvider] a single question rather than a mode flag threaded everywhere.
 final coreDispatcherProvider = Provider<CoreDispatcher?>((ref) {
   final instance = ref.watch(instanceConfigProvider);
-  if (instance.mode != AppMode.desktopOffline) return null;
+  if (instance.mode != AppMode.local) return null;
 
   final path = ref.watch(coreLibraryProbeProvider).libraryPath;
   if (path == null) return null;
@@ -287,9 +296,12 @@ final coreDispatcherProvider = Provider<CoreDispatcher?>((ref) {
   final dispatcher = InitializingCoreDispatcher(
     createCoreDispatcher(libraryPath: path),
     configurationJson: jsonEncode({
-      // Empty means "beside the executable", which is what makes the portable
-      // package portable (AppConfig.databasePath).
-      'databasePath': config.databasePath,
+      // An empty FORTUNA_DB_PATH means fortuna.db beside the executable, which
+      // is what makes the portable package portable; the core needs the path
+      // itself, so it is resolved here (#113).
+      'databasePath': ref.watch(databasePathResolverProvider)(
+        config.databasePath,
+      ),
       'localAuthEnabled': true,
       'tokenLifetimeSeconds': 3600,
     }),
@@ -297,6 +309,18 @@ final coreDispatcherProvider = Provider<CoreDispatcher?>((ref) {
 
   ref.onDispose(() => unawaited(dispatcher.dispose()));
   return dispatcher;
+});
+
+/// The local core's problems as they happen — another tab holds the web core,
+/// the browser refused it storage, or it crashed — for a screen to explain.
+///
+/// Only the web's worker reports any; on every other platform, and over HTTP,
+/// this never has a value.
+final coreProblemProvider = StreamProvider<CoreUnavailableKind>((ref) {
+  return switch (ref.watch(coreDispatcherProvider)) {
+    final CoreProblemSource source => source.problems,
+    _ => const Stream<CoreUnavailableKind>.empty(),
+  };
 });
 
 /// The application's shared `dio` instance (IR-08).

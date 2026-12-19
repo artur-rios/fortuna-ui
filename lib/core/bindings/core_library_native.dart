@@ -13,9 +13,45 @@ library;
 import 'dart:ffi';
 import 'dart:io';
 
+import 'package:path_provider/path_provider.dart';
+
 import 'core_library.dart';
 
 /// Searches the places a packaged installation puts the core, and loads it.
+/// The directory of the running executable, absolute.
+String platformExecutableDirectory() =>
+    File(Platform.resolvedExecutable).parent.absolute.path;
+
+String platformPathSeparator() => Platform.pathSeparator;
+
+/// Android's documents directory, once [platformPrepareDirectories] has
+/// resolved it.
+String? _androidDocumentsDirectory;
+
+/// Where the core's database goes when `FORTUNA_DB_PATH` names none, if not
+/// beside the executable: Android's documents directory, which an update of
+/// the app keeps (the executable's directory is the read-only installation).
+/// `null` on the desktop.
+String? platformDocumentsDirectory() {
+  if (!Platform.isAndroid) return null;
+  final directory = _androidDocumentsDirectory;
+  if (directory == null) {
+    throw StateError(
+      'preparePlatformDirectories() must run before the database path is '
+      'resolved on Android.',
+    );
+  }
+  return directory;
+}
+
+/// No name is dictated: the platform's own resolution applies.
+String? platformFixedDatabasePath() => null;
+
+Future<void> platformPrepareDirectories() async {
+  if (!Platform.isAndroid) return;
+  _androidDocumentsDirectory = (await getApplicationDocumentsDirectory()).path;
+}
+
 class NativeCoreLibraryProbe implements CoreLibraryProbe {
   const NativeCoreLibraryProbe();
 
@@ -24,8 +60,10 @@ class NativeCoreLibraryProbe implements CoreLibraryProbe {
 
   @override
   CoreLibraryAvailability probe() => classifyCoreLibrary(
-    platformSupportsOffline: Platform.isWindows || Platform.isLinux,
+    platformSupportsOffline:
+        Platform.isWindows || Platform.isLinux || Platform.isAndroid,
     locatedAt: locate(),
+    locatedByLoader: Platform.isAndroid,
     open: tryOpen,
   );
 
@@ -35,7 +73,17 @@ class NativeCoreLibraryProbe implements CoreLibraryProbe {
   /// Beside the executable first, because that is what the desktop packages
   /// ship (`IR-21`); then the repository's own `native/<os>/`, so a developer
   /// running from source finds a locally built core without installing it.
+  ///
+  /// On Android the bare file name, without looking: the APK carries the core
+  /// in `lib/<abi>/`, the installer puts it in the app's native library
+  /// directory, which is not readable as a path from here, and the loader
+  /// searches it for a bare name. Whether it is really there is [tryOpen]'s
+  /// answer, and a failed open there means it is not (`absent`).
   static String? locate() {
+    if (Platform.isAndroid) {
+      return coreLibraryFileName(isWindows: false);
+    }
+
     final fileName = coreLibraryFileName(isWindows: Platform.isWindows);
     final executableDirectory = File(Platform.resolvedExecutable)
         .parent

@@ -23,12 +23,24 @@ enum PreferenceKey {
   displayCurrency('fortuna.preference.displayCurrency'),
   instanceAddress('fortuna.preference.instanceAddress'),
 
+  /// The mode the user chose on this installation: `local` when they chose to
+  /// keep their data on the device (`FR-CF-11`). Absent otherwise.
+  instanceMode('fortuna.preference.instanceMode'),
+
   /// The spreadsheet view's filters, sort and page (`UC-25`, `FR-TB-05`).
   ///
   /// A presentation choice — which slice of their own records the user is
   /// looking at — and so at home here. It carries ids and dates, never an
   /// amount the API holds and never a credential.
-  transactionsView('fortuna.preference.transactionsView');
+  transactionsView('fortuna.preference.transactionsView'),
+
+  /// When an archive was last saved on this installation, as an ISO-8601 UTC
+  /// instant (`FR-CF-13`). What the backup reminder counts from.
+  lastArchiveSavedAt('fortuna.preference.lastArchiveSavedAt'),
+
+  /// Until when the user put the backup reminder off ("Later"), as an
+  /// ISO-8601 UTC instant.
+  backupReminderSnoozedUntil('fortuna.preference.backupReminderSnoozedUntil');
 
   const PreferenceKey(this.storageKey);
 

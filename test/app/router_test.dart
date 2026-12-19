@@ -23,6 +23,7 @@ import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
 import 'package:fortuna_ui/features/administration/data/health_repository.dart';
 import 'package:fortuna_ui/features/auth/data/account_recovery_repository.dart';
+import 'package:fortuna_ui/features/auth/data/credentials_repository.dart';
 import 'package:fortuna_ui/features/auth/data/local_account_repository.dart';
 import 'package:fortuna_ui/features/auth/data/registration_repository.dart';
 import 'package:fortuna_ui/features/auth/data/two_factor_repository.dart';
@@ -33,12 +34,17 @@ import 'package:fortuna_ui/features/auth/ui/sign_in_screen.dart';
 import 'package:fortuna_ui/features/auth/ui/two_factor_screen.dart';
 import 'package:fortuna_ui/features/insight/ui/projections_screen.dart';
 import 'package:fortuna_ui/features/preferences/data/currency_repository.dart';
+import 'package:fortuna_ui/features/recurring/ui/recurring_screen.dart';
+import 'package:fortuna_ui/features/setup/data/instance_probe.dart';
+import 'package:fortuna_ui/features/setup/ui/setup_screen.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../features/auth/account_recovery_test.dart' show FakeRecovery;
 import '../features/auth/local_recovery_test.dart'
     show FakeLocalAccounts, recovered;
+import '../features/auth/sign_in_controller_test.dart'
+    show FakeCredentials, tokenFor;
 import '../features/auth/sign_up_controller_test.dart' show inMode;
 import '../features/auth/two_factor_test.dart' show FakeTwoFactor;
 import '../support/fake_document_navigator.dart';
@@ -51,6 +57,13 @@ class _Health implements HealthRepository {
       rawStatus: 'Healthy',
       services: [],
     ),
+  );
+}
+
+class _Probe implements InstanceProbe {
+  @override
+  Future<Result<InstanceIdentity>> probe(String address) async => const Success(
+    InstanceIdentity(contractVersion: 'v1', service: 'Fortuna API'),
   );
 }
 
@@ -83,6 +96,10 @@ Future<(ProviderContainer, GoRouter)> pumpApp(
   bool offline = false,
   LocalAccountRepository? localAccounts,
   TwoFactorRepository? twoFactor,
+  CredentialsRepository? credentials,
+  InstanceProbe? instanceProbe,
+  PreferencesStore? preferences,
+  CoreLibraryAvailability? core,
 }) async {
   final container = ProviderContainer(
     overrides: [
@@ -96,15 +113,21 @@ Future<(ProviderContainer, GoRouter)> pumpApp(
           databasePath: '',
         ),
       ),
-      if (offline)
+      if (offline || core != null)
         coreLibraryProbeProvider.overrideWithValue(
-          const FixedCoreLibraryProbe(CoreLibraryAvailability.available),
+          FixedCoreLibraryProbe(core ?? CoreLibraryAvailability.available),
         ),
       if (localAccounts != null)
         localAccountRepositoryProvider.overrideWithValue(localAccounts),
       if (twoFactor != null)
         twoFactorRepositoryProvider.overrideWithValue(twoFactor),
-      preferencesStoreProvider.overrideWithValue(InMemoryPreferencesStore()),
+      if (credentials != null)
+        credentialsRepositoryProvider.overrideWithValue(credentials),
+      if (instanceProbe != null)
+        instanceProbeProvider.overrideWithValue(instanceProbe),
+      preferencesStoreProvider.overrideWithValue(
+        preferences ?? InMemoryPreferencesStore(),
+      ),
       tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
       healthRepositoryProvider.overrideWithValue(_Health()),
       currencyRepositoryProvider.overrideWithValue(_Currencies()),
@@ -729,11 +752,11 @@ void main() {
   group('Local-account and two-factor screens are routed (#110)', () {
     const localOwner = SignedIn(
       role: Role.accountOwner,
-      mode: AppMode.desktopOffline,
+      mode: AppMode.local,
       subjectReference: 'local-1',
     );
 
-    testWidgets('Given desktop offline mode and no session '
+    testWidgets('Given local mode and no session '
         'When the application opens '
         'Then it offers the local account, not the connected sign-in '
         '(UC-07)', (tester) async {
@@ -744,17 +767,259 @@ void main() {
       expect(find.byType(SignInScreen), findsNothing);
     });
 
-    testWidgets('Given the local sign-in '
-        'When the user asks to create a local account '
-        'Then creation opens (UC-06)', (tester) async {
-      await pumpApp(tester, offline: true);
+    testWidgets('Given no local account on this installation '
+        'When the local sign-in opens '
+        'Then creation is offered instead of the form (UC-07 AF-04)', (
+      tester,
+    ) async {
+      await pumpApp(
+        tester,
+        offline: true,
+        localAccounts: FakeLocalAccounts(existence: const Success(false)),
+      );
 
-      await tester.tap(find.byKey(const Key('localSignIn.createAccount')));
+      expect(find.byKey(const Key('localSignIn.name')), findsNothing);
+      await tester.tap(find.byKey(const Key('localSignIn.create')));
       await tester.pumpAndSettle();
 
       // Pushed over the sign-in, so going back returns to it.
       expect(find.byType(CreateLocalAccountScreen), findsOneWidget);
       expect(find.byType(BackButton), findsOneWidget);
+    });
+
+    testWidgets('Given local mode and the local sign-in '
+        'When "Use a server instead" is chosen and an instance is connected '
+        'Then setup opens, the instance is used, and the next start is '
+        'self-hosted', (tester) async {
+      final preferences = InMemoryPreferencesStore();
+      final (container, router) = await pumpApp(
+        tester,
+        offline: true,
+        localAccounts: FakeLocalAccounts(),
+        preferences: preferences,
+        instanceProbe: _Probe(),
+      );
+
+      await tester.tap(find.byKey(const Key('localSignIn.useServer')));
+      await tester.pumpAndSettle();
+      expect(find.byType(SetupScreen), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('setup.address')),
+        'https://fortuna.example',
+      );
+      await tester.tap(find.byKey(const Key('setup.connect')));
+      await tester.pumpAndSettle();
+
+      expect(container.read(instanceConfigProvider).mode, AppMode.selfHosted);
+      expect(locationOf(router), startsWith(Routes.signIn));
+      expect(await preferences.read(PreferenceKey.instanceMode), isNull);
+
+      final restarted = ProviderContainer(
+        overrides: [
+          appConfigProvider.overrideWithValue(
+            const AppConfig(
+              apiBaseUrl: '',
+              googleClientId: '',
+              transport: Transport.http,
+              databasePath: '',
+            ),
+          ),
+          preferencesStoreProvider.overrideWithValue(preferences),
+          coreLibraryProbeProvider.overrideWithValue(
+            const FixedCoreLibraryProbe(CoreLibraryAvailability.available),
+          ),
+        ],
+      );
+      addTearDown(restarted.dispose);
+      await restarted.read(instanceConfigProvider.notifier).restore();
+      expect(restarted.read(instanceConfigProvider).mode, AppMode.selfHosted);
+    });
+
+    testWidgets('Given local mode '
+        'When the user goes to setup and back to this device twice, then '
+        'chooses an instance '
+        'Then every round trip completes', (tester) async {
+      final (container, router) = await pumpApp(
+        tester,
+        offline: true,
+        localAccounts: FakeLocalAccounts(),
+        instanceProbe: _Probe(),
+      );
+
+      for (var round = 0; round < 2; round++) {
+        await tester.tap(find.byKey(const Key('localSignIn.useServer')));
+        await tester.pumpAndSettle();
+        expect(locationOf(router), Routes.setup, reason: 'round $round');
+
+        await tester.tap(find.byKey(const Key('setup.offline')));
+        await tester.pumpAndSettle();
+        expect(
+          locationOf(router),
+          startsWith(Routes.localSignIn),
+          reason: 'round $round',
+        );
+      }
+
+      await tester.tap(find.byKey(const Key('localSignIn.useServer')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('setup.address')),
+        'https://fortuna.example',
+      );
+      await tester.tap(find.byKey(const Key('setup.connect')));
+      await tester.pumpAndSettle();
+
+      expect(container.read(instanceConfigProvider).mode, AppMode.selfHosted);
+      expect(locationOf(router), startsWith(Routes.signIn));
+    });
+
+    testWidgets('Given a server sign-in on an installation whose core loads '
+        'When "Use this device only" is chosen '
+        'Then the local sign-in opens and the next start is local', (
+      tester,
+    ) async {
+      final preferences = InMemoryPreferencesStore();
+      final (container, router) = await pumpApp(
+        tester,
+        localAccounts: FakeLocalAccounts(),
+        preferences: preferences,
+        core: CoreLibraryAvailability.available,
+      );
+      expect(find.byType(SignInScreen), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('signIn.useThisDevice')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LocalSignInScreen), findsOneWidget);
+      expect(locationOf(router), startsWith(Routes.localSignIn));
+      expect(container.read(instanceConfigProvider).mode, AppMode.local);
+      expect(await preferences.read(PreferenceKey.instanceMode), 'local');
+
+      // The same build, started again: the build's instance does not win
+      // over the mode the user chose.
+      final restarted = ProviderContainer(
+        overrides: [
+          appConfigProvider.overrideWithValue(
+            const AppConfig(
+              apiBaseUrl: 'https://fortuna.example',
+              googleClientId: '',
+              transport: Transport.http,
+              databasePath: '',
+            ),
+          ),
+          preferencesStoreProvider.overrideWithValue(preferences),
+          coreLibraryProbeProvider.overrideWithValue(
+            const FixedCoreLibraryProbe(CoreLibraryAvailability.available),
+          ),
+        ],
+      );
+      addTearDown(restarted.dispose);
+      await restarted.read(instanceConfigProvider.notifier).restore();
+      expect(restarted.read(instanceConfigProvider).mode, AppMode.local);
+    });
+
+    for (final core in [
+      CoreLibraryAvailability.absent,
+      CoreLibraryAvailability.failedToLoad,
+      CoreLibraryAvailability.unsupportedPlatform,
+    ]) {
+      testWidgets('Given a server sign-in where the core is ${core.name} '
+          'When the sign-in opens '
+          'Then "Use this device only" is not offered', (tester) async {
+        await pumpApp(tester, core: core);
+
+        expect(find.byType(SignInScreen), findsOneWidget);
+        expect(find.byKey(const Key('signIn.useThisDevice')), findsNothing);
+      });
+    }
+
+    testWidgets('Given no local account '
+        'When the creation screen offers "Use a server instead" '
+        'Then it opens setup', (tester) async {
+      await pumpApp(
+        tester,
+        offline: true,
+        localAccounts: FakeLocalAccounts(existence: const Success(false)),
+      );
+      await tester.tap(find.byKey(const Key('localSignIn.create')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('localAccount.useServer')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SetupScreen), findsOneWidget);
+    });
+
+    testWidgets('Given a local account on this installation '
+        'When the local sign-in opens '
+        'Then it is the form alone, with no offer to create another', (
+      tester,
+    ) async {
+      await pumpApp(tester, offline: true, localAccounts: FakeLocalAccounts());
+
+      expect(find.byKey(const Key('localSignIn.name')), findsOneWidget);
+      expect(find.byKey(const Key('localSignIn.createAccount')), findsNothing);
+      expect(find.byKey(const Key('localSignIn.create')), findsNothing);
+    });
+
+    testWidgets('Given a core that cannot say whether an account exists '
+        'When the local sign-in opens '
+        'Then both the form and creation are offered (#110)', (tester) async {
+      await pumpApp(
+        tester,
+        offline: true,
+        localAccounts: FakeLocalAccounts(
+          existence: const Failure(
+            message: 'Not available offline.',
+            kind: FailureKind.unavailableOffline,
+          ),
+        ),
+      );
+
+      expect(find.byKey(const Key('localSignIn.name')), findsOneWidget);
+      expect(
+        find.byKey(const Key('localSignIn.createAccount')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Given no local account '
+        'When the user creates one and keeps the codes '
+        'Then the sign-in that follows is the form (UC-06 step 7)', (
+      tester,
+    ) async {
+      final accounts = FakeLocalAccounts(
+        existence: const Success(false),
+        onCreate: () => const Success(
+          CreatedLocalAccount(
+            displayName: 'Local User',
+            recoveryCodes: ['AAAA-1111'],
+          ),
+        ),
+      );
+      await pumpApp(tester, offline: true, localAccounts: accounts);
+
+      await tester.tap(find.byKey(const Key('localSignIn.create')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('localAccount.name')),
+        'Local User',
+      );
+      await tester.enterText(
+        find.byKey(const Key('localAccount.secret')),
+        'a-long-enough-secret',
+      );
+      await tester.tap(find.byKey(const Key('localAccount.create')));
+      await tester.pumpAndSettle();
+      accounts.existence = const Success(true);
+      await tester.tap(find.byKey(const Key('localAccount.kept')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('localAccount.continue')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LocalSignInScreen), findsOneWidget);
+      expect(find.byKey(const Key('localSignIn.name')), findsOneWidget);
     });
 
     testWidgets('Given the local sign-in '
@@ -872,6 +1137,72 @@ void main() {
       );
 
       expect(find.byKey(const Key('settings.twoFactor')), findsNothing);
+    });
+  });
+  group('UC-04 two-factor challenge', () {
+    testWidgets('Given an account with a second factor heading for settings '
+        'When the password is accepted with a challenge and the code is '
+        'entered '
+        'Then the challenge screen comes between, and the user lands where '
+        'they were going (main flow)', (tester) async {
+      final credentials =
+          FakeCredentials(
+              (_, _) => Success(
+                SignInChallenged(
+                  challengeToken: 'challenge-token',
+                  methods: const ['app'],
+                  expiresAt: DateTime.now().add(const Duration(minutes: 5)),
+                ),
+              ),
+            )
+            ..verifyAnswer = () =>
+                Success(SignInGranted(token: tokenFor(), emailVerified: true));
+      final (_, router) = await pumpApp(
+        tester,
+        at: Routes.settings,
+        credentials: credentials,
+      );
+
+      await tester.enterText(
+        find.byKey(const Key('signIn.email')),
+        'someone@example.com',
+      );
+      await tester.enterText(find.byKey(const Key('signIn.password')), 'pw');
+      await tester.tap(find.byKey(const Key('signIn.submit')));
+      await tester.pumpAndSettle();
+
+      expect(Uri.parse(locationOf(router)).path, Routes.twoFactor);
+      expect(find.byKey(const Key('twoFactorChallenge.code')), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('twoFactorChallenge.code')),
+        '123456',
+      );
+      await tester.tap(find.byKey(const Key('twoFactorChallenge.submit')));
+      await tester.pumpAndSettle();
+
+      expect(locationOf(router), Routes.settings);
+      expect(credentials.verified.single.code, '123456');
+    });
+  });
+  group('UC-23 recurring commitments', () {
+    testWidgets('Given an owner in a wide window '
+        'When they choose Recurring '
+        'Then the rules screen opens', (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final (_, router) = await pumpApp(
+        tester,
+        session: _owner,
+        at: Routes.accounts,
+      );
+
+      await tester.tap(find.text('Recurring'));
+      await tester.pumpAndSettle();
+
+      expect(locationOf(router), Routes.recurring);
+      expect(find.byType(RecurringScreen), findsOneWidget);
     });
   });
 }

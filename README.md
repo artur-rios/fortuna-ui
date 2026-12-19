@@ -12,13 +12,12 @@ owns the domain, the money and the integrations; this application owns the exper
 [![Milestones](https://img.shields.io/github/milestones/all/artur-rios/fortuna-ui?style=flat-square&label=milestones)](https://github.com/artur-rios/fortuna-ui/milestones)
 [![Project board](https://img.shields.io/badge/project-Fortuna%20UI-8250df?style=flat-square)](https://github.com/users/artur-rios/projects/14)
 
-> **Status:** specification complete; implementation under way — 44 of the 47 issues are
-> closed, and UC-04, UC-23 and UC-35 remain. The [project board](https://github.com/users/artur-rios/projects/14) is the live view.
+> **Status:** specification complete; all 47 backlog issues are closed. The [project board](https://github.com/users/artur-rios/projects/14) is the live view.
 
 ## What it does
 
 - **Signs the user in** — email and password, or Google, with two-factor authentication where the
-  account has it, and a local account for desktop offline mode.
+  account has it, and a local account for local mode.
 - **Shows holdings** — bank accounts, credit cards with their billing cycles and statements, and
   investments with their positions.
 - **Records money movement** — expenses, earnings, transfers, installment purchases and recurring
@@ -34,12 +33,17 @@ owns the domain, the money and the integrations; this application owns the exper
 - **Exports** — CSV, Excel and PDF, produced by the API and saved by the platform.
 - **Honors data rights** — consent before anything reaches a third party, a complete export, and
   account erasure.
-- **Runs offline on the desktop** — Windows and Linux installations ship the Fortuna core as a
-  native library and call it in process, with no network and no server. The core does not yet
-  implement everything the API does: file imports, data-set exports, charts, net position and
-  projections, transfers, installment purchases, card statements, budget consumption, goal progress
-  and reconciliation are shown as "Not available offline", with the core's reason, rather than
-  offered and then refused.
+- **Runs offline, by default** — Windows, Linux and Android installations ship the Fortuna core as a
+  native library and call it in process, with no network and no server. In a browser with Web
+  Workers, WebAssembly and the origin-private file system, the same core runs as WebAssembly in a
+  Web Worker and keeps its database in that browser, one tab at a time: "Use this device only"
+  chooses it, says the browser may delete the data, and the app then reminds the user to save an
+  archive and offers to install itself. The core implements every
+  route it exports, imports, exports, transfers, installment purchases, card statements, charts and
+  projections included; what needs a server (bank connections, remote exchange rates, Google
+  sign-in, the server's password reset) is not exported. Should a core ever list a route under
+  `notImplemented`, its screens show it as "Not available offline", with the core's reason, rather
+  than offering it and then failing.
 
 ## What it doesn't do
 
@@ -52,7 +56,7 @@ owns the domain, the money and the integrations; this application owns the exper
 - **It does not talk to external services.** Every integration is reached through the API — the one
   exception is Google, which issues a sign-in token the API exchanges.
 - **It does not run on iOS or macOS.**
-- **It does not work offline outside desktop offline mode.** A lost connection is reported, never
+- **It does not work offline outside local mode.** A lost connection is reported, never
   disguised by a cache.
 
 It also inherits every exclusion the API declares: it does not move money, give financial advice, do
@@ -112,9 +116,10 @@ instead:
 flutter run -d chrome --dart-define-from-file=config/local.json --web-browser-flag=--disable-web-security
 ```
 
-A run with no `FORTUNA_API_BASE_URL` starts at the setup screen instead of failing. Desktop offline
-mode is selected with `--dart-define=FORTUNA_TRANSPORT_FFI=true`, and requires the Fortuna core
-library to be present — see the
+A run with no `FORTUNA_API_BASE_URL` starts in local mode where the core loads, and at the setup
+screen otherwise, instead of failing. Desktop local mode is selected with
+`--dart-define=FORTUNA_TRANSPORT_FFI=true`, and requires the Fortuna core library to be present —
+see the
 [Operations & Infrastructure Document](docs/requirements/Operations%20%26%20Infrastructure%20Document.md) §3.
 
 ### Environments
@@ -144,15 +149,24 @@ the first 3.47 release, is the earliest Flutter whose Dart satisfies `sdk: ^3.13
 configuration is [`docker/nginx.conf`](docker/nginx.conf). It expects TLS to be terminated in front
 of it.
 
+The image also carries the Fortuna core for the web, served under `core/` (`worker.js`,
+`fortuna_core.js`, `fortuna_core_bg.wasm`): the Dockerfile's `core` stage builds it with
+`ci/fetch-core.sh web` from the fortuna-api version [`native/CORE_VERSION`](native/CORE_VERSION)
+names, and nginx answers a core file it does not hold with a 404, never with the app's page. The
+browser downloads it only in local mode.
+
 | Build argument | Required | Meaning |
 | --- | --- | --- |
-| `FORTUNA_API_BASE_URL` | No | The default Fortuna instance; empty starts the app at the setup screen |
+| `FORTUNA_API_BASE_URL` | No | The default Fortuna instance; empty starts the app in local mode where the browser can run the core, at the setup screen otherwise |
 | `FORTUNA_GOOGLE_CLIENT_ID` | No | Google OAuth client id; empty hides Google sign-in |
 | `FLUTTER_VERSION` / `FLUTTER_SHA256` | No | Override the SDK; pass both together (checksums are in Flutter's `releases_linux.json`) |
 
-`FORTUNA_TRANSPORT_FFI` and `FORTUNA_DB_PATH` configure desktop offline mode, which the web cannot
-use, so the image does not expose them and always builds with the HTTP transport. The `native/`
-directory is not part of the build context.
+`FORTUNA_TRANSPORT_FFI` and `FORTUNA_DB_PATH` configure local mode over `dart:ffi`, which the web
+does not have, so the image does not expose them. Local mode on the web needs neither: it is chosen
+at run time, where the browser can run the core, and its database is `fortuna.db` in the browser's
+origin-private file system. A build with an address opens connected, and "Use this device only" on
+its sign-in switches to local mode. Only `native/CORE_VERSION` of the `native/` directory is part of
+the build context.
 
 ```bash
 docker build -t fortuna-ui:web \
@@ -233,7 +247,7 @@ it, and made both drift checks real — see [native/README.md](native/README.md)
 | [#2](https://github.com/artur-rios/fortuna-ui/issues/2) | ✅ | UC-01 — Configure the Instance and Mode | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
 | [#3](https://github.com/artur-rios/fortuna-ui/issues/3) | ✅ | UC-02 — Reach the Fortuna Core Over the Configured Transport | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
 | [#4](https://github.com/artur-rios/fortuna-ui/issues/4) | ✅ | UC-03 — Sign In with Credentials | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
-| [#5](https://github.com/artur-rios/fortuna-ui/issues/5) | ⬜ | UC-04 — Complete a Two-Factor Challenge | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
+| [#5](https://github.com/artur-rios/fortuna-ui/issues/5) | ✅ | UC-04 — Complete a Two-Factor Challenge | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
 | [#6](https://github.com/artur-rios/fortuna-ui/issues/6) | ✅ | UC-05 — Sign In with Google | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
 | [#7](https://github.com/artur-rios/fortuna-ui/issues/7) | ✅ | UC-06 — Create a Desktop Local Account | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
 | [#8](https://github.com/artur-rios/fortuna-ui/issues/8) | ✅ | UC-07 — Sign In to a Desktop Local Account | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
@@ -269,7 +283,7 @@ it, and made both drift checks real — see [native/README.md](native/README.md)
 | [#21](https://github.com/artur-rios/fortuna-ui/issues/21) | ✅ | UC-20 — Update or Delete a Transaction | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
 | [#22](https://github.com/artur-rios/fortuna-ui/issues/22) | ✅ | UC-21 — Record a Transfer | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
 | [#23](https://github.com/artur-rios/fortuna-ui/issues/23) | ✅ | UC-22 — Record an Installment Purchase | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
-| [#24](https://github.com/artur-rios/fortuna-ui/issues/24) | ⬜ | UC-23 — Manage Recurring Commitments | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
+| [#24](https://github.com/artur-rios/fortuna-ui/issues/24) | ✅ | UC-23 — Manage Recurring Commitments | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
 | [#25](https://github.com/artur-rios/fortuna-ui/issues/25) | ✅ | UC-24 — Reconcile a Transaction | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
 | [#26](https://github.com/artur-rios/fortuna-ui/issues/26) | ✅ | UC-25 — Explore Records as a Spreadsheet | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
 | [#41](https://github.com/artur-rios/fortuna-ui/issues/41) | ✅ | UC-40 — Restore or Permanently Remove a Deleted Record | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
@@ -293,7 +307,7 @@ it, and made both drift checks real — see [native/README.md](native/README.md)
 | [#33](https://github.com/artur-rios/fortuna-ui/issues/33) | ✅ | UC-32 — Import a File | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
 | [#34](https://github.com/artur-rios/fortuna-ui/issues/34) | ✅ | UC-33 — Monitor an Import Job | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
 | [#35](https://github.com/artur-rios/fortuna-ui/issues/35) | ✅ | UC-34 — Review Imported Records | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
-| [#36](https://github.com/artur-rios/fortuna-ui/issues/36) | ⬜ | UC-35 — Manage a Transaction's Attachments | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
+| [#36](https://github.com/artur-rios/fortuna-ui/issues/36) | ✅ | UC-35 — Manage a Transaction's Attachments | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
 
 ### M-07 — Insight and output
 
