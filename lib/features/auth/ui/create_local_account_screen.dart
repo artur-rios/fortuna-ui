@@ -179,7 +179,8 @@ class _Form extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          'This account exists only on this computer. Nothing is sent '
+          'This account exists only '
+          '${isWeb ? 'in this browser' : 'on this device'}. Nothing is sent '
           'anywhere.',
           style: Theme.of(context).textTheme.bodyMedium,
         ),
