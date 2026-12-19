@@ -10,15 +10,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Local mode on the web, where the browser can run the core (Web Workers, WebAssembly and the origin-private file
-  system) and the deployment serves it under `core/` (its module as `application/wasm`): the Fortuna core runs in a Web Worker (`core/worker.js`) and
-  keeps its database, `fortuna.db`, in the browser. The browser downloads it only in local mode. Setup offers "Use
-  this device only" and says under it that the data stays in this browser and can be deleted with the site's data
-  (or by Safari after 7 days unused); the local sign-in and account creation say the same, since a web build without
-  an address starts there, in local mode, without passing setup. There the local sign-in does not say the installation
-  works offline, since the web app needs the network to load. A build with an address still opens connected, and
-  its sign-in offers "Use this device only". When the check for the core fails or takes longer than 3 seconds, setup
-  says Fortuna could not reach its local core in time, to check the connection and reload, and the choice of local
-  mode is kept for the next start.
+  system) and the deployment serves it under `core/` (its module as `application/wasm`): the Fortuna core runs in a Web
+  Worker (`core/worker.js`) and keeps its database, `fortuna.db`, in the browser. The browser downloads it only in local
+  mode. Setup offers "Use this device only" and says under it that the data stays in this browser and can be deleted
+  with the site's data (or by Safari after 7 days unused); the local sign-in and account creation say the same, since a
+  web build without an address starts there, in local mode, without passing setup. There the local sign-in does not say
+  the installation works offline, since the web app needs the network to load. A build with an address still opens
+  connected, and its sign-in offers "Use this device only". When the check for the core fails or takes longer than 3
+  seconds, setup says Fortuna could not reach its local core in time, to check the connection and reload, and the choice
+  of local mode is kept for the next start.
 - Local mode on desktop and Android runs one copy of Fortuna per database: the app holds a lock on
   `fortuna.db.lock`, beside the database, and a second copy says Fortuna is open in another tab or window, with
   "Try again", instead of opening the database too.
@@ -103,8 +103,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Privacy no longer says the consents could not be read in local mode: local mode sends nothing anywhere and asks
   for no consents, and Privacy now says so.
-- Creating a local account says the account exists only "on this device" (on the web, "in this browser"), not "on
-  this computer", which was wrong on a phone.
+- Local mode no longer says "this computer", which was wrong on a phone: creating a local account and the local
+  sign-in's "There is no password reset here" say the account exists only "on this device" (on the web, "in this
+  browser"), and the native local sign-in says the data never leaves "this device".
 - Signing in to a local account, or recovering one, always failed against a real Fortuna core with "The core issued a
   session this application could not read.": the app required a JWT, and the core issues an opaque session token by
   design (fortuna-api NFR-33). In local mode the core's token is now taken as it is, for the account owner, and a
