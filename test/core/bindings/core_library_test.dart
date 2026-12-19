@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/bindings/core_library.dart';
 
@@ -8,6 +10,103 @@ void main() {
         'Then it is the name fortuna-api publishes', () {
       expect(coreLibraryFileName(isWindows: true), 'fortuna_core.dll');
       expect(coreLibraryFileName(isWindows: false), 'libfortuna_core.so');
+    });
+  });
+
+  group('probeWebCore', () {
+    const wasm = (status: 200, contentType: 'application/wasm');
+
+    test(
+      'GivenAnUnsupportedBrowser_WhenProbed_ThenItIsUnsupportedPlatform',
+      () async {
+        final result = await probeWebCore(
+          supported: false,
+          head: (_) async => wasm,
+        );
+        expect(result, CoreLibraryAvailability.unsupportedPlatform);
+      },
+    );
+
+    test('GivenTheCoreAssetsAreServed_WhenProbed_ThenItIsAvailable', () async {
+      String? asked;
+      final result = await probeWebCore(
+        supported: true,
+        head: (url) async {
+          asked = url;
+          return wasm;
+        },
+      );
+      expect(result, CoreLibraryAvailability.available);
+      expect(asked, 'core/fortuna_core_bg.wasm');
+    });
+
+    test('GivenTheModuleServedWithAContentTypeParameterOrInCapitals_'
+        'WhenProbed_ThenItIsAvailable', () async {
+      final result = await probeWebCore(
+        supported: true,
+        head: (_) async =>
+            (status: 200, contentType: 'Application/WASM; charset=binary'),
+      );
+      expect(result, CoreLibraryAvailability.available);
+    });
+
+    test('GivenAServerAnsweringAMissingModuleWithItsHtmlPage_'
+        'WhenProbed_ThenItIsAbsent', () async {
+      // A single-page-app fallback answers every unknown path with
+      // index.html, and 200.
+      final result = await probeWebCore(
+        supported: true,
+        head: (_) async =>
+            (status: 200, contentType: 'text/html; charset=utf-8'),
+      );
+      expect(result, CoreLibraryAvailability.absent);
+    });
+
+    test('GivenA200WithNoContentType_WhenProbed_ThenItIsAbsent', () async {
+      final result = await probeWebCore(
+        supported: true,
+        head: (_) async => (status: 200, contentType: null),
+      );
+      expect(result, CoreLibraryAvailability.absent);
+    });
+
+    test('GivenTheCoreAssetsAre404_WhenProbed_ThenItIsAbsent', () async {
+      final result = await probeWebCore(
+        supported: true,
+        head: (_) async => (status: 404, contentType: 'application/wasm'),
+      );
+      expect(result, CoreLibraryAvailability.absent);
+    });
+
+    test('GivenTheHeadRequestHangs_WhenProbed_ThenItIsAbsent', () async {
+      final result = await probeWebCore(
+        supported: true,
+        head: (_) => Completer<WebCoreHead>().future,
+        timeout: const Duration(milliseconds: 10),
+      );
+      expect(result, CoreLibraryAvailability.absent);
+    });
+
+    test('GivenTheHeadRequestThrows_WhenProbed_ThenItIsAbsent', () async {
+      final result = await probeWebCore(
+        supported: true,
+        head: (_) async => throw Exception('offline'),
+      );
+      expect(result, CoreLibraryAvailability.absent);
+    });
+  });
+
+  group('resolveDatabasePath', () {
+    test('GivenAFixedPath_WhenResolved_ThenItWinsOverEverything', () {
+      expect(
+        resolveDatabasePath(
+          configured: '/data/x.db',
+          executableDirectory: '/app',
+          separator: '/',
+          fixedPath: 'fortuna.db',
+        ),
+        'fortuna.db',
+      );
     });
   });
 

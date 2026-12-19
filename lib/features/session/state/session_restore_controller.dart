@@ -9,7 +9,9 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
 
+import '../../../core/bindings/core_dispatcher.dart';
 import '../../../core/config/instance_config.dart';
+import '../../../core/network/ffi_transport.dart';
 import '../../../core/result/result.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
@@ -42,9 +44,17 @@ final class SessionRestoreComplete extends SessionRestoreState {
 /// one of them is worth offering a retry for.
 @immutable
 final class SessionRestoreFailed extends SessionRestoreState {
-  const SessionRestoreFailed({required this.message, required this.canRetry});
+  const SessionRestoreFailed({
+    required this.message,
+    required this.canRetry,
+    this.openElsewhere = false,
+  });
 
   final String message;
+
+  /// Whether the web core is held by another tab (`FR-CF-12`): the message
+  /// then asks the user to "select Try again", so the retry must be named so.
+  final bool openElsewhere;
 
   /// Whether retrying could plausibly help. True for an unreachable instance
   /// (`AF-03`), false for storage this platform cannot provide (`AF-04`).
@@ -87,11 +97,18 @@ class SessionRestoreController extends Notifier<SessionRestoreState> {
       return;
     }
 
+    // In the instance's local mode the token is the core's, opaque by design
+    // (fortuna-api NFR-33): there is nothing in it to read, so only the core
+    // can say whether it still stands, and it forgets every session when it
+    // shuts down. Its session is always the account owner's.
+    final mode = ref.read(instanceConfigProvider).mode;
+    final fromCore = mode == AppMode.local;
+
     // AF-05, and a malformed token besides. Discarded rather than sent to the
     // API, since a token this client cannot read is one it could not act on
     // even if the API accepted it.
-    final claims = TokenClaims.tryParse(token);
-    if (claims == null) {
+    final claims = fromCore ? null : TokenClaims.tryParse(token);
+    if (!fromCore && claims == null) {
       await _discard(
         reason: 'The stored session could not be read. Please sign in again.',
       );
@@ -114,9 +131,9 @@ class SessionRestoreController extends Notifier<SessionRestoreState> {
                 // UC-01 resolved. The token's `fortuna_local` claim only says
                 // the identity is a local one, which is a consequence of the
                 // mode rather than a second opinion about it.
-                role: claims.role,
-                mode: ref.read(instanceConfigProvider).mode,
-                subjectReference: claims.subject,
+                role: claims?.role ?? Role.accountOwner,
+                mode: mode,
+                subjectReference: claims?.subject ?? localSubjectReference,
               ),
             );
         state = const SessionRestoreComplete();
@@ -133,7 +150,15 @@ class SessionRestoreController extends Notifier<SessionRestoreState> {
           // is kept, because it may well still be valid.
           case FailureKind.unreachable:
           case FailureKind.serverError:
-            state = SessionRestoreFailed(message: message, canRetry: true);
+            state = SessionRestoreFailed(
+              message: message,
+              canRetry: true,
+              // The core's problem reaches here only as its message, which
+              // the transport words with coreProblemMessage.
+              openElsewhere:
+                  message ==
+                  coreProblemMessage(CoreUnavailableKind.openElsewhere),
+            );
 
           case FailureKind.invalidInput:
           case FailureKind.notFound:

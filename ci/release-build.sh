@@ -8,10 +8,11 @@
 #   dist/fortuna-ui-android-<version>.apk
 #
 # RELEASE_VERSION is the tag without its v (set by the pipeline; "dev" when this is run by hand).
-# The Android APK and the Linux archive carry the Fortuna core, built by ci/fetch-core.sh from the fortuna-api
-# version native/CORE_VERSION names: the APK in lib/arm64-v8a and lib/x86_64, the archive beside the
-# executable, where the application looks for it. The build fails if either comes out without it. The
-# installer of IR-21 is still to come.
+# The web zip, the Android APK and the Linux archive carry the Fortuna core, built by ci/fetch-core.sh from the
+# fortuna-api version native/CORE_VERSION names: the zip under core/ (worker.js, fortuna_core.js and
+# fortuna_core_bg.wasm, which the web app loads from there), the APK in lib/arm64-v8a and lib/x86_64, the
+# archive beside the executable, where the application looks for it. The build fails if one comes out without
+# it. The installer of IR-21 is still to come.
 #
 # The Android signing values come from yggdrasil's release credentials (release.build.credentials):
 #   FORTUNA_UI_KEYSTORE_BASE64    the PKCS12 keystore, base64-encoded
@@ -43,10 +44,6 @@ mkdir dist
 
 flutter pub get
 
-# ---- Web ----
-flutter build web --release
-(cd build/web && zip -qr "$root/dist/fortuna-ui-web-$version.zip" .)
-
 # requires <archive listing> <path>...: fails unless every path is the last field of a line of the listing.
 requires() {
   local names path
@@ -59,6 +56,15 @@ requires() {
     fi
   done
 }
+
+# ---- Web ----
+# The core goes into web/, which `flutter build web` copies into build/web.
+rm -rf web/core
+ci/fetch-core.sh web web/core
+flutter build web --release
+web_zip="dist/fortuna-ui-web-$version.zip"
+(cd build/web && zip -qr "$root/$web_zip" .)
+requires "$(unzip -l "$web_zip")" core/worker.js core/fortuna_core.js core/fortuna_core_bg.wasm
 
 # ---- Android ----
 # The core goes where Gradle takes a module's prebuilt native libraries from.

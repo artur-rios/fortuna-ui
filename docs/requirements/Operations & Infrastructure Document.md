@@ -114,6 +114,7 @@ fortuna-ui/
 │   ├── include/fortuna_core.h       the core's C header, vendored verbatim
 │   ├── windows/fortuna_core.dll     the core library for Windows (not committed)
 │   └── linux/libfortuna_core.so     the core library for Linux (not committed)
+├── web/core/                        the web core assets: worker.js, fortuna_core.js, fortuna_core_bg.wasm (built by the Dockerfile's core stage, not committed)
 ├── packages/
 │   └── fortuna_api_client/          generated: DTOs and retrofit clients
 ├── lib/
@@ -240,7 +241,7 @@ loads; a stored instance address, which is self-hosted; the build's `FORTUNA_API
 mode, as the default, wherever the core loads; and only then the setup screen. A stored local mode
 whose core no longer loads skips the rest and opens setup, with the notice that local mode could not
 start. So a build with no `FORTUNA_API_BASE_URL` and no stored address presents the setup screen,
-rather than failing, only where the core does not load (the web, or an installation without it).
+rather than failing, only where the core does not load (a browser without Web Workers, WebAssembly or OPFS, or an installation without it). The hosted web app keeps opening connected, because a build address wins; local mode on the web is reached through "Use this device only", and a web build with no address defaults to local mode.
 
 ---
 
@@ -317,7 +318,7 @@ tag, on the GitHub copy) for Windows.
 
 | Target | Artifact | Contents |
 | --- | --- | --- |
-| **Web** | A Docker image | The static build served by a minimal web server. No application secret is baked in. |
+| **Web** | A Docker image | The static build served by a minimal web server, with the web core under `core/` (`worker.js`, `fortuna_core.js`, `fortuna_core_bg.wasm`), built in the Dockerfile's `core` stage. No application secret is baked in. |
 | **Windows** | An `.exe` installer **and** a portable `.zip` | The application, the Fortuna core `.dll`, and the SQLite database file. |
 | **Linux** | An installer | The application, the Fortuna core `.so`, and the SQLite database file. |
 | **Android** | An `.apk` | The application and the Fortuna core for arm64-v8a and x86_64. Local mode by default. |
@@ -328,6 +329,8 @@ database, which is what lets local mode work with no network, no server and noth
 copies the installation.
 
 ### 6.3 Web deployment
+
+**The web core.** The core assets are served from `core/` beside the application: `worker.js`, `fortuna_core.js` and `fortuna_core_bg.wasm`. The Dockerfile's `core` stage builds them, and `.wasm` stays within 2.5 MB gzip-compressed (`NFR-21`). nginx's `location /core/` answers 404 for a file that does not exist, never the `try_files` fallback to `index.html`, so a missing asset fails as a missing asset. At start-up the application sends one HEAD request for `core/fortuna_core_bg.wasm`, and offers local mode only when it answers 200 as `application/wasm` (the stock `mime.types`); a server that answers a missing file with the application's page (`text/html`) therefore offers no local mode, rather than one that fails on every request. The application downloads these files only in local mode (`NFR-22`).
 
 The web image runs on a **VPS under Docker**, once per environment (development, homologation and
 production, each from its own build), behind **Traefik** as the reverse proxy and TLS terminator. Traefik routes to the container and obtains the certificate; the container serves static

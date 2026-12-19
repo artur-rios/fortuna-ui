@@ -14,6 +14,8 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
 
+import '../../../core/config/instance_config.dart';
+import '../../../core/network/api_client.dart';
 import '../../../core/result/result.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
@@ -85,7 +87,12 @@ final localSignInControllerProvider =
 
 class LocalSignInController extends Notifier<LocalSignInState> {
   @override
-  LocalSignInState build() => const LocalSignInReady();
+  LocalSignInState build() {
+    // A new core, as "Try again" starts after another tab held this one,
+    // answers afresh: what the old one could not do no longer stands.
+    ref.watch(coreDispatcherProvider);
+    return const LocalSignInReady();
+  }
 
   void reset() {
     if (state is LocalSignInInvalid || state is LocalSignInRefused) {
@@ -106,10 +113,20 @@ class LocalSignInController extends Notifier<LocalSignInState> {
 
     state = const LocalSignInSubmitting();
     ref.read(sessionProvider.notifier).beginAuthentication();
+    final core = ref.read(coreDispatcherProvider);
 
     final result = await ref
         .read(localAccountRepositoryProvider)
         .authenticate(name: name.trim(), secret: secret);
+
+    // Gone, or the core was replaced meanwhile ("Try again", see build): the
+    // answer is the old core's, and so would its session be, which the new
+    // core does not know. The form is ready again; the attempt is dropped.
+    if (!ref.mounted) return;
+    if (!identical(ref.read(coreDispatcherProvider), core)) {
+      ref.read(sessionProvider.notifier).challengeAbandoned();
+      return;
+    }
 
     switch (result) {
       case Failure<String>(:final message, :final kind):
@@ -126,9 +143,14 @@ class LocalSignInController extends Notifier<LocalSignInState> {
         };
 
       case Success<String>(:final value):
-        final claims = TokenClaims.tryParse(value);
+        // The core's token is opaque by design; only a connected API's is
+        // read.
+        final subject = localAccountSubject(
+          value,
+          fromCore: ref.read(instanceConfigProvider).mode == AppMode.local,
+        );
 
-        if (claims == null) {
+        if (subject == null) {
           ref.read(sessionProvider.notifier).challengeAbandoned();
           state = const LocalSignInUnusable(
             'The core issued a session this application could not read.',
@@ -146,7 +168,7 @@ class LocalSignInController extends Notifier<LocalSignInState> {
                 // instance to administer.
                 role: Role.accountOwner,
                 mode: AppMode.local,
-                subjectReference: claims.subject,
+                subjectReference: subject,
               ),
             );
         state = const LocalSignInDone();

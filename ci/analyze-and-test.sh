@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# The CI workflow's analyze-and-test job (ci.yml, IR-19): formatting, analysis, the boundary rules and the
-# tests with coverage. Run from anywhere; it works from the repository's root. Coverage has no threshold, so
-# it never fails the build; coverage/lcov.info is kept with the build (`archive` in yggdrasil.yml).
+# The CI workflow's analyze-and-test job (ci.yml, IR-19): formatting, analysis, the boundary rules, the
+# tests with coverage and the web build. Run from anywhere; it works from the repository's root. Coverage
+# has no threshold, so it never fails the build; coverage/lcov.info is kept with the build (`archive` in
+# yggdrasil.yml).
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -24,3 +25,11 @@ dart run tool/check_boundaries.dart
 # yggdrasil sets it (the processors the check may use; `flutter test` counts the host's, not the container's share).
 dart run tool/test_bundles.dart build/test-bundles 4
 flutter test --coverage --concurrency "${YGG_CPUS:-4}" build/test-bundles
+
+# The web build, so the files only the web compiles (every `dart.library.js_interop` import: the web core's worker
+# dispatcher, its probe, the storage and install interop) are compiled on every change, not first at the release.
+# It runs without the web core (web/core/, which ci/fetch-core.sh fills for the release and the image): the app's
+# probe then finds the core absent, which this build does not exercise. A web/core/ left by a build by hand is
+# removed first, so this build is the same on every machine.
+rm -rf web/core
+flutter build web --release --no-web-resources-cdn

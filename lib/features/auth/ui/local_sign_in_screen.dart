@@ -10,6 +10,8 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/web/storage_safety.dart';
+import '../../data_safety/ui/web_risk_statement.dart';
 import '../state/local_sign_in_controller.dart';
 
 class LocalSignInScreen extends ConsumerStatefulWidget {
@@ -50,6 +52,12 @@ class _LocalSignInScreenState extends ConsumerState<LocalSignInScreen> {
   }
 
   void _submit() {
+    // FR-CF-13, within the gesture and not waited for: a web build without an
+    // address enters local mode without "Use this device only", so this is
+    // its first chance. Asked once per run; a refusal changes nothing here.
+    if (ref.read(isWebProvider)) {
+      unawaited(ref.read(persistentStorageRequestProvider).request());
+    }
     unawaited(
       ref
           .read(localSignInControllerProvider.notifier)
@@ -91,6 +99,7 @@ class _LocalSignInScreenState extends ConsumerState<LocalSignInScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(localSignInControllerProvider);
+    final isWeb = ref.watch(isWebProvider);
     final theme = Theme.of(context);
 
     return Scaffold(
@@ -109,12 +118,19 @@ class _LocalSignInScreenState extends ConsumerState<LocalSignInScreen> {
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 8),
-                Text(
-                  'This installation works offline. Your data never leaves '
-                  'this computer.',
-                  style: theme.textTheme.bodySmall,
-                  textAlign: TextAlign.center,
-                ),
+                // FR-CF-16: a web build without an address lands here in
+                // local mode without having passed setup's statement. The web
+                // app is loaded from its server, so it never says it works
+                // offline.
+                if (isWeb)
+                  const WebRiskStatement(key: Key('auth.webRisk'))
+                else
+                  Text(
+                    'This installation works offline. Your data never leaves '
+                    'this computer.',
+                    style: theme.textTheme.bodySmall,
+                    textAlign: TextAlign.center,
+                  ),
                 const SizedBox(height: 24),
 
                 // AF-04: nothing to sign in to, so creation is what is offered.

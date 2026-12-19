@@ -91,7 +91,7 @@ class FfiHttpClientAdapter implements HttpClientAdapter {
       // AF-01. Returned as a response rather than thrown, so it reaches the
       // repositories the same way an HTTP failure does and becomes a Failure
       // value there — no exception escapes the data layer (FR-DA-10).
-      return _json(503, error.message);
+      return _json(503, coreUnavailableMessage(error));
     }
   }
 
@@ -100,6 +100,29 @@ class FfiHttpClientAdapter implements HttpClientAdapter {
 }
 
 const _attachmentReadSymbol = 'fortuna_api_attachments_by_id_get';
+
+/// What the user is told when the core cannot be reached.
+///
+/// The web worker's reasons are its own (a Rust panic's text, a browser's
+/// exception), which say nothing a user can act on, so each of its kinds says
+/// what to do instead ([coreProblemMessage]). An unavailable core keeps its
+/// reason: natively that is the loader's own diagnostic, the only one there
+/// is, and the web worker already words its own for the user.
+String coreUnavailableMessage(CoreUnavailable error) =>
+    coreProblemMessage(error.kind) ?? error.message;
+
+/// What to tell the user about a [kind] of core problem, or `null` where the
+/// reason itself says it.
+String? coreProblemMessage(CoreUnavailableKind kind) => switch (kind) {
+  CoreUnavailableKind.unavailable => null,
+  CoreUnavailableKind.openElsewhere =>
+    'Fortuna is open in another tab. Close it there, then select Try again.',
+  CoreUnavailableKind.storageUnavailable =>
+    "This browser cannot keep Fortuna's data here, for example in a private "
+        'window. Use a regular window, or connect to an instance.',
+  CoreUnavailableKind.crashed =>
+    'Fortuna had a problem and restarted. Try again.',
+};
 
 /// The `data` of the core's envelope when it is a record carrying a file, or
 /// `null` when the answer holds none.

@@ -17,7 +17,7 @@ owns the domain, the money and the integrations; this application owns the exper
 ## What it does
 
 - **Signs the user in** — email and password, or Google, with two-factor authentication where the
-  account has it, and a local account for desktop offline mode.
+  account has it, and a local account for local mode.
 - **Shows holdings** — bank accounts, credit cards with their billing cycles and statements, and
   investments with their positions.
 - **Records money movement** — expenses, earnings, transfers, installment purchases and recurring
@@ -34,7 +34,11 @@ owns the domain, the money and the integrations; this application owns the exper
 - **Honors data rights** — consent before anything reaches a third party, a complete export, and
   account erasure.
 - **Runs offline, by default** — Windows, Linux and Android installations ship the Fortuna core as a
-  native library and call it in process, with no network and no server. The core implements every
+  native library and call it in process, with no network and no server. In a browser with Web
+  Workers, WebAssembly and the origin-private file system, the same core runs as WebAssembly in a
+  Web Worker and keeps its database in that browser, one tab at a time: "Use this device only"
+  chooses it, says the browser may delete the data, and the app then reminds the user to save an
+  archive and offers to install itself. The core implements every
   route it exports, imports, exports, transfers, installment purchases, card statements, charts and
   projections included; what needs a server (bank connections, remote exchange rates, Google
   sign-in, the server's password reset) is not exported. Should a core ever list a route under
@@ -52,7 +56,7 @@ owns the domain, the money and the integrations; this application owns the exper
 - **It does not talk to external services.** Every integration is reached through the API — the one
   exception is Google, which issues a sign-in token the API exchanges.
 - **It does not run on iOS or macOS.**
-- **It does not work offline outside desktop offline mode.** A lost connection is reported, never
+- **It does not work offline outside local mode.** A lost connection is reported, never
   disguised by a cache.
 
 It also inherits every exclusion the API declares: it does not move money, give financial advice, do
@@ -112,9 +116,10 @@ instead:
 flutter run -d chrome --dart-define-from-file=config/local.json --web-browser-flag=--disable-web-security
 ```
 
-A run with no `FORTUNA_API_BASE_URL` starts at the setup screen instead of failing. Desktop offline
-mode is selected with `--dart-define=FORTUNA_TRANSPORT_FFI=true`, and requires the Fortuna core
-library to be present — see the
+A run with no `FORTUNA_API_BASE_URL` starts in local mode where the core loads, and at the setup
+screen otherwise, instead of failing. Desktop local mode is selected with
+`--dart-define=FORTUNA_TRANSPORT_FFI=true`, and requires the Fortuna core library to be present —
+see the
 [Operations & Infrastructure Document](docs/requirements/Operations%20%26%20Infrastructure%20Document.md) §3.
 
 ### Environments
@@ -144,15 +149,24 @@ the first 3.47 release, is the earliest Flutter whose Dart satisfies `sdk: ^3.13
 configuration is [`docker/nginx.conf`](docker/nginx.conf). It expects TLS to be terminated in front
 of it.
 
+The image also carries the Fortuna core for the web, served under `core/` (`worker.js`,
+`fortuna_core.js`, `fortuna_core_bg.wasm`): the Dockerfile's `core` stage builds it with
+`ci/fetch-core.sh web` from the fortuna-api version [`native/CORE_VERSION`](native/CORE_VERSION)
+names, and nginx answers a core file it does not hold with a 404, never with the app's page. The
+browser downloads it only in local mode.
+
 | Build argument | Required | Meaning |
 | --- | --- | --- |
-| `FORTUNA_API_BASE_URL` | No | The default Fortuna instance; empty starts the app at the setup screen |
+| `FORTUNA_API_BASE_URL` | No | The default Fortuna instance; empty starts the app in local mode where the browser can run the core, at the setup screen otherwise |
 | `FORTUNA_GOOGLE_CLIENT_ID` | No | Google OAuth client id; empty hides Google sign-in |
 | `FLUTTER_VERSION` / `FLUTTER_SHA256` | No | Override the SDK; pass both together (checksums are in Flutter's `releases_linux.json`) |
 
-`FORTUNA_TRANSPORT_FFI` and `FORTUNA_DB_PATH` configure desktop offline mode, which the web cannot
-use, so the image does not expose them and always builds with the HTTP transport. The `native/`
-directory is not part of the build context.
+`FORTUNA_TRANSPORT_FFI` and `FORTUNA_DB_PATH` configure local mode over `dart:ffi`, which the web
+does not have, so the image does not expose them. Local mode on the web needs neither: it is chosen
+at run time, where the browser can run the core, and its database is `fortuna.db` in the browser's
+origin-private file system. A build with an address opens connected, and "Use this device only" on
+its sign-in switches to local mode. Only `native/CORE_VERSION` of the `native/` directory is part of
+the build context.
 
 ```bash
 docker build -t fortuna-ui:web \

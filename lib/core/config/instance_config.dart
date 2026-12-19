@@ -7,12 +7,15 @@
 /// writes.
 library;
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
 
 import '../bindings/core_library.dart';
 import '../session/session.dart';
 import '../storage/preferences_store.dart';
+import '../web/storage_safety.dart';
 import 'app_config.dart';
 
 /// Supplies the build-time configuration. Overridden in tests.
@@ -172,8 +175,18 @@ class InstanceConfigController extends Notifier<InstanceConfig> {
   ///
   /// Refuses where the core cannot run, so that the mode can never be entered
   /// by a caller that skipped the check (`AF-03`, `AF-04`).
+  ///
+  /// On the web it first asks the browser to keep this site's storage
+  /// (`FR-CF-13`), while the choice is still the user's gesture. It does not
+  /// wait for the answer: Firefox answers only when the user does, and a
+  /// dismissed prompt never answers. A refusal does not stop local mode
+  /// either: Privacy shows whether it was granted.
   Future<bool> useLocalMode() async {
     if (!state.offlineAvailable) return false;
+
+    if (ref.read(isWebProvider)) {
+      unawaited(ref.read(persistentStorageRequestProvider).request());
+    }
 
     await ref
         .read(preferencesStoreProvider)

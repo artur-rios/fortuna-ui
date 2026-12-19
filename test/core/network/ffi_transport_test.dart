@@ -455,6 +455,77 @@ void main() {
       );
     });
 
+    test('Given a native core that will not load '
+        'When a request is made '
+        "Then the loader's own reason is shown unchanged", () async {
+      const reason =
+          'Failed to load dynamic library '
+          "'/opt/fortuna/libfortuna_core.so': cannot open shared object "
+          'file: No such file or directory';
+      final dispatcher = FakeDispatcher(fail: const CoreUnavailable(reason));
+
+      final response = await offlineDio(dispatcher).get<Map<String, dynamic>>(
+        '/api/tags',
+        options: Options(validateStatus: (_) => true),
+      );
+
+      expect(response.statusCode, 503);
+      expect((response.data!['errors']! as List).first, reason);
+    });
+
+    test('Given a core that is unavailable in each way '
+        'When a request is made '
+        'Then it answers 503 with what the user can do; an unavailable core '
+        'keeps its reason (FR-CF-12)', () async {
+      const said = {
+        CoreUnavailableKind.unavailable: 'The core is unavailable.',
+        CoreUnavailableKind.openElsewhere:
+            'Fortuna is open in another tab. Close it there, then select Try '
+            'again.',
+        CoreUnavailableKind.storageUnavailable:
+            "This browser cannot keep Fortuna's data here, for example in a "
+            'private window. Use a regular window, or connect to an instance.',
+        CoreUnavailableKind.crashed:
+            'Fortuna had a problem and restarted. Try again.',
+      };
+      for (final kind in CoreUnavailableKind.values) {
+        final dispatcher = FakeDispatcher(
+          fail: CoreUnavailable('The core is ${kind.name}.', kind: kind),
+        );
+
+        final response = await offlineDio(dispatcher).get<Map<String, dynamic>>(
+          '/api/tags',
+          options: Options(validateStatus: (_) => true),
+        );
+
+        expect(response.statusCode, 503, reason: kind.name);
+        expect((response.data!['errors']! as List).first, said[kind]);
+      }
+    });
+
+    test('Given the web core crashed with a panic '
+        'When a request is made '
+        'Then the user is told it restarted, not the panic', () async {
+      final dispatcher = FakeDispatcher(
+        fail: const CoreUnavailable(
+          'panicked at src/lib.rs:42:7: called `Option::unwrap()` on a '
+          '`None` value',
+          kind: CoreUnavailableKind.crashed,
+        ),
+      );
+
+      final response = await offlineDio(dispatcher).get<Map<String, dynamic>>(
+        '/api/tags',
+        options: Options(validateStatus: (_) => true),
+      );
+
+      expect(response.statusCode, 503);
+      expect(
+        (response.data!['errors']! as List).first,
+        'Fortuna had a problem and restarted. Try again.',
+      );
+    });
+
     test(
       'Given the core refuses the operation '
       'When it answers with its own reason '

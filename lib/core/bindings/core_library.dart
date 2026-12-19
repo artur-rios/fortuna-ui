@@ -18,12 +18,15 @@ library;
 import 'package:meta/meta.dart';
 
 import 'core_library_unsupported.dart'
+    if (dart.library.js_interop) 'core_library_web.dart'
     if (dart.library.ffi) 'core_library_native.dart';
 
 /// What this installation can do about local mode.
 enum CoreLibraryAvailability {
-  /// The web, or any other platform with no core to load. Offline mode is
-  /// not offered at all (`FR-CF-05`, `AF-03`).
+  /// A platform that cannot host the core: a browser without `Worker`,
+  /// `WebAssembly` or the origin-private file system, or any other platform
+  /// with no core to load. Offline mode is not offered at all (`AF-03`). A
+  /// browser that has all three offers local mode when the core is served.
   unsupportedPlatform,
 
   /// A desktop or Android installation that simply does not ship the core
@@ -77,12 +80,18 @@ const defaultDatabaseFileName = 'fortuna.db';
 /// platform gives it one that the data must live in — Android, whose
 /// executable directory is the read-only installation. When it is given, the
 /// default is `fortuna.db` there, which survives an update of the app.
+///
+/// [fixedPath] is a name the platform dictates, which wins over everything:
+/// on the web the database lives in the browser's origin-private file system
+/// under a plain name, and there is no directory to put in front of it.
 String resolveDatabasePath({
   required String configured,
   required String executableDirectory,
   required String separator,
   String? documentsDirectory,
+  String? fixedPath,
 }) {
+  if (fixedPath != null) return fixedPath;
   if (configured.isNotEmpty) return configured;
   final base = documentsDirectory ?? executableDirectory;
   final directory = base.endsWith(separator) ? base : '$base$separator';
@@ -97,6 +106,7 @@ String platformDatabasePath(String configured) => resolveDatabasePath(
   configured: configured,
   executableDirectory: platformExecutableDirectory(),
   documentsDirectory: platformDocumentsDirectory(),
+  fixedPath: platformFixedDatabasePath(),
   separator: platformPathSeparator(),
 );
 
@@ -136,6 +146,54 @@ CoreLibraryAvailability classifyCoreLibrary({
       ? CoreLibraryAvailability.absent
       : CoreLibraryAvailability.failedToLoad;
 }
+
+/// Where the web build serves the core from, relative to the page.
+const webCoreLibraryPath = 'core/';
+
+/// The web core's WebAssembly module, under [webCoreLibraryPath].
+const webCoreModulePath = '${webCoreLibraryPath}fortuna_core_bg.wasm';
+
+/// What a HEAD request for the web core's module answered: its status and its
+/// `Content-Type`, or `null` where it sent none.
+typedef WebCoreHead = ({int status, String? contentType});
+
+/// The media type a server sends the web core's module with.
+const webCoreModuleContentType = 'application/wasm';
+
+/// Whether the web core can run here, from facts about the browser.
+///
+/// [supported] is `Worker`, `WebAssembly` and the origin-private file system
+/// all being present. [head] sends a HEAD request and returns its status and
+/// content type; the module is checked because a deployment that does not
+/// ship the core answers 404 for it, which is
+/// [CoreLibraryAvailability.absent], not a failure. Only a 200 sent as
+/// [webCoreModuleContentType] counts: a server that answers a missing file
+/// with the app's page (a single-page-app fallback) sends `text/html`, and the
+/// core would then fail on every request. Any exception, or a request still
+/// pending after [timeout], is absent too, so a hanging server cannot hold up
+/// the start of the app.
+Future<CoreLibraryAvailability> probeWebCore({
+  required bool supported,
+  required Future<WebCoreHead> Function(String url) head,
+  Duration timeout = const Duration(seconds: 3),
+}) async {
+  if (!supported) return CoreLibraryAvailability.unsupportedPlatform;
+  try {
+    final answer = await head(webCoreModulePath).timeout(timeout);
+    return answer.status == 200 && _isWasm(answer.contentType)
+        ? CoreLibraryAvailability.available
+        : CoreLibraryAvailability.absent;
+  } on Object {
+    return CoreLibraryAvailability.absent;
+  }
+}
+
+/// Whether [contentType]'s media type, without its parameters and in any case,
+/// is [webCoreModuleContentType].
+bool _isWasm(String? contentType) =>
+    contentType != null &&
+    contentType.split(';').first.trim().toLowerCase() ==
+        webCoreModuleContentType;
 
 /// Reports what this installation carries.
 abstract interface class CoreLibraryProbe {

@@ -83,6 +83,37 @@ dart format --output=none --set-exit-if-changed lib test tool
 dart run tool/check_boundaries.dart
 ```
 
+and it compiles the web app, so the code only the web compiles (the `dart.library.js_interop`
+files: the web core's worker dispatcher and probe, the storage and install interop) fails a pull
+request rather than the release:
+
+```bash
+flutter build web --release --no-web-resources-cdn
+```
+
+`ci/analyze-and-test.sh` runs all of it in that order, as the `analyze-and-test` check does. It
+removes `web/core/` before its web build, so build the core again afterwards if you run local mode in
+a browser.
+
+## Building the web app with the core
+
+That build has no core, so local mode is not offered in it: the app's probe finds `core/` empty.
+To run local mode in a browser, build the web core into `web/core/` (git-ignored) first, then build
+or run the app, which serves it under `core/`:
+
+```bash
+ci/fetch-core.sh web web/core
+flutter build web --release --no-web-resources-cdn
+```
+
+`ci/fetch-core.sh web` builds the core from the fortuna-api version `native/CORE_VERSION` names with
+fortuna-api's `ci/native-web.sh`, which installs Rust, the wasm32 target, wasm-bindgen and wasm-opt
+at its own pins, and clang, lld and llvm with apt, so a machine without clang needs root. Without
+it, build the image instead (`docker build -t fortuna-ui:web .`, see the
+[README](README.md#container-image-web)): its `core` stage does the same as root. Serve the result
+over `http://localhost` or HTTPS, as a browser gives the origin-private file system only to a secure
+context, and from one tab at a time: a second tab says Fortuna is open in another tab.
+
 ## Branching model
 
 ```
@@ -176,8 +207,8 @@ Releasing:
 
 The release files come from `ci/release-build.sh` (web, Android and Linux, on the release agent)
 and the `Release Windows` workflow (`release-windows.yml`, dispatched on the tag and runnable by
-hand on the GitHub copy); there is no longer a build on every `v*` tag push. The Android, Linux
-and Windows files carry the Fortuna core, built from the fortuna-api version
+hand on the GitHub copy); there is no longer a build on every `v*` tag push. The web, Android,
+Linux and Windows files carry the Fortuna core, built from the fortuna-api version
 `native/CORE_VERSION` names (see [native/README.md](native/README.md)).
 
 The Android APK is signed with Fortuna's release key: a PKCS12 keystore whose key shares its

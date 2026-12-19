@@ -17,6 +17,9 @@ String platformPathSeparator() => '/';
 /// No documents directory for the core's database: there is no core here.
 String? platformDocumentsDirectory() => null;
 
+/// No name is dictated: the platform's own resolution applies.
+String? platformFixedDatabasePath() => null;
+
 Future<void> platformPrepareDirectories() async {}
 
 CoreLibraryProbe platformCoreLibraryProbe() =>

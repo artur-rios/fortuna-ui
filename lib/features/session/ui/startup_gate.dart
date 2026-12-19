@@ -41,12 +41,19 @@ class _StartupGateState extends ConsumerState<StartupGate> {
 
     return switch (state) {
       SessionRestoreInProgress() => const _RestoringScreen(),
-      SessionRestoreFailed(:final message, :final canRetry) => _FailedScreen(
-        message: message,
-        canRetry: canRetry,
-        onRetry: () =>
-            unawaited(ref.read(sessionRestoreProvider.notifier).restore()),
-      ),
+      SessionRestoreFailed(
+        :final message,
+        :final canRetry,
+        :final openElsewhere,
+      ) =>
+        _FailedScreen(
+          message: message,
+          canRetry: canRetry,
+          // The open-elsewhere message names its action "Try again".
+          retryLabel: openElsewhere ? 'Try again' : 'Retry',
+          onRetry: () =>
+              unawaited(ref.read(sessionRestoreProvider.notifier).restore()),
+        ),
       SessionRestoreComplete() => widget.child,
     };
   }
@@ -79,10 +86,12 @@ class _FailedScreen extends StatelessWidget {
     required this.message,
     required this.canRetry,
     required this.onRetry,
+    this.retryLabel = 'Retry',
   });
 
   final String message;
   final bool canRetry;
+  final String retryLabel;
   final VoidCallback onRetry;
 
   @override
@@ -107,7 +116,7 @@ class _FailedScreen extends StatelessWidget {
                 Text(message, textAlign: TextAlign.center),
                 if (canRetry) ...[
                   const SizedBox(height: 24),
-                  FilledButton(onPressed: onRetry, child: const Text('Retry')),
+                  FilledButton(onPressed: onRetry, child: Text(retryLabel)),
                 ],
               ],
             ),

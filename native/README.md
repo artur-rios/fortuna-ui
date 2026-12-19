@@ -48,28 +48,29 @@ native library directory.
 `CORE_VERSION` names the fortuna-api commit (its full 40-character sha) or tag
 every build's core is built from: its first line that is not a `#` comment. A
 branch name is refused, as it would build whatever the branch holds that day. `ci/fetch-core.sh
-<linux|android> <destination>` fetches fortuna-api at that version and builds the
-library — a release build of the crate for Linux, fortuna-api's own
-`ci/native-android.sh` for Android — installing a pinned Rust when the machine has
-none. `ci/release-build.sh` puts the Android ones in
-`android/app/src/main/jniLibs/` (git-ignored) before the APK is built and the
-Linux one beside the bundle's executable, and fails if either is missing from
-what it ships; the `Release Windows` workflow builds `fortuna_core.dll` at the
-same version and puts it beside the executable.
+<linux|android|web> <destination>` fetches fortuna-api at that version and builds the
+core — a release build of the crate for Linux, fortuna-api's own
+`ci/native-android.sh` for Android and `ci/native-web.sh build` for the web
+(`worker.js`, `fortuna_core.js` and `fortuna_core_bg.wasm`) — installing a pinned
+Rust when the machine has none. `ci/release-build.sh` puts the web files in
+`web/core/` (git-ignored) before `flutter build web`, so the web zip serves them
+under `core/`, the Android ones in `android/app/src/main/jniLibs/` (git-ignored)
+before the APK is built and the Linux one beside the bundle's executable, and
+fails if one is missing from what it ships; the `Dockerfile`'s `core` stage builds
+the web files the same way for the image. The `Release Windows` workflow builds
+`fortuna_core.dll` at the same version and puts it beside the executable.
 
 Change `CORE_VERSION` together with the vendored header when the core changes,
 to a commit on fortuna-api's `develop` (or a tag) that holds every core change
-the application relies on. Until then it names the head of the pull request that
-built the Android core (artur-rios/fortuna-api#328), which lacks the core changes
-of fortuna-api's `feature/local-mode-everywhere` (attachment rules, `sizeInBytes`,
-attachment list rows): no single commit holds both before they merge. So the
-local-mode work merges in this order:
+the application relies on. Until then it names the head of fortuna-api's
+`feature/web-core`, the branch that builds the web core (it holds everything on
+`develop` the native builds use, and its native behaviour is the same). So the
+local-mode-on-the-web work merges in this order:
 
-1. Both fortuna-api pull requests — #328 (`feature/native-android`) and
-   `feature/local-mode-everywhere` — into `develop`, in either order.
-2. `CORE_VERSION` moves to the later of the two merge commits on `develop`
-   (or a tag on a commit that holds both), with the vendored header regenerated
-   from it if the contract changed.
+1. fortuna-api's `feature/web-core` pull request into `develop`.
+2. `CORE_VERSION` moves to its merge commit on `develop` (or a tag on a commit
+   that holds it), with the vendored header regenerated from it if the contract
+   changed.
 3. Then this repository's pull request merges.
 
 ## Routes a core does not implement

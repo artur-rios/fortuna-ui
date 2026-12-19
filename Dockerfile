@@ -10,6 +10,23 @@
 # by anyone who loads the page. Never pass a secret as a build argument.
 
 # ---------------------------------------------------------------------------
+# Core stage: the Fortuna core for the web (worker.js, fortuna_core.js and
+# fortuna_core_bg.wasm), built by ci/fetch-core.sh from the fortuna-api
+# version native/CORE_VERSION names, with fortuna-api's ci/native-web.sh. It
+# runs in the Rust image of fortuna-api's native checks, as root because the
+# build installs clang, lld and llvm with apt. Its tools (binaryen's wasm-opt)
+# are x86_64-only, so this stage always runs as amd64, as the build stage does.
+# Only the script and CORE_VERSION are copied in, so the core is rebuilt only
+# when one of them changes.
+# ---------------------------------------------------------------------------
+FROM --platform=linux/amd64 rust:1.99.1-bookworm@sha256:e6f2cff35d0f309acf8433b4f05878ed77092602c5065cc81801177da0bb3a9c AS core
+
+WORKDIR /src
+COPY ci/fetch-core.sh ci/
+COPY native/CORE_VERSION native/
+RUN ci/fetch-core.sh web /core
+
+# ---------------------------------------------------------------------------
 # Build stage: a pinned Flutter SDK compiles the web bundle.
 #
 # The SDK comes from Flutter's official release archive rather than
@@ -60,6 +77,10 @@ COPY --chown=flutter:flutter packages/fortuna_api_client/pubspec.yaml packages/f
 RUN flutter pub get --enforce-lockfile
 
 COPY --chown=flutter:flutter . .
+
+# The web core, served under core/: flutter build web copies web/ into
+# build/web, so it ships as build/web/core/.
+COPY --from=core --chown=flutter:flutter /core web/core/
 
 # One argument per --dart-define read by lib/core/config/app_config.dart that
 # applies to the web:

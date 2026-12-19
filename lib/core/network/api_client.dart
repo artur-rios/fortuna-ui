@@ -273,6 +273,14 @@ Object? _decodedBody(Object? body) {
   }
 }
 
+/// Resolves the database path handed to the core; the platform's by default.
+///
+/// A provider so a test can stand in for another platform, as the web, whose
+/// answer is not reachable from the VM.
+final databasePathResolverProvider = Provider<String Function(String)>(
+  (ref) => platformDatabasePath,
+);
+
 /// The core dispatcher, in local mode only (`UC-02`).
 ///
 /// `null` on every other transport, which is what makes the offline branch in
@@ -291,7 +299,9 @@ final coreDispatcherProvider = Provider<CoreDispatcher?>((ref) {
       // An empty FORTUNA_DB_PATH means fortuna.db beside the executable, which
       // is what makes the portable package portable; the core needs the path
       // itself, so it is resolved here (#113).
-      'databasePath': platformDatabasePath(config.databasePath),
+      'databasePath': ref.watch(databasePathResolverProvider)(
+        config.databasePath,
+      ),
       'localAuthEnabled': true,
       'tokenLifetimeSeconds': 3600,
     }),
@@ -299,6 +309,18 @@ final coreDispatcherProvider = Provider<CoreDispatcher?>((ref) {
 
   ref.onDispose(() => unawaited(dispatcher.dispose()));
   return dispatcher;
+});
+
+/// The local core's problems as they happen — another tab holds the web core,
+/// the browser refused it storage, or it crashed — for a screen to explain.
+///
+/// Only the web's worker reports any; on every other platform, and over HTTP,
+/// this never has a value.
+final coreProblemProvider = StreamProvider<CoreUnavailableKind>((ref) {
+  return switch (ref.watch(coreDispatcherProvider)) {
+    final CoreProblemSource source => source.problems,
+    _ => const Stream<CoreUnavailableKind>.empty(),
+  };
 });
 
 /// The application's shared `dio` instance (IR-08).

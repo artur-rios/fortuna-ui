@@ -29,6 +29,21 @@ class FakeDispatcher implements CoreDispatcher {
   Future<void> dispose() async => disposed = true;
 }
 
+/// Refuses its first initialization the way the web worker does when another
+/// tab holds the core, then initializes.
+class ThrowingOnceDispatcher extends FakeDispatcher {
+  @override
+  Future<CoreResponse> initialize(String requestJson) async {
+    if (initializations++ == 0) {
+      throw const CoreUnavailable(
+        'Fortuna is open in another tab.',
+        kind: CoreUnavailableKind.openElsewhere,
+      );
+    }
+    return initializeWith;
+  }
+}
+
 void main() {
   group('InitializingCoreDispatcher', () {
     test('Given a core that has not been initialized '
@@ -131,6 +146,34 @@ void main() {
       expect(inner.initializations, 2);
       expect(inner.calls, ['a']);
     });
+
+    test(
+      'GivenAnInitializeThatThrows_WhenCalledAgain_ThenItIsRetried',
+      () async {
+        // The web worker refuses with an exception (another tab holds the
+        // core); "Try again" must reach the core again, not the old failure.
+        final inner = ThrowingOnceDispatcher();
+        final dispatcher = InitializingCoreDispatcher(
+          inner,
+          configurationJson: '{}',
+        );
+
+        await expectLater(
+          dispatcher.call('a', '{}'),
+          throwsA(
+            isA<CoreUnavailable>().having(
+              (error) => error.kind,
+              'kind',
+              CoreUnavailableKind.openElsewhere,
+            ),
+          ),
+        );
+        await dispatcher.call('a', '{}');
+
+        expect(inner.initializations, 2);
+        expect(inner.calls, ['a']);
+      },
+    );
 
     test('Given a dispatcher in use '
         'When it is disposed '

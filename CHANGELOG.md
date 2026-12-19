@@ -9,6 +9,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Local mode on the web, where the browser can run the core (Web Workers, WebAssembly and the origin-private file
+  system) and the deployment serves it under `core/` (its module as `application/wasm`): the Fortuna core runs in a Web Worker (`core/worker.js`) and
+  keeps its database, `fortuna.db`, in the browser. The browser downloads it only in local mode. Setup offers "Use
+  this device only" and says under it that the data stays in this browser and can be deleted with the site's data
+  (or by Safari after 7 days unused); the local sign-in and account creation say the same, since a web build without
+  an address starts there, in local mode, without passing setup. There the local sign-in does not say the installation
+  works offline, since the web app needs the network to load. A build with an address still opens connected, and
+  its sign-in offers "Use this device only".
+- Local mode on the web runs in one tab at a time: while another tab holds the core, every screen says Fortuna is
+  open in another tab, with "Try again". Where the browser gives the core no storage (a private window), every screen
+  says so with "Use a server instead", which opens setup and leaves the local data alone. A core that crashed is
+  started again on the next request, which says Fortuna had a problem and restarted, and a core that could not start
+  says so, never with the core's or the browser's own error. These notices, and the archive reminder below, are in the
+  accessibility tree, the notice announced as it appears.
+- Local mode on the web keeps the data safer. Choosing it, or the first local sign-in or account creation, asks the
+  browser to keep the site's storage, and a refusal does not stop local mode. Every screen reminds a signed-in user
+  to save an archive when none was saved in the last 7 days (3 days where the browser may clear the site's storage),
+  with the date of the last one, "Save an archive" (which opens Privacy) and "Later" (a day's pause); it is checked
+  again every hour and when the app comes back to the front, so an app left open still reminds. Privacy shows
+  whether the browser keeps Fortuna's data, with "Ask the browser to keep it" when it does not, and offers "Install
+  Fortuna" where the browser can install it, or the Share, Add to Home Screen steps in Safari on an iPhone or iPad.
+- The web zip of a release and the web image ship the Fortuna core for the web (`core/worker.js`,
+  `core/fortuna_core.js` and `core/fortuna_core_bg.wasm`), built from the fortuna-api version `native/CORE_VERSION`
+  names by `ci/fetch-core.sh web` and the Dockerfile's `core` stage. The release build fails if the zip comes out
+  without it, and the image answers a core file it does not hold with a 404, never with the app's page.
 - Attachments work in local mode: a file is attached to a transaction and downloaded again, as the same bytes with
   their content type and file name, instead of the section saying attaching is unavailable offline. The core holds
   an attachment to the server's 10 MB limit.
@@ -46,6 +71,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The web app is named "Fortuna" and described as "Personal finance" in its page title and install manifest, which
+  said "fortuna_ui" and "A new Flutter project.", so an installed copy is named Fortuna.
 - The Android APK of a release is signed with Fortuna's release key, from yggdrasil's release credentials, so
   installed copies take later updates. A release build without the key fails instead of publishing a
   debug-signed APK, and checks the APK's signature before publishing it. A copy installed from an earlier,
@@ -58,9 +85,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   account creation screens offer "Use a server instead", which opens it, and the server sign-in offers "Use this
   device only" wherever the core loads, which switches back to local mode and remembers it.
 - The requirements make local mode the default on Windows, Linux and Android wherever the installation carries the
-  core library (BR-25, FR-CF-04, FR-CF-05, FR-CF-07), with the web to follow, and a new installation starts in it. The
-  mode the user chose is remembered (FR-CF-11), and UC-01 offers local mode first, with "Connect to an instance" as the
-  alternative. The Android package carries the core for arm64-v8a and x86_64.
+  core library (BR-25, FR-CF-04, FR-CF-05, FR-CF-07), and a new installation starts in it. The web offers it wherever
+  the browser can run the core, by default in a build without an address (FR-CF-05, FR-CF-12 to FR-CF-16, NFR-21,
+  NFR-22). The mode the user chose is remembered (FR-CF-11), and UC-01 offers local mode first, with "Connect to an
+  instance" as the alternative. The Android package carries the core for arm64-v8a and x86_64.
 - Offline, the local sign-in asks the core whether this installation has its local account
   (`GET /api/local-accounts/status`, artur-rios/fortuna-api#308): with none it offers creation alone, as UC-07 AF-04
   specifies, and with one the form alone. A core from a fortuna-api release without that route cannot say,
@@ -68,6 +96,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Signing in to a local account, or recovering one, always failed against a real Fortuna core with "The core issued a
+  session this application could not read.": the app required a JWT, and the core issues an opaque session token by
+  design (fortuna-api NFR-33). In local mode the core's token is now taken as it is, for the account owner, and a
+  stored one is restored only when the core still knows it; the core forgets its sessions when it stops, so after a
+  restart or a reload the user signs in again. A connected instance's own local accounts are read as before.
 - An import started from the Import a file screen was always refused: the screen sent the file alone, and the API
   requires the holding it belongs to and, for a workbook, the columns that hold the date, the amount and the
   direction (#112). The screen now asks for them once a file is chosen: a credit card for a PDF invoice; an account

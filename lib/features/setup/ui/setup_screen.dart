@@ -18,6 +18,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/config/instance_config.dart';
+import '../../../core/web/storage_safety.dart';
+import '../../data_safety/ui/web_risk_statement.dart';
 import '../state/setup_controller.dart';
 
 class SetupScreen extends ConsumerStatefulWidget {
@@ -63,6 +65,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
     });
     final state = ref.watch(setupControllerProvider);
     final instance = ref.watch(instanceConfigProvider);
+    final isWeb = ref.watch(isWebProvider);
     final theme = Theme.of(context);
 
     return Scaffold(
@@ -90,9 +93,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                 const SizedBox(height: 24),
 
                 // AF-03: offered only where it can work, and first, because
-                // local mode is the default (FR-CF-11). On the web there is
-                // nothing here at all, and on a desktop or Android
-                // installation without the core there is nothing either.
+                // local mode is the default (FR-CF-11). Not on a browser that
+                // cannot run the core, nor on a desktop or Android
+                // installation without it.
                 if (instance.offlineAvailable) ...[
                   OutlinedButton.icon(
                     key: const Key('setup.offline'),
@@ -107,11 +110,17 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                     label: const Text('Use this device only'),
                   ),
                   const SizedBox(height: 8),
-                  Text(
-                    'Your data stays on this device. No server, no network.',
-                    style: theme.textTheme.bodySmall,
-                    textAlign: TextAlign.center,
-                  ),
+                  // FR-CF-16: a browser's storage is not the device's, and
+                  // the browser may clear it, which is said where the choice
+                  // is made.
+                  if (isWeb)
+                    const WebRiskStatement(key: Key('setup.webRisk'))
+                  else
+                    Text(
+                      'Your data stays on this device. No server, no network.',
+                      style: theme.textTheme.bodySmall,
+                      textAlign: TextAlign.center,
+                    ),
                   const SizedBox(height: 24),
                   const _OrDivider(),
                   const SizedBox(height: 16),

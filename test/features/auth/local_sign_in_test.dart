@@ -1,18 +1,27 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/bindings/core_library.dart';
 import 'package:fortuna_ui/core/config/app_config.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
+import 'package:fortuna_ui/core/network/api_client.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
+import 'package:fortuna_ui/core/web/storage_safety.dart';
 import 'package:fortuna_ui/features/auth/data/local_account_repository.dart';
 import 'package:fortuna_ui/features/auth/state/local_sign_in_controller.dart';
 import 'package:fortuna_ui/features/auth/ui/local_sign_in_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../support/core_session_token.dart';
+import '../data_safety/core_problem_notice_test.dart'
+    show FakeProblemDispatcher;
+import '../setup/setup_screen_test.dart' show FakeStorageSafety;
 import 'sign_in_controller_test.dart' show tokenFor;
 
 class FakeLocalAccounts implements LocalAccountRepository {
@@ -54,16 +63,40 @@ class FakeLocalAccounts implements LocalAccountRepository {
   }) async => const Failure(message: 'n/a', kind: FailureKind.serverError);
 }
 
-ProviderContainer containerWith(FakeLocalAccounts repository) {
+/// A container in core local mode, or, with [connected], pointed at an
+/// instance whose API serves its own local accounts.
+/// A core that answers a sign-in only when the test says so.
+class PendingLocalAccounts extends FakeLocalAccounts {
+  final answer = Completer<Result<String>>();
+
+  @override
+  Future<Result<String>> authenticate({
+    required String name,
+    required String secret,
+  }) => answer.future;
+}
+
+ProviderContainer containerWith(
+  FakeLocalAccounts repository, {
+  bool connected = false,
+  List<Override> extra = const [],
+}) {
   final container = ProviderContainer(
     overrides: [
       appConfigProvider.overrideWithValue(
-        const AppConfig(
-          apiBaseUrl: '',
-          googleClientId: '',
-          transport: Transport.ffi,
-          databasePath: '',
-        ),
+        connected
+            ? const AppConfig(
+                apiBaseUrl: 'https://fortuna.example',
+                googleClientId: '',
+                transport: Transport.http,
+                databasePath: '',
+              )
+            : const AppConfig(
+                apiBaseUrl: '',
+                googleClientId: '',
+                transport: Transport.ffi,
+                databasePath: '',
+              ),
       ),
       preferencesStoreProvider.overrideWithValue(InMemoryPreferencesStore()),
       coreLibraryProbeProvider.overrideWithValue(
@@ -71,6 +104,7 @@ ProviderContainer containerWith(FakeLocalAccounts repository) {
       ),
       tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
       localAccountRepositoryProvider.overrideWithValue(repository),
+      ...extra,
     ],
   );
   addTearDown(container.dispose);
@@ -83,6 +117,8 @@ Future<void> pumpScreen(
   bool accountExists = true,
   VoidCallback? onRecover,
   VoidCallback? onCreateAccount,
+  bool isWeb = false,
+  FakeStorageSafety? storage,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -101,6 +137,8 @@ Future<void> pumpScreen(
         ),
         tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
         localAccountRepositoryProvider.overrideWithValue(repository),
+        isWebProvider.overrideWithValue(isWeb),
+        storageSafetyProvider.overrideWithValue(storage ?? FakeStorageSafety()),
       ],
       child: MaterialApp(
         home: LocalSignInScreen(
@@ -144,13 +182,16 @@ void main() {
     );
 
     test('Given correct credentials '
-        'When the core authenticates them '
-        'Then a session is held carrying the account owner role '
-        '(UC-07 main flow)', () async {
-      final token = tokenFor(subject: 'local-1');
+        'When the core authenticates them with its opaque session token '
+        'Then a session is held carrying the account owner role and the local '
+        'subject marker (UC-07 main flow)', () async {
+      // The core's token carries no claims (fortuna-api NFR-33): the session
+      // is built from the mode, not read out of the token.
+      const token = coreSessionToken;
       final container = containerWith(
-        FakeLocalAccounts(onAuthenticate: (_, _) => Success(token)),
+        FakeLocalAccounts(onAuthenticate: (_, _) => const Success(token)),
       );
+      expect(container.read(instanceConfigProvider).mode, AppMode.local);
 
       await container
           .read(localSignInControllerProvider.notifier)
@@ -166,6 +207,7 @@ void main() {
       // Step 4: always the account owner. There is no administrator offline.
       expect((session as SignedIn).role, Role.accountOwner);
       expect(session.mode, AppMode.local);
+      expect(session.subjectReference, localSubjectReference);
       expect(await container.read(tokenStoreProvider).read(), token);
     });
 
@@ -241,12 +283,86 @@ void main() {
       }
     });
 
-    test('Given the core issues a token this client cannot read '
+    test('Given a sign-in found the core open in another tab '
+        'When the core is started again ("Try again") '
+        'Then the form is ready, without the old core\'s error', () async {
+      final container = containerWith(
+        FakeLocalAccounts(
+          onAuthenticate: (_, _) => const Failure(
+            message:
+                'Fortuna is open in another tab. Close it there, then '
+                'select Try again.',
+            kind: FailureKind.unreachable,
+          ),
+        ),
+        extra: [
+          coreDispatcherProvider.overrideWith((ref) {
+            final dispatcher = FakeProblemDispatcher();
+            ref.onDispose(dispatcher.dispose);
+            return dispatcher;
+          }),
+        ],
+      );
+      final controller = container.read(localSignInControllerProvider.notifier);
+      await controller.submit(name: 'Local User', secret: 'secret');
+      expect(
+        container.read(localSignInControllerProvider),
+        isA<LocalSignInUnusable>(),
+      );
+
+      container.invalidate(coreDispatcherProvider);
+
+      expect(
+        container.read(localSignInControllerProvider),
+        isA<LocalSignInReady>(),
+      );
+    });
+
+    test('Given a sign-in waiting on the core '
+        'When the core is replaced before it answers '
+        'Then the answer is dropped, the form is ready and no session is '
+        'held', () async {
+      final repository = PendingLocalAccounts();
+      final container = containerWith(
+        repository,
+        extra: [
+          coreDispatcherProvider.overrideWith((ref) {
+            final dispatcher = FakeProblemDispatcher();
+            ref.onDispose(dispatcher.dispose);
+            return dispatcher;
+          }),
+        ],
+      );
+      final submitted = container
+          .read(localSignInControllerProvider.notifier)
+          .submit(name: 'Local User', secret: 'secret');
+
+      container.invalidate(coreDispatcherProvider);
+      expect(
+        container.read(localSignInControllerProvider),
+        isA<LocalSignInReady>(),
+      );
+      repository.answer.complete(const Success(coreSessionToken));
+      await submitted;
+
+      expect(
+        container.read(localSignInControllerProvider),
+        isA<LocalSignInReady>(),
+      );
+      expect(container.read(sessionProvider).isAuthenticated, isFalse);
+      expect(container.read(sessionProvider), isA<SignedOut>());
+    });
+
+    test('Given a connected instance whose API issues a token this client '
+        'cannot read '
         'When it is granted '
-        'Then no session is held', () async {
+        'Then no session is held, since only the core issues opaque '
+        'tokens', () async {
       final container = containerWith(
         FakeLocalAccounts(onAuthenticate: (_, _) => const Success('not-a-jwt')),
+        connected: true,
       );
+      expect(container.read(instanceConfigProvider).mode, isNot(AppMode.local));
 
       await container
           .read(localSignInControllerProvider.notifier)
@@ -346,6 +462,105 @@ void main() {
         find.text('That name and secret do not match a local account.'),
         findsOneWidget,
       );
+    });
+    testWidgets('Given web local mode '
+        'When the local sign-in is shown '
+        'Then the risk statement is shown (FR-CF-16)', (tester) async {
+      await pumpScreen(tester, FakeLocalAccounts(), isWeb: true);
+
+      final risk = find.byKey(const Key('auth.webRisk'));
+      expect(risk, findsOneWidget);
+      expect(
+        find.descendant(
+          of: risk,
+          matching: find.text(
+            'On the web, your data stays in this browser only. Clearing this '
+            "site's data, or in Safari not opening Fortuna for 7 days, can "
+            'delete it. Install Fortuna and save an archive regularly to keep '
+            'it safe.',
+          ),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Given native local mode '
+        'When the local sign-in is shown '
+        'Then no risk statement', (tester) async {
+      await pumpScreen(tester, FakeLocalAccounts());
+
+      expect(find.byKey(const Key('localSignIn.name')), findsOneWidget);
+      expect(find.byKey(const Key('auth.webRisk')), findsNothing);
+    });
+
+    testWidgets('Given web local mode '
+        'When the local sign-in is shown '
+        'Then it does not say the installation works offline', (tester) async {
+      // The web app is loaded from its server, so it cannot start offline.
+      await pumpScreen(tester, FakeLocalAccounts(), isWeb: true);
+
+      expect(find.textContaining('works offline'), findsNothing);
+      expect(find.textContaining('never leaves'), findsNothing);
+    });
+
+    testWidgets('Given native local mode '
+        'When the local sign-in is shown '
+        'Then it says the installation works offline', (tester) async {
+      await pumpScreen(tester, FakeLocalAccounts());
+
+      expect(
+        find.text(
+          'This installation works offline. Your data never leaves '
+          'this computer.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Given web local mode and a browser whose storage request '
+        'fails '
+        'When the user signs in, twice '
+        'Then persistent storage is requested once and both sign-ins go '
+        'ahead (FR-CF-13)', (tester) async {
+      final repository = FakeLocalAccounts();
+      final storage = FakeStorageSafety(throws: true);
+      await pumpScreen(tester, repository, isWeb: true, storage: storage);
+
+      await tester.enterText(
+        find.byKey(const Key('localSignIn.name')),
+        'Local User',
+      );
+      await tester.enterText(
+        find.byKey(const Key('localSignIn.secret')),
+        'secret',
+      );
+      await tester.tap(find.byKey(const Key('localSignIn.submit')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('localSignIn.submit')));
+      await tester.pumpAndSettle();
+
+      expect(storage.requested, 1);
+      expect(repository.attempts, hasLength(2));
+    });
+
+    testWidgets('Given native local mode '
+        'When the user signs in '
+        'Then persistent storage is not requested', (tester) async {
+      final storage = FakeStorageSafety();
+      await pumpScreen(tester, FakeLocalAccounts(), storage: storage);
+
+      await tester.enterText(
+        find.byKey(const Key('localSignIn.name')),
+        'Local User',
+      );
+      await tester.enterText(
+        find.byKey(const Key('localSignIn.secret')),
+        'secret',
+      );
+      await tester.tap(find.byKey(const Key('localSignIn.submit')));
+      await tester.pumpAndSettle();
+
+      expect(storage.requested, 0);
     });
   });
 }
