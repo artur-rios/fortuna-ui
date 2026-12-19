@@ -50,6 +50,32 @@ void main() {
       expect(result, CoreLibraryAvailability.available);
     });
 
+    test('GivenAServerThatServesTheModuleAsGenericBinary_'
+        'WhenProbed_ThenItIsAvailable', () async {
+      // A host whose types do not know .wasm sends it as a generic binary;
+      // the core's loader then instantiates it from its bytes.
+      for (final type in [
+        'application/octet-stream',
+        'binary/octet-stream',
+        'Application/Octet-Stream; charset=binary',
+      ]) {
+        final result = await probeWebCore(
+          supported: true,
+          head: (_) async => (status: 200, contentType: type),
+        );
+        expect(result, CoreLibraryAvailability.available, reason: type);
+      }
+    });
+
+    test('GivenAServerThatServesTheModuleAsText_'
+        'WhenProbed_ThenItIsAbsent', () async {
+      final result = await probeWebCore(
+        supported: true,
+        head: (_) async => (status: 200, contentType: 'text/plain'),
+      );
+      expect(result, CoreLibraryAvailability.absent);
+    });
+
     test('GivenAServerAnsweringAMissingModuleWithItsHtmlPage_'
         'WhenProbed_ThenItIsAbsent', () async {
       // A single-page-app fallback answers every unknown path with

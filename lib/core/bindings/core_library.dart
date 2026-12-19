@@ -165,8 +165,17 @@ const webCoreModulePath = '${webCoreLibraryPath}fortuna_core_bg.wasm';
 /// `Content-Type`, or `null` where it sent none.
 typedef WebCoreHead = ({int status, String? contentType});
 
-/// The media type a server sends the web core's module with.
-const webCoreModuleContentType = 'application/wasm';
+/// The media types a server may send the web core's module with.
+///
+/// `application/wasm` is the module's own type, which lets the browser compile
+/// it as it downloads. A server whose types do not know `.wasm` sends it as a
+/// generic binary, and the core's loader (wasm-bindgen's) then falls back to
+/// compiling it from its bytes, which works the same, only a little slower.
+const webCoreModuleContentTypes = {
+  'application/wasm',
+  'application/octet-stream',
+  'binary/octet-stream',
+};
 
 /// Whether the web core can run here, from facts about the browser.
 ///
@@ -174,8 +183,8 @@ const webCoreModuleContentType = 'application/wasm';
 /// all being present. [head] sends a HEAD request and returns its status and
 /// content type; the module is checked because a deployment that does not
 /// ship the core answers 404 for it, which is
-/// [CoreLibraryAvailability.absent], not a failure. Only a 200 sent as
-/// [webCoreModuleContentType] counts: a server that answers a missing file
+/// [CoreLibraryAvailability.absent], not a failure. Only a 200 sent as one of
+/// [webCoreModuleContentTypes] counts: a server that answers a missing file
 /// with the app's page (a single-page-app fallback) sends `text/html`, and the
 /// core would then fail on every request. Any exception, or a request still
 /// pending after [timeout], is [CoreLibraryAvailability.unreachable], so a
@@ -198,11 +207,12 @@ Future<CoreLibraryAvailability> probeWebCore({
 }
 
 /// Whether [contentType]'s media type, without its parameters and in any case,
-/// is [webCoreModuleContentType].
+/// is one of [webCoreModuleContentTypes].
 bool _isWasm(String? contentType) =>
     contentType != null &&
-    contentType.split(';').first.trim().toLowerCase() ==
-        webCoreModuleContentType;
+    webCoreModuleContentTypes.contains(
+      contentType.split(';').first.trim().toLowerCase(),
+    );
 
 /// Reports what this installation carries.
 abstract interface class CoreLibraryProbe {
