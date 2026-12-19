@@ -180,6 +180,18 @@ hand on the GitHub copy); there is no longer a build on every `v*` tag push. The
 and Windows files carry the Fortuna core, built from the fortuna-api version
 `native/CORE_VERSION` names (see [native/README.md](native/README.md)).
 
+The Android APK is signed with Fortuna's release key: a PKCS12 keystore whose key shares its
+password. Jenkins binds it from three yggdrasil release credentials (`fortuna-ui-android-keystore`,
+base64-encoded, `fortuna-ui-android-keystore-password` and `fortuna-ui-android-key-alias`), and
+`ci/release-build.sh` refuses to build a release without it. Android installs an update only when it
+is signed with the same key, so the keystore and its password are backed up off the server: losing
+them strands every installed copy, and uninstalling deletes a local-mode user's data.
+
+To sign a local release build, set `FORTUNA_UI_KEYSTORE_PATH`, `FORTUNA_UI_KEYSTORE_PASSWORD` and
+`FORTUNA_UI_KEY_ALIAS`, or `storeFile`, `storePassword` and `keyAlias` in `android/key.properties`
+(git-ignored). With none of them, `flutter build apk --release` signs with the debug key and says so:
+never distribute that APK.
+
 Follow a release in the **yggdrasil console** (`https://yggdrasil.<domain>`, or the Android app).
 The system card shows development, homologation and production side by side, with this
 application's version, commit, deploy time and health in each; an on-demand environment that is
