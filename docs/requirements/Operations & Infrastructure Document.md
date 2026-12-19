@@ -225,8 +225,8 @@ decides** versus **what the user decides**.
 | --- | --- | --- |
 | API base address | `--dart-define FORTUNA_API_BASE_URL` | The default instance for this build: the web UI's own origin in a deployed web build, the local API (`config/local.json`, via `--dart-define-from-file`) locally — see [section 5](#5-environments). Absent in a desktop offline build. |
 | Google client identifier | `--dart-define FORTUNA_GOOGLE_CLIENT_ID` | Public by nature; not a secret. Absent where Google sign-in is not offered. |
-| Transport selection | `--dart-define FORTUNA_TRANSPORT_FFI` | `true` selects the FFI transport, which is the default on Windows, Linux and Android builds that carry the core; `false`, the HTTP one. Decides which repository implementations are wired. |
-| Database path, offline builds | `--dart-define FORTUNA_DB_PATH`, defaulting to `fortuna.db` beside the executable | So a portable installation keeps its database with itself rather than in a user profile. |
+| Forced local mode | `--dart-define FORTUNA_TRANSPORT_FFI` | Release builds do not set it: the mode is resolved at start-up (below), and local mode, with the FFI transport, is the default wherever the core loads. `true`, for developer builds, forces local mode on every start where the core loads, whatever was stored; unset or `false` leaves the choice to the start-up order. |
+| Database path, local mode | `--dart-define FORTUNA_DB_PATH`, defaulting to `fortuna.db` beside the executable on Windows and Linux, and to `<documents>/fortuna.db` on Android (the app's documents directory, `getApplicationDocumentsDirectory()`) | So a portable desktop installation keeps its database with itself rather than in a user profile, and an Android update of the app keeps it; Android's installation directory is read-only. |
 | Instance address, self-hosted | Stored locally, entered by the user (UC-01) | Overrides the build-time address where present. |
 | Theme, locale, display currency | Stored locally as preferences (UC-13) | Never a token, never a credential. |
 | Session token | Platform secure storage only | Never a `--dart-define`, never a preference, never a file this application writes. |
@@ -235,8 +235,12 @@ decides** versus **what the user decides**.
 anything inside it is readable — which is why the token is obtained at run time and the only
 compiled-in values are addresses and public identifiers.
 
-A build with no `FORTUNA_API_BASE_URL` and no stored address presents the setup screen rather than
-failing (UC-01).
+A start resolves its mode in this order (FR-CF-11, UC-01): a stored local mode, where the core
+loads; a stored instance address, which is self-hosted; the build's `FORTUNA_API_BASE_URL`; local
+mode, as the default, wherever the core loads; and only then the setup screen. A stored local mode
+whose core no longer loads skips the rest and opens setup, with the notice that local mode could not
+start. So a build with no `FORTUNA_API_BASE_URL` and no stored address presents the setup screen,
+rather than failing, only where the core does not load (the web, or an installation without it).
 
 ---
 

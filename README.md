@@ -34,11 +34,12 @@ owns the domain, the money and the integrations; this application owns the exper
 - **Honors data rights** — consent before anything reaches a third party, a complete export, and
   account erasure.
 - **Runs offline, by default** — Windows, Linux and Android installations ship the Fortuna core as a
-  native library and call it in process, with no network and no server. The core does not yet
-  implement everything the API does: file imports, data-set exports, charts, net position and
-  projections, transfers, installment purchases, card statements, budget consumption, goal progress
-  and reconciliation are shown as "Not available offline", with the core's reason, rather than
-  offered and then refused.
+  native library and call it in process, with no network and no server. The core implements every
+  route it exports, imports, exports, transfers, installment purchases, card statements, charts and
+  projections included; what needs a server (bank connections, remote exchange rates, Google
+  sign-in, the server's password reset) is not exported. Should a core ever list a route under
+  `notImplemented`, its screens show it as "Not available offline", with the core's reason, rather
+  than offering it and then failing.
 
 ## What it doesn't do
 

@@ -58,18 +58,28 @@ what it ships; the `Release Windows` workflow builds `fortuna_core.dll` at the
 same version and puts it beside the executable.
 
 Change `CORE_VERSION` together with the vendored header when the core changes,
-to a commit on fortuna-api's `develop` (or a tag). It names a commit of the
-pull request that built the Android core (artur-rios/fortuna-api#328) until that
-is merged; then it moves to the merge commit on `develop`.
+to a commit on fortuna-api's `develop` (or a tag) that holds every core change
+the application relies on. Until then it names the head of the pull request that
+built the Android core (artur-rios/fortuna-api#328), which lacks the core changes
+of fortuna-api's `feature/local-mode-everywhere` (attachment rules, `sizeInBytes`,
+attachment list rows): no single commit holds both before they merge. So the
+local-mode work merges in this order:
 
-## Routes the core exports but does not implement
+1. Both fortuna-api pull requests — #328 (`feature/native-android`) and
+   `feature/local-mode-everywhere` — into `develop`, in either order.
+2. `CORE_VERSION` moves to the later of the two merge commits on `develop`
+   (or a tag on a commit that holds both), with the vendored header regenerated
+   from it if the contract changed.
+3. Then this repository's pull request merges.
+
+## Routes a core does not implement
 
 Every route the core exports has a symbol and a line in the generated route
-table, but not every one is implemented natively. Those that are not (transfers,
-installment plans, card statements, reports and projections, file imports and
-data-set exports, among others) always answer `FORTUNA_STATUS_NOT_IMPLEMENTED`
-(`501`) with the reason in the envelope's `errors`, and `fortuna_capabilities`
-lists them under `notImplemented` with that reason.
+table. The core implements all of them today, and its `notImplemented` list is
+empty. A route a core did not implement would always answer
+`FORTUNA_STATUS_NOT_IMPLEMENTED` (`501`) with the reason in the envelope's
+`errors`, and `fortuna_capabilities` would list it under `notImplemented` with
+that reason.
 
 The application reads `fortuna_capabilities` once when offline mode starts
 (`lib/core/network/offline_capabilities.dart`) and shows the affected screens
