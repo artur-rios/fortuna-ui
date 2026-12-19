@@ -62,16 +62,8 @@ the web files the same way for the image. The `Release Windows` workflow builds
 
 Change `CORE_VERSION` together with the vendored header when the core changes,
 to a commit on fortuna-api's `develop` (or a tag) that holds every core change
-the application relies on. Until then it names the head of fortuna-api's
-`feature/web-core`, the branch that builds the web core (it holds everything on
-`develop` the native builds use, and its native behaviour is the same). So the
-local-mode-on-the-web work merges in this order:
-
-1. fortuna-api's `feature/web-core` pull request into `develop`.
-2. `CORE_VERSION` moves to its merge commit on `develop` (or a tag on a commit
-   that holds it), with the vendored header regenerated from it if the contract
-   changed.
-3. Then this repository's pull request merges.
+the application relies on. It names the merge of fortuna-api's web core
+(#331) into `develop`, which fortuna-api 4.5.0 releases.
 
 ## Routes a core does not implement
 
