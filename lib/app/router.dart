@@ -31,6 +31,7 @@ import '../features/auth/ui/sign_in_screen.dart';
 import '../features/auth/ui/sign_up_screen.dart';
 import '../features/auth/ui/two_factor_challenge_screen.dart';
 import '../features/auth/ui/two_factor_screen.dart';
+import '../features/billing/ui/data_move_screens.dart';
 import '../features/billing/ui/return_page.dart';
 import '../features/billing/ui/subscribe_flow.dart';
 import '../features/categories/ui/categories_screen.dart';
@@ -218,9 +219,14 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       // Every signed-in screen, inside the navigation for the signed-in role
       // (#111). The guard above still decides who may open each one.
+      //
+      // A server account whose copy holds data is not used until this
+      // device's own data is saved, or the user goes back to local mode
+      // (FR-BL-15): the question stands in for the screens until then.
       ShellRoute(
-        builder: (context, state, child) =>
-            NavigationShell(location: state.uri.path, child: child),
+        builder: (context, state, child) => LocalDataGate(
+          child: NavigationShell(location: state.uri.path, child: child),
+        ),
         routes: [
           // The overview is the net position, projections and obligations (UC-38).
           GoRoute(

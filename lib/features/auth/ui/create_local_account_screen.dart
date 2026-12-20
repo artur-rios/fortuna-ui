@@ -120,7 +120,7 @@ class _CreateLocalAccountScreenState
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 460),
               child: switch (state) {
-                LocalAccountCodesShown(:final account) => _RecoveryCodes(
+                LocalAccountCodesShown(:final account) => LocalRecoveryCodes(
                   account: account,
                   onConfirmed: ref
                       .read(localAccountControllerProvider.notifier)
@@ -243,17 +243,29 @@ class _Form extends StatelessWidget {
 }
 
 /// Main-flow step 5. Says plainly what these are and what losing them costs.
-class _RecoveryCodes extends StatefulWidget {
-  const _RecoveryCodes({required this.account, required this.onConfirmed});
+///
+/// Also where taking the server's data into this device shows the codes of
+/// the local account it creates (UC-53 step 3), so they are shown as UC-06
+/// shows them.
+class LocalRecoveryCodes extends StatefulWidget {
+  const LocalRecoveryCodes({
+    required this.account,
+    required this.onConfirmed,
+    this.continueLabel = 'Continue to sign in',
+    super.key,
+  });
 
   final CreatedLocalAccount account;
   final VoidCallback onConfirmed;
 
+  /// What the button that follows the confirmation says.
+  final String continueLabel;
+
   @override
-  State<_RecoveryCodes> createState() => _RecoveryCodesState();
+  State<LocalRecoveryCodes> createState() => _LocalRecoveryCodesState();
 }
 
-class _RecoveryCodesState extends State<_RecoveryCodes> {
+class _LocalRecoveryCodesState extends State<LocalRecoveryCodes> {
   var _kept = false;
 
   @override
@@ -319,7 +331,7 @@ class _RecoveryCodesState extends State<_RecoveryCodes> {
           // of step 6, and a button that proceeds regardless would make it
           // decoration.
           onPressed: _kept ? widget.onConfirmed : null,
-          child: const Text('Continue to sign in'),
+          child: Text(widget.continueLabel),
         ),
       ],
     );

@@ -1,0 +1,240 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fortuna_ui/core/bindings/core_dispatcher.dart';
+import 'package:fortuna_ui/core/result/result.dart';
+import 'package:fortuna_ui/features/billing/data/data_import_repository.dart';
+import 'package:fortuna_ui/features/billing/data/local_core_session.dart';
+import 'package:fortuna_ui/features/privacy/data/personal_export_repository.dart';
+
+import '../support/data_move_rig.dart';
+
+String _envelope(Object? data, {List<String> errors = const []}) => jsonEncode({
+  'success': errors.isEmpty,
+  'data': data,
+  'messages': const <String>[],
+  'errors': errors,
+});
+
+/// The core behind the session: answers each export as fortuna-core does.
+class _ScriptedCore implements CoreDispatcher {
+  final calls = <(String, Map<String, Object?>)>[];
+  CoreUnavailable? refuseStart;
+  CoreResponse? importAnswer;
+  int exportReads = 0;
+  bool disposed = false;
+  String? configuration;
+
+  @override
+  Future<CoreResponse> initialize(String requestJson) async {
+    configuration = requestJson;
+    final refusal = refuseStart;
+    if (refusal != null) throw refusal;
+    return const CoreResponse(status: 200, body: '');
+  }
+
+  @override
+  Future<CoreResponse> call(String symbol, String requestJson) async {
+    final request = jsonDecode(requestJson) as Map<String, Object?>;
+    calls.add((symbol, request));
+    final body = request['body'] as Map<String, Object?>?;
+    switch (symbol) {
+      case 'fortuna_api_local_accounts_status_get':
+        return CoreResponse(status: 200, body: _envelope({'exists': true}));
+      case 'fortuna_api_local_accounts_authenticate_post':
+        if (body?['secret'] != 'correct horse') {
+          return CoreResponse(
+            status: 401,
+            body: _envelope(null, errors: [coreWrongSecret]),
+          );
+        }
+        return CoreResponse(status: 200, body: _envelope({'token': 'tok'}));
+      case 'fortuna_api_me_data_export_post':
+        return CoreResponse(
+          status: 202,
+          body: _envelope({'jobId': 'e1', 'status': 1, 'progress': 0}),
+        );
+      case 'fortuna_api_me_data_export_by_job_id_get':
+        exportReads++;
+        return CoreResponse(
+          status: 200,
+          body: _envelope(
+            exportReads < 2
+                ? {'jobId': 'e1', 'status': 2, 'progress': 50}
+                : {
+                    'jobId': 'e1',
+                    'status': 3,
+                    'progress': 100,
+                    'fileName': 'fortuna-personal-data.zip',
+                    'contentType': 'application/zip',
+                    'contentBase64': base64Encode(localBytes),
+                  },
+          ),
+        );
+      case 'fortuna_api_me_data_import_post':
+        return importAnswer ??
+            CoreResponse(
+              status: 202,
+              body: _envelope({
+                'jobId': 'i1',
+                'mode': body?['mode'],
+                'status': 1,
+              }),
+            );
+      case 'fortuna_api_me_data_import_by_job_id_get':
+        return CoreResponse(
+          status: 200,
+          body: _envelope({
+            'jobId': 'i1',
+            'status': 3,
+            'counts': {'transactions': 4},
+          }),
+        );
+    }
+    return CoreResponse(status: 501, body: _envelope(null, errors: [symbol]));
+  }
+
+  @override
+  Future<void> dispose() async => disposed = true;
+}
+
+(DataMoveRig, _ScriptedCore) _rig() {
+  final core = _ScriptedCore();
+  final rig = DataMoveRig(
+    realCoreSession: true,
+    libraryPath: '/opt/fortuna/libfortuna_core.so',
+    dispatcherFactory: (_) => core,
+  );
+  addTearDown(rig.container.dispose);
+  return (rig, core);
+}
+
+Future<LocalCoreSession> _open(DataMoveRig rig) async {
+  final opened = await rig.container.read(localCoreSessionOpenerProvider)();
+  return (opened as Success<LocalCoreSession>).value;
+}
+
+void main() {
+  group('LocalCoreSession', () {
+    test('GivenServerMode_WhenOpened_ThenCoreStartedOnTheDatabase', () async {
+      final (rig, core) = _rig();
+
+      final session = await _open(rig);
+      addTearDown(session.close);
+
+      final configuration = jsonDecode(core.configuration!) as Map;
+      expect(configuration['localAuthEnabled'], isTrue);
+      expect(configuration.containsKey('databasePath'), isTrue);
+      expect(await session.localAccountExists(), const Success(true));
+    });
+
+    test('GivenOneOpen_WhenAnotherOpened_ThenRefusedOpenElsewhere', () async {
+      final (rig, _) = _rig();
+      final first = await _open(rig);
+
+      final second = await rig.container.read(localCoreSessionOpenerProvider)();
+
+      expect((second as Failure).code, openElsewhereCode);
+      await first.close();
+      final third = await _open(rig);
+      await third.close();
+    });
+
+    test('GivenAnotherCopyHoldsTheLock_WhenOpened_ThenOpenElsewhere', () async {
+      final (rig, core) = _rig();
+      core.refuseStart = const CoreUnavailable(
+        'Another copy of Fortuna has this database open.',
+        kind: CoreUnavailableKind.openElsewhere,
+      );
+
+      final opened = await rig.container.read(localCoreSessionOpenerProvider)();
+
+      expect((opened as Failure).code, openElsewhereCode);
+      expect(core.disposed, isTrue, reason: 'nothing is left holding it');
+    });
+
+    test('GivenWrongSecret_WhenUnlocked_ThenCoreMessage', () async {
+      final (rig, _) = _rig();
+      final session = await _open(rig);
+      addTearDown(session.close);
+
+      final unlocked = await session.unlock(name: 'Ana', password: 'wrong');
+
+      expect((unlocked as Failure).message, coreWrongSecret);
+      expect(unlocked.kind, FailureKind.unauthenticated);
+    });
+
+    test('GivenUnlocked_WhenExported_ThenArchiveFromTheJobWithToken', () async {
+      final (rig, core) = _rig();
+      final session = await _open(rig);
+      addTearDown(session.close);
+      await session.unlock(name: 'Ana', password: 'correct horse');
+
+      final exported = await session.exportArchive();
+
+      final archive = (exported as Success<PersonalArchive>).value;
+      expect(archive.bytes, localBytes);
+      expect(core.exportReads, 2, reason: 'read until completed');
+      final (_, request) = core.calls.last;
+      expect(request['token'], 'tok');
+      expect(await rig.tokens.read(), isNull, reason: 'held in memory only');
+    });
+
+    test('GivenArchive_WhenImported_ThenContentBase64AndMode', () async {
+      final (rig, core) = _rig();
+      final session = await _open(rig);
+      addTearDown(session.close);
+      await session.unlock(name: 'Ana', password: 'correct horse');
+
+      final imported = await session.importArchive(
+        serverBytes,
+        ArchiveImportMode.replace,
+      );
+
+      expect(imported, isA<Success<ImportOutcome>>());
+      expect((imported as Success<ImportOutcome>).value.counts, {
+        'transactions': 4,
+      });
+      final post = core.calls.firstWhere(
+        (call) => call.$1 == 'fortuna_api_me_data_import_post',
+      );
+      final body = post.$2['body']! as Map;
+      expect(body['mode'], 'replace');
+      expect(base64Decode(body['content']! as String), serverBytes);
+    });
+
+    test(
+      'GivenArchiveOverCoreLimit_WhenImported_ThenTooLargeWithCoreMessage',
+      () async {
+        final (rig, core) = _rig();
+        const message =
+            'The archive exceeds the configured size limit of 134217728 bytes.';
+        core.importAnswer = CoreResponse(
+          status: 413,
+          body: _envelope(null, errors: [message]),
+        );
+        final session = await _open(rig);
+        addTearDown(session.close);
+        await session.unlock(name: 'Ana', password: 'correct horse');
+
+        final imported = await session.importArchive(
+          Uint8List(8),
+          ArchiveImportMode.empty,
+        );
+
+        expect((imported as Failure<ImportOutcome>).kind, FailureKind.tooLarge);
+        expect(imported.message, message);
+      },
+    );
+
+    test('GivenOpen_WhenClosed_ThenCoreShutDown', () async {
+      final (rig, core) = _rig();
+      final session = await _open(rig);
+
+      await session.close();
+
+      expect(core.disposed, isTrue);
+    });
+  });
+}

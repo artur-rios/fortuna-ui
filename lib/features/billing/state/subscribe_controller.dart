@@ -22,6 +22,7 @@ import '../../../core/time/clock.dart';
 import '../data/billing_repository.dart';
 import '../domain/plans.dart';
 import '../domain/subscription.dart';
+import 'data_move_controller.dart';
 import 'plans_controller.dart';
 
 /// How often the subscription is read while waiting.
@@ -255,6 +256,13 @@ class SubscribeController extends Notifier<SubscribeState> {
         when value.admitsServer) {
       _end(SubscribeConfirmed(value));
       _refreshSubscription();
+      // The move-up offer (FR-BL-14) or this device's copy (FR-BL-17),
+      // captured now: SubscribeConfirmed does not outlive a session change.
+      unawaited(
+        ref
+            .read(dataMoveControllerProvider.notifier)
+            .offerAfterSubscribing(value),
+      );
     } else if (expired) {
       _end(const SubscribeStopped());
     }

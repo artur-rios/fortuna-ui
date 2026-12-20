@@ -5,7 +5,9 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../state/data_move_controller.dart';
 import '../state/subscribe_controller.dart';
+import 'data_move_screens.dart';
 import 'plans_screen.dart';
 
 class SubscribeFlow extends ConsumerStatefulWidget {
@@ -54,6 +56,13 @@ class _SubscribeFlowState extends ConsumerState<SubscribeFlow> {
   Widget build(BuildContext context) {
     final state = ref.watch(subscribeControllerProvider);
     final controller = ref.read(subscribeControllerProvider.notifier);
+
+    // After the subscription is confirmed: the move-up offer, or this
+    // device's copy (UC-50 step 5, AF-03), for as long as it lasts.
+    final move = ref.watch(dataMoveControllerProvider).kind;
+    if (move == DataMoveKind.moveUp || move == DataMoveKind.replaceServer) {
+      return DataMoveScreen(kind: move!);
+    }
 
     return switch (state) {
       SubscribeNeedsAccount() => _Explanation(

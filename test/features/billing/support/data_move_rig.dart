@@ -1,0 +1,471 @@
+/// Fakes for moving data between the device and the server (Task 7): the
+/// core session, the server's import and export, the save dialog and the
+/// local sign-in, all writing into one list of events so a test can prove the
+/// order of the steps.
+library;
+
+import 'dart:typed_data';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:fortuna_ui/core/bindings/core_dispatcher.dart';
+import 'package:fortuna_ui/core/bindings/core_library.dart';
+import 'package:fortuna_ui/core/config/app_config.dart';
+import 'package:fortuna_ui/core/config/instance_config.dart';
+import 'package:fortuna_ui/core/network/api_client.dart';
+import 'package:fortuna_ui/core/network/paging.dart';
+import 'package:fortuna_ui/core/result/result.dart';
+import 'package:fortuna_ui/core/session/session.dart';
+import 'package:fortuna_ui/core/session/session_controller.dart';
+import 'package:fortuna_ui/core/storage/preferences_store.dart';
+import 'package:fortuna_ui/core/storage/token_store.dart';
+import 'package:fortuna_ui/core/time/clock.dart';
+import 'package:fortuna_ui/features/auth/data/local_account_repository.dart';
+import 'package:fortuna_ui/features/billing/data/billing_repository.dart';
+import 'package:fortuna_ui/features/billing/data/data_import_repository.dart';
+import 'package:fortuna_ui/features/billing/data/local_core_session.dart';
+import 'package:fortuna_ui/features/billing/domain/billing_users.dart';
+import 'package:fortuna_ui/features/billing/domain/plans.dart';
+import 'package:fortuna_ui/features/billing/domain/subscription.dart';
+import 'package:fortuna_ui/features/billing/state/data_move_controller.dart';
+import 'package:fortuna_ui/features/privacy/data/archive_saver.dart';
+import 'package:fortuna_ui/features/privacy/data/personal_export_repository.dart';
+
+/// The bytes of this device's local data, as the core exports them.
+final localBytes = Uint8List.fromList([1, 1, 1]);
+
+/// The bytes of the server's data, as the server's archive holds them.
+final serverBytes = Uint8List.fromList([2, 2, 2]);
+
+const serverSubject = 'subject-1';
+
+const serverSession = SignedIn(
+  role: Role.accountOwner,
+  mode: AppMode.connected,
+  subjectReference: serverSubject,
+);
+
+/// The core's own message for a wrong name or secret.
+const coreWrongSecret = 'The account name or secret is incorrect.';
+
+/// The core's local account and data, behind a [LocalCoreSession].
+class FakeCore {
+  FakeCore(this.events);
+
+  final List<String> events;
+
+  bool accountExists = true;
+  String name = 'Ana';
+  String secret = 'correct horse';
+
+  /// What the core holds: the archive it would export.
+  Uint8List data = localBytes;
+
+  /// Set to refuse every open (another copy holds the database).
+  Failure<LocalCoreSession>? openRefusal;
+
+  /// What an import answers; by default the import completes.
+  Result<ImportOutcome> importResult = const Success(ImportOutcome());
+
+  int opens = 0;
+  int openSessions = 0;
+  final List<ArchiveImportMode> imports = [];
+
+  Future<Result<LocalCoreSession>> open() async {
+    opens++;
+    events.add('core.open');
+    final refusal = openRefusal;
+    if (refusal != null) return refusal;
+    openSessions++;
+    return Success(_FakeCoreSession(this));
+  }
+}
+
+class _FakeCoreSession implements LocalCoreSession {
+  _FakeCoreSession(this.core);
+
+  final FakeCore core;
+  bool _unlocked = false;
+  bool _closed = false;
+
+  @override
+  Future<Result<bool>> localAccountExists() async {
+    core.events.add('core.exists');
+    return Success(core.accountExists);
+  }
+
+  @override
+  Future<Result<void>> unlock({
+    required String name,
+    required String password,
+  }) async {
+    core.events.add('core.unlock');
+    if (!core.accountExists || name != core.name || password != core.secret) {
+      return const Failure(
+        message: coreWrongSecret,
+        kind: FailureKind.unauthenticated,
+      );
+    }
+    _unlocked = true;
+    return const Success(null);
+  }
+
+  @override
+  Future<Result<CreatedLocalAccount>> createLocalAccount({
+    required String displayName,
+    required String secret,
+  }) async {
+    core.events.add('core.create');
+    core
+      ..accountExists = true
+      ..name = displayName
+      ..secret = secret
+      ..data = Uint8List(0);
+    return Success(
+      CreatedLocalAccount(
+        displayName: displayName,
+        recoveryCodes: const ['AAAA-BBBB', 'CCCC-DDDD'],
+      ),
+    );
+  }
+
+  @override
+  Future<Result<PersonalArchive>> exportArchive() async {
+    core.events.add('core.export');
+    if (!_unlocked) {
+      return const Failure(
+        message: 'Not signed in to the core.',
+        kind: FailureKind.unauthenticated,
+      );
+    }
+    return Success(
+      PersonalArchive(
+        bytes: core.data,
+        fileName: 'fortuna-personal-data.zip',
+        contentType: 'application/zip',
+      ),
+    );
+  }
+
+  @override
+  Future<Result<ImportOutcome>> importArchive(
+    Uint8List zip,
+    ArchiveImportMode mode,
+  ) async {
+    core.events.add('core.import:${mode.name}');
+    if (!_unlocked) {
+      return const Failure(
+        message: 'Not signed in to the core.',
+        kind: FailureKind.unauthenticated,
+      );
+    }
+    core.imports.add(mode);
+    final result = core.importResult;
+    if (result is Success<ImportOutcome>) core.data = zip;
+    return result;
+  }
+
+  @override
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    core.openSessions--;
+    core.events.add('core.close');
+  }
+}
+
+/// The server's `POST /api/me/data-import` and its job.
+class FakeServerImports implements DataImportRepository {
+  FakeServerImports(this.events);
+
+  final List<String> events;
+  Result<ImportOutcome> result = const Success(ImportOutcome());
+  final List<(Uint8List, ArchiveImportMode)> received = [];
+
+  /// Set to hold the import running until it completes.
+  Future<void>? hold;
+
+  @override
+  Future<Result<ImportOutcome>> importArchive(
+    Uint8List zip,
+    ArchiveImportMode mode,
+  ) async {
+    events.add('server.import:${mode.name}');
+    received.add((zip, mode));
+    await hold;
+    return result;
+  }
+}
+
+/// The server's personal-data export (UC-43's flow).
+class FakeServerExports implements PersonalExportRepository {
+  FakeServerExports(this.events);
+
+  final List<String> events;
+  Result<PersonalExport> requested = const Success(
+    PersonalExport(
+      jobId: 'export-1',
+      status: PersonalExportStatus.pending,
+      progress: 0,
+    ),
+  );
+
+  @override
+  Future<Result<PersonalExport>> request() async {
+    events.add('server.export');
+    return requested;
+  }
+
+  @override
+  Future<Result<PersonalExport>> read(String jobId) async => Success(
+    PersonalExport(
+      jobId: jobId,
+      status: PersonalExportStatus.completed,
+      progress: 100,
+      fileName: 'fortuna-personal-data.zip',
+      contentType: 'application/zip',
+    ),
+  );
+
+  @override
+  Future<Result<PersonalArchive>> download(PersonalExport export) async {
+    events.add('server.download');
+    return Success(
+      PersonalArchive(
+        bytes: serverBytes,
+        fileName: export.fileName ?? 'fortuna-personal-data.zip',
+        contentType: 'application/zip',
+      ),
+    );
+  }
+}
+
+/// The platform's save dialog.
+class FakeSaver implements ArchiveSaver {
+  FakeSaver(this.events);
+
+  final List<String> events;
+
+  /// Whether the user closes the dialog instead of saving.
+  bool closes = false;
+  final List<PersonalArchive> saved = [];
+
+  @override
+  Future<Result<String>> save(PersonalArchive archive) async {
+    events.add('save:${archive.bytes.first}');
+    if (closes) {
+      return const Failure(
+        message: 'Nothing was saved.',
+        kind: FailureKind.invalidInput,
+      );
+    }
+    saved.add(archive);
+    return Success('/home/ana/${archive.fileName}');
+  }
+}
+
+/// The local account as the main dispatcher reaches it once the device is in
+/// local mode: what the local sign-in calls.
+class FakeLocalAccounts implements LocalAccountRepository {
+  FakeLocalAccounts(this.events, this.core);
+
+  final List<String> events;
+  final FakeCore core;
+
+  @override
+  Future<Result<String>> authenticate({
+    required String name,
+    required String secret,
+  }) async {
+    events.add('localSignIn');
+    return name == core.name && secret == core.secret
+        ? const Success('core-token')
+        : const Failure(
+            message: coreWrongSecret,
+            kind: FailureKind.unauthenticated,
+          );
+  }
+
+  @override
+  Future<Result<bool>> exists() async => Success(core.accountExists);
+
+  @override
+  Future<Result<CreatedLocalAccount>> create({
+    required String displayName,
+    required String secret,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<Result<RecoveredLocalAccount>> recover({
+    required String name,
+    required String recoveryCode,
+    required String newSecret,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<Result<CreatedLocalAccount>> regenerateRecoveryCodes({
+    required String secret,
+  }) => throw UnimplementedError();
+}
+
+class FakeBilling implements BillingRepository {
+  int reads = 0;
+  Result<SubscriptionStatus> status = const Success(
+    SubscriptionStatus(
+      admitsServer: true,
+      holdsData: true,
+      cancelsAtPeriodEnd: false,
+      connections: 0,
+      attachmentBytes: 0,
+    ),
+  );
+
+  @override
+  Future<Result<SubscriptionStatus>> subscription() async {
+    reads++;
+    return status;
+  }
+
+  @override
+  Future<Result<ServerOffer>> offer() => throw UnimplementedError();
+
+  @override
+  Future<Result<Uri>> startCheckout(PlanId plan, BillingPeriod period) =>
+      throw UnimplementedError();
+
+  @override
+  Future<Result<PlanChange>> changePlan(PlanId plan, BillingPeriod period) =>
+      throw UnimplementedError();
+
+  @override
+  Future<Result<DateTime>> cancel() => throw UnimplementedError();
+
+  @override
+  Future<Result<Uri>> customerArea() => throw UnimplementedError();
+
+  @override
+  Future<Result<PagedList<UserSummary>>> users({int page = 1}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<Result<void>> grant(String userId, PlanId plan, DateTime? until) =>
+      throw UnimplementedError();
+
+  @override
+  Future<Result<DateTime?>> removeGrant(String userId) =>
+      throw UnimplementedError();
+}
+
+class _Session extends SessionController {
+  _Session(this.initial);
+
+  final SessionState initial;
+
+  @override
+  SessionState build() => initial;
+}
+
+/// The main dispatcher, which only local mode builds. Never called here: the
+/// local sign-in goes through [FakeLocalAccounts].
+class IdleDispatcher implements CoreDispatcher {
+  @override
+  Future<CoreResponse> initialize(String requestJson) async =>
+      const CoreResponse(status: 200, body: '');
+
+  @override
+  Future<CoreResponse> call(String symbol, String requestJson) async =>
+      const CoreResponse(status: 200, body: '');
+
+  @override
+  Future<void> dispose() async {}
+}
+
+/// Everything a data move touches, faked, on a device signed in to the server.
+class DataMoveRig {
+  DataMoveRig({
+    SessionState session = serverSession,
+    bool realCoreSession = false,
+    String? libraryPath,
+    CoreDispatcher Function(String libraryPath)? dispatcherFactory,
+  }) {
+    core = FakeCore(events);
+    serverImports = FakeServerImports(events);
+    serverExports = FakeServerExports(events);
+    saver = FakeSaver(events);
+    localAccounts = FakeLocalAccounts(events, core);
+    overrides = [
+      sessionProvider.overrideWith(() => _Session(session)),
+      tokenStoreProvider.overrideWithValue(tokens),
+      preferencesStoreProvider.overrideWithValue(preferences),
+      billingRepositoryProvider.overrideWithValue(billing),
+      if (!realCoreSession)
+        localCoreSessionOpenerProvider.overrideWithValue(core.open),
+      if (dispatcherFactory != null)
+        localCoreDispatcherFactoryProvider.overrideWithValue(dispatcherFactory),
+      dataImportRepositoryProvider.overrideWithValue(serverImports),
+      personalExportRepositoryProvider.overrideWithValue(serverExports),
+      platformArchiveSaverProvider.overrideWithValue(saver),
+      localAccountRepositoryProvider.overrideWithValue(localAccounts),
+      dataMoveWaitProvider.overrideWithValue((_) async {}),
+      clockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 20, 10)),
+      coreDispatcherProvider.overrideWith(
+        (ref) => ref.watch(instanceConfigProvider).mode == AppMode.local
+            ? dispatcher
+            : null,
+      ),
+      coreLibraryProbeProvider.overrideWithValue(
+        FixedCoreLibraryProbe(
+          CoreLibraryAvailability.available,
+          libraryPath: libraryPath,
+        ),
+      ),
+      appConfigProvider.overrideWithValue(
+        AppConfig(
+          apiBaseUrl: 'https://fortuna.example',
+          googleClientId: '',
+          transport: Transport.http,
+          databasePath: '',
+        ),
+      ),
+    ];
+    container = ProviderContainer(overrides: overrides);
+    // Every step a test asserts the order of, in one list.
+    container
+      ..listen(instanceConfigProvider, (previous, next) {
+        if (previous?.mode != next.mode) events.add('mode:${next.mode.name}');
+      })
+      ..listen(sessionProvider, (previous, next) {
+        events.add(switch (next) {
+          SignedOut() => 'signedOut',
+          SignedIn(:final mode) => 'signedIn:${mode.name}',
+          _ => 'session:${next.runtimeType}',
+        });
+      })
+      ..listen(dataMoveControllerProvider, (_, _) {});
+  }
+
+  final events = <String>[];
+  final tokens = InMemoryTokenStore();
+  final preferences = InMemoryPreferencesStore();
+  final billing = FakeBilling();
+  final dispatcher = IdleDispatcher();
+  late final FakeCore core;
+  late final FakeServerImports serverImports;
+  late final FakeServerExports serverExports;
+  late final FakeSaver saver;
+  late final FakeLocalAccounts localAccounts;
+  late final List<Override> overrides;
+  late final ProviderContainer container;
+
+  DataMoveController get controller =>
+      container.read(dataMoveControllerProvider.notifier);
+
+  DataMoveState get state => container.read(dataMoveControllerProvider);
+
+  AppMode get mode => container.read(instanceConfigProvider).mode;
+
+  SessionState get session => container.read(sessionProvider);
+
+  Future<String?> get settledFor =>
+      preferences.read(PreferenceKey.localDataSettledFor);
+}

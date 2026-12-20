@@ -313,20 +313,25 @@ final coreDispatcherProvider = Provider<CoreDispatcher?>((ref) {
   final config = ref.watch(appConfigProvider);
   final dispatcher = InitializingCoreDispatcher(
     createCoreDispatcher(libraryPath: path),
-    configurationJson: jsonEncode({
-      // An empty FORTUNA_DB_PATH means fortuna.db beside the executable, which
-      // is what makes the portable package portable; the core needs the path
-      // itself, so it is resolved here (#113).
-      'databasePath': ref.watch(databasePathResolverProvider)(
-        config.databasePath,
-      ),
-      'localAuthEnabled': true,
-      'tokenLifetimeSeconds': 3600,
-    }),
+    configurationJson: coreConfigurationJson(
+      ref.watch(databasePathResolverProvider)(config.databasePath),
+    ),
   );
 
   ref.onDispose(() => unawaited(dispatcher.dispose()));
   return dispatcher;
+});
+
+/// The configuration the core is initialized from, on the database at
+/// [databasePath]: the same for the main dispatcher and for a short-lived
+/// session that moves this device's data (billing's `LocalCoreSession`).
+String coreConfigurationJson(String databasePath) => jsonEncode({
+  // An empty FORTUNA_DB_PATH means fortuna.db beside the executable, which
+  // is what makes the portable package portable; the core needs the path
+  // itself, so it is resolved by the caller (#113).
+  'databasePath': databasePath,
+  'localAuthEnabled': true,
+  'tokenLifetimeSeconds': 3600,
 });
 
 /// The local core's problems as they happen — another tab holds the web core,

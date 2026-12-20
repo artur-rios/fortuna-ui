@@ -40,7 +40,14 @@ enum PreferenceKey {
 
   /// Until when the user put the backup reminder off ("Later"), as an
   /// ISO-8601 UTC instant.
-  backupReminderSnoozedUntil('fortuna.preference.backupReminderSnoozedUntil');
+  backupReminderSnoozedUntil('fortuna.preference.backupReminderSnoozedUntil'),
+
+  /// The server subject whose question about this device's own data has been
+  /// answered here (`FR-BL-15`): its local data was moved up to that account,
+  /// saved as an archive before joining it, or left for an empty server. The
+  /// question is asked once per subject. An opaque reference, never a
+  /// credential.
+  localDataSettledFor('fortuna.preference.localDataSettledFor');
 
   const PreferenceKey(this.storageKey);
 

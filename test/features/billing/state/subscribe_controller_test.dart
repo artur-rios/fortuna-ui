@@ -17,12 +17,15 @@ import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
 import 'package:fortuna_ui/core/time/clock.dart';
 import 'package:fortuna_ui/features/billing/data/billing_repository.dart';
+import 'package:fortuna_ui/features/billing/data/local_core_session.dart';
 import 'package:fortuna_ui/features/billing/domain/billing_users.dart';
 import 'package:fortuna_ui/features/billing/domain/plans.dart';
 import 'package:fortuna_ui/features/billing/domain/subscription.dart';
+import 'package:fortuna_ui/features/billing/state/data_move_controller.dart';
 import 'package:fortuna_ui/features/billing/state/subscribe_controller.dart';
 
 import '../../../support/fake_external_page_opener.dart';
+import '../support/data_move_rig.dart' show FakeCore;
 
 final _checkout = Uri.parse('https://moneta.example/checkout/abc');
 
@@ -175,6 +178,7 @@ class _Rig {
         preferencesStoreProvider.overrideWithValue(preferences),
         tokenStoreProvider.overrideWithValue(this.tokens),
         coreDispatcherProvider.overrideWithValue(core),
+        localCoreSessionOpenerProvider.overrideWithValue(localCore.open),
         coreLibraryProbeProvider.overrideWithValue(
           const FixedCoreLibraryProbe(CoreLibraryAvailability.available),
         ),
@@ -192,6 +196,9 @@ class _Rig {
 
   final opener = FakeExternalPageOpener();
   final core = _RecordingCore();
+
+  /// This device's own core, as a data move opens it (Task 7).
+  final localCore = FakeCore([]);
   late final TokenStore tokens;
   final clock = _Clock();
   late final _Repository repository;
@@ -423,6 +430,25 @@ void main() {
       expect(rig.repository.reads, 2);
       expect(rig.state, isA<SubscribeConfirmed>());
       expect(rig.scheduler.cancelled, 1);
+    });
+
+    test('GivenConfirmed_WhenSubscribeStateResets_ThenMoveUpOfferStays '
+        '(UC-50 step 5)', () async {
+      final rig = await _waiting();
+      rig.repository.status = const Success(_admits);
+
+      await rig.scheduler.tick();
+      await Future<void>.delayed(Duration.zero);
+
+      final move = rig.container.read(dataMoveControllerProvider);
+      expect(move, isA<DataMoveOffered>());
+      expect(move.kind, DataMoveKind.moveUp);
+      expect(rig.localCore.openSessions, 0);
+
+      rig.controller.dismiss();
+
+      expect(rig.state, isA<SubscribeIdle>());
+      expect(rig.container.read(dataMoveControllerProvider).kind, move.kind);
     });
 
     test('GivenWaiting_WhenAReadFails_ThenWaitingGoesOn', () async {
