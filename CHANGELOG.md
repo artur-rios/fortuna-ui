@@ -10,28 +10,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Billing, on an instance that takes payments through Moneta (nothing about billing shows on an instance without
-  payments, in local mode, or where payments cannot be read). *Plans* lists the plans with their prices and what each
-  includes. An account owner signed in through Heimdall subscribes to one through Moneta's checkout, in the browser,
-  and returns to the app with the subscription active. *Settings → Billing* shows the subscription and lets the owner
-  change plan, cancel it, and see the payments and their receipts.
-- Moving data between this device and the server: *Move up* sends the data kept on this device to the account on the
-  server, *Join* attaches this device to data already on the server, and *Take my data* downloads it while the server
-  keeps it, including after a subscription has ended.
-- The administrator's *Users* screen lists the users of the instance and grants a plan to a user, or takes the grant
-  back, without a payment.
+  payments, or where payments cannot be read). *Plans* lists the plans with their prices and what each includes. It
+  shows in local mode too, from *Settings → Plans* and setup's *See plans*, with the plans of the app's own instance;
+  subscribing from there leads to signing in, or signing up with an invitation, and leaves this device's data as it
+  is. An account owner signed in through Heimdall subscribes to one through Moneta's checkout, in the browser, and
+  returns to the app with the subscription active. *Settings → Billing* shows the subscription and lets the owner
+  change plan, from there or from *Plans*, cancel it, and see the payments and their receipts. An owner who has never
+  subscribed is told so, with *Subscribe*. Administrators are offered neither *Plans* nor *Billing*.
+- Moving data between this device and the server, whole, and never replacing anything before what it replaces is
+  saved as an archive where the user chooses. Once a subscription admits the server and the account there holds no
+  data, *Bring this device's data* sends this device's data up (or *Start with an empty server*); a move up the
+  server refuses returns the device to local mode, with its data as it was. Before an account whose server copy holds
+  data is used, *Save this device's data* saves this device's own data as an archive (or *Go back to local mode*).
+  On subscribing again while the server still keeps the data, *Use this device's data* saves the server's copy as an
+  archive and replaces it with this device's (or *Keep the server's copy*). *Take my data*, while the server keeps
+  the data, including after a subscription has ended, saves this device's own data as an archive first if it holds
+  any (or creates its local account if it has none), puts the server's data into this device and switches it to
+  local mode.
+- On an instance that takes payments, the administrator's *Users* screen lists the users of the instance and grants
+  a plan to a user, or takes the grant back, without a payment.
 - The subscription is told where it matters, on an instance that takes payments and only to an account owner signed in
   through Heimdall (never in local mode, and nothing where payments are off or cannot be read). A subscription the
-  server does not admit shows a notice in place of the owner's screens, with the plans, *Take my data* while the server
-  keeps it, Billing and sign-out, and leaves Plans, Settings and Privacy open. A late payment, an overdue one (with *Pay
+  server does not admit, or none at all, shows a notice in place of the owner's screens, with the plans, *Take my data*
+  while the server keeps it, Billing where there is a subscription to show, and sign-out, and leaves Plans, Settings
+  and Privacy open. A late payment, an overdue one (with *Pay
   now*) and an ended subscription whose data is kept (with the deletion date, *Take my data* and *See plans*) show a
   banner over the screens. The subscription is read when the session starts, when the app returns to the front, every
   hour and whenever the API answers `402`. A bank connection refused for want of Open Finance or at the limit of five, a
-  synchronization refused for an overdue payment, and an attachment refused for full storage (with the bytes used and
-  allowed) say so in fixed words, told apart by the API's code and never by its message.
+  synchronization refused for an overdue payment, and an attachment or a file import refused for full storage (with
+  the bytes used and allowed) say so in fixed words, told apart by the API's code and never by its message.
 
 ### Fixed
 
-- A move up whose outcome is unknown is no longer shown to another account the user signs in to.
 - Local mode on the web is offered where the server sends the core's module, `core/fortuna_core_bg.wasm`, as a generic
   binary (`application/octet-stream` or `binary/octet-stream`), as a server whose types do not know `.wasm` does, and
   not only as `application/wasm`. The core loads the same way in Chromium, Firefox and WebKit, compiled from its bytes
