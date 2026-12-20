@@ -3,10 +3,10 @@ import 'package:url_launcher/url_launcher.dart';
 import 'external_page_opener.dart';
 
 /// Launches an address; a seam over `launchUrl` for tests.
-typedef Launcher = Future<bool> Function(Uri address);
+typedef Launcher = Future<bool> Function(Uri address, LaunchMode mode);
 
-Future<bool> _launch(Uri address) =>
-    launchUrl(address, mode: LaunchMode.externalApplication);
+Future<bool> _launch(Uri address, LaunchMode mode) =>
+    launchUrl(address, mode: mode);
 
 ExternalPageOpener platformExternalPageOpener() => const IoExternalPageOpener();
 
@@ -29,7 +29,7 @@ class _IoPendingPage implements PendingExternalPage {
   Future<bool> open(Uri address) async {
     if (!isAllowedExternalAddress(address)) return false;
     try {
-      return await _launch(address);
+      return await _launch(address, LaunchMode.externalApplication);
     } on Object {
       return false;
     }
