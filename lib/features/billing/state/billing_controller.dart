@@ -97,8 +97,10 @@ class BillingController extends Notifier<BillingActionState> {
   /// Moneta's customer area; a refusal is shown, and the caller closes the
   /// tab it began.
   Future<Uri?> customerArea() async {
+    state = const BillingWorking();
     switch (await _repository.customerArea()) {
       case Success(:final value):
+        state = const BillingIdle();
         return value;
       case Failure(:final message):
         state = BillingRefused(message);

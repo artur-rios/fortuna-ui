@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/navigation/external_page_opener.dart';
@@ -78,14 +80,20 @@ class _Repository implements BillingRepository {
   _Repository(this.status);
 
   Result<SubscriptionStatus> status;
+  int reads = 0;
   Result<PlanChange> change = const Success(PlanChange(appliesNow: true));
   Result<DateTime> cancelResult = Success(_ends);
   Result<Uri> area = Success(Uri.parse('https://moneta.example/portal'));
+  bool throwOnArea = false;
+  Completer<void>? areaGate;
   final List<(PlanId, BillingPeriod)> changes = [];
   int cancels = 0;
 
   @override
-  Future<Result<SubscriptionStatus>> subscription() async => status;
+  Future<Result<SubscriptionStatus>> subscription() async {
+    reads++;
+    return status;
+  }
 
   @override
   Future<Result<ServerOffer>> offer() async => Success(_offer);
@@ -106,7 +114,11 @@ class _Repository implements BillingRepository {
   }
 
   @override
-  Future<Result<Uri>> customerArea() async => area;
+  Future<Result<Uri>> customerArea() async {
+    await areaGate?.future;
+    if (throwOnArea) throw StateError('boom');
+    return area;
+  }
 
   @override
   Future<Result<Uri>> startCheckout(PlanId plan, BillingPeriod period) =>
@@ -134,10 +146,21 @@ class _SignedIn extends SessionController {
   );
 }
 
+class _SignedInLocal extends SessionController {
+  @override
+  SessionState build() => const SignedIn(
+    role: Role.accountOwner,
+    mode: AppMode.local,
+    subjectReference: 'subject',
+  );
+}
+
 Future<(_Repository, FakeExternalPageOpener)> _pump(
   WidgetTester tester,
   Result<SubscriptionStatus> status, {
   Locale locale = const Locale('en', 'US'),
+  bool paymentsOn = true,
+  bool local = false,
 }) async {
   tester.view.physicalSize = const Size(1200, 4000);
   tester.view.devicePixelRatio = 1.0;
@@ -149,10 +172,13 @@ Future<(_Repository, FakeExternalPageOpener)> _pump(
     ProviderScope(
       overrides: [
         plansRepositoryProvider.overrideWithValue(repository),
+        offerProvider.overrideWith((ref) => paymentsOn ? _offer : null),
         billingRepositoryProvider.overrideWithValue(repository),
         platformLocalesProvider.overrideWithValue([locale]),
         externalPageOpenerProvider.overrideWithValue(opener),
-        sessionProvider.overrideWith(_SignedIn.new),
+        sessionProvider.overrideWith(
+          local ? _SignedInLocal.new : _SignedIn.new,
+        ),
       ],
       child: const MaterialApp(home: BillingSettingsScreen()),
     ),
@@ -482,6 +508,158 @@ void main() {
       },
     );
 
+    testWidgets('GivenBiggerPlanShorterPeriod_WhenConfirming_ThenPeriodEnd', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        Success(_status(period: BillingPeriod.yearly, endsAt: _ends)),
+      );
+
+      await _tap(tester, 'billing.settings.changePlan');
+      await _tap(tester, 'billing.plans.change.syncOpenFinance.monthly');
+
+      final when = _text(tester, 'billing.change.when');
+      expect(when, contains('Feb 10, 2027'));
+      expect(when, isNot(contains('now')));
+      expect(when, isNot(contains('Moneta decides')));
+    });
+
+    testWidgets('GivenSmallerPlanLongerPeriod_WhenConfirming_ThenNow', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        Success(_status(plan: PlanId.syncOpenFinance, endsAt: _ends)),
+      );
+
+      await _tap(tester, 'billing.settings.changePlan');
+      await _tap(tester, 'billing.plans.change.sync.yearly');
+
+      expect(_text(tester, 'billing.change.when'), contains('now'));
+    });
+
+    testWidgets('GivenSuspended_WhenShown_ThenNoChangeButPaymentsAndReceipts', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        Success(_status(state: SubscriptionStateKind.suspended, endsAt: _ends)),
+      );
+
+      expect(
+        find.byKey(const Key('billing.settings.changePlan')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const Key('billing.settings.receipts')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('GivenOpenRefused_WhenCustomerArea_ThenAbandonedAndMessage', (
+      tester,
+    ) async {
+      final (_, opener) = await _pump(tester, Success(_status(endsAt: _ends)));
+      opener.accepts = false;
+
+      await _tap(tester, 'billing.settings.receipts');
+
+      expect(opener.abandoned, 1);
+      expect(find.byKey(const Key('billing.settings.error')), findsOneWidget);
+    });
+
+    testWidgets('GivenCustomerAreaThrows_WhenChosen_ThenAbandoned', (
+      tester,
+    ) async {
+      final (repository, opener) = await _pump(
+        tester,
+        Success(_status(endsAt: _ends)),
+      );
+      repository.throwOnArea = true;
+
+      await tester.tap(find.byKey(const Key('billing.settings.receipts')));
+      await tester.pumpAndSettle();
+
+      expect(opener.abandoned, 1);
+      expect(find.byKey(const Key('billing.settings.error')), findsOneWidget);
+    });
+
+    testWidgets('GivenDoubleTap_WhenCustomerArea_ThenOneTab', (tester) async {
+      final (repository, opener) = await _pump(
+        tester,
+        Success(_status(endsAt: _ends)),
+      );
+      repository.areaGate = Completer<void>();
+
+      await tester.tap(find.byKey(const Key('billing.settings.receipts')));
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const Key('billing.settings.receipts')),
+        warnIfMissed: false,
+      );
+      repository.areaGate!.complete();
+      await tester.pumpAndSettle();
+
+      expect(opener.begun, 1);
+    });
+
+    testWidgets('GivenSmallUsage_WhenShown_ThenMegabytesNotZeroGb', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        Success(_status(attachmentBytes: 40 * 1024 * 1024, endsAt: _ends)),
+      );
+
+      expect(_text(tester, 'billing.settings.attachments'), '40 MB of 1 GB');
+    });
+
+    testWidgets(
+      'GivenSubscriptionChangedSinceOpening_WhenConfirming_ThenFreshOneUsed',
+      (tester) async {
+        final (repository, _) = await _pump(
+          tester,
+          Success(_status(endsAt: _ends)),
+        );
+        await _tap(tester, 'billing.settings.changePlan');
+        // Now yearly Sync: Sync monthly is a shorter period, so at period end.
+        repository.status = Success(
+          _status(period: BillingPeriod.yearly, endsAt: _ends),
+        );
+        await _tap(tester, 'billing.plans.change.syncOpenFinance.monthly');
+
+        expect(_text(tester, 'billing.change.when'), contains('Feb 10, 2027'));
+      },
+    );
+
+    testWidgets('GivenLocalMode_WhenDeepLinked_ThenNothingBillingAndNoCall', (
+      tester,
+    ) async {
+      final (repository, _) = await _pump(
+        tester,
+        Success(_status(endsAt: _ends)),
+        local: true,
+      );
+
+      expect(repository.reads, 0);
+      expect(find.byKey(const Key('billing.settings.plan')), findsNothing);
+      expect(find.byKey(const Key('billing.settings.error')), findsNothing);
+    });
+
+    testWidgets('GivenPaymentsOff_WhenDeepLinked_ThenNothingBillingAndNoCall', (
+      tester,
+    ) async {
+      final (repository, _) = await _pump(
+        tester,
+        Success(_status(endsAt: _ends)),
+        paymentsOn: false,
+      );
+
+      expect(repository.reads, 0);
+      expect(find.byKey(const Key('billing.settings.plan')), findsNothing);
+    });
+
     testWidgets('GivenPastDue_WhenShown_ThenMonetaIsRetrying', (tester) async {
       await _pump(
         tester,
@@ -490,7 +668,7 @@ void main() {
 
       expect(
         _text(tester, 'billing.settings.state'),
-        contains('Your payment is late. Moneta is retrying it.'),
+        'Your payment is late. Moneta is retrying it.',
       );
     });
   });

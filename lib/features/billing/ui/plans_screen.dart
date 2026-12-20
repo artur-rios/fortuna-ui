@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/format/byte_size.dart';
 import '../../../core/format/money.dart';
 import '../../../core/format/money_formatter.dart';
 import '../../../core/format/supported_locales.dart';
@@ -238,7 +239,7 @@ class _PlanCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
-            Text(_allowance(plan)),
+            Text(_allowance(plan, locale)),
             const SizedBox(height: 12),
             for (final period in BillingPeriod.values)
               Padding(
@@ -321,21 +322,14 @@ String _periodName(BillingPeriod period) => switch (period) {
   BillingPeriod.yearly => 'Yearly',
 };
 
-String _allowance(PlanOffer plan) {
+String _allowance(PlanOffer plan, Locale locale) {
   final base =
       'Your data on the server, synced between your devices, with '
-      '${_bytes(plan.attachmentBytes)} of attachments.';
+      '${formatStorageSize(plan.attachmentBytes, SupportedLocales.tagOf(locale))} of attachments.';
   return plan.plan == PlanId.syncOpenFinance
       ? '$base Open Finance, with up to ${plan.connections} bank '
             'connections.'
       : base;
-}
-
-String _bytes(int bytes) {
-  const gb = 1024 * 1024 * 1024;
-  const mb = 1024 * 1024;
-  if (bytes >= gb && bytes % gb == 0) return '${bytes ~/ gb} GB';
-  return '${(bytes / mb).round()} MB';
 }
 
 /// The price in the locale's currency (BRL for Portuguese, otherwise USD),

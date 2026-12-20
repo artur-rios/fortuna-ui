@@ -9,9 +9,12 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/routes.dart';
+import '../../../core/format/byte_size.dart';
 import '../../../core/format/supported_locales.dart';
 import '../../../core/navigation/external_page_opener.dart';
 import '../../../core/result/result.dart';
+import '../../../core/session/session.dart';
+import '../../../core/session/session_controller.dart';
 import '../../preferences/state/preferences_controller.dart';
 import '../data/billing_repository.dart';
 import '../domain/plans.dart';
@@ -21,15 +24,34 @@ import '../state/data_move_controller.dart';
 import 'data_move_screens.dart';
 import 'plans_screen.dart';
 
-const _gib = 1024 * 1024 * 1024;
-
 class BillingSettingsScreen extends ConsumerWidget {
   const BillingSettingsScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final subscription = ref.watch(billingSubscriptionProvider);
     final locale = ref.watch(preferencesProvider).locale;
+
+    // A link here in local mode, or where payments are off, shows nothing of
+    // billing and asks the API for nothing (FR-BL-02, BR-43).
+    final offer = ref.watch(offerProvider);
+    final session = ref.watch(sessionProvider);
+    final allowed =
+        (offer.value?.paymentsEnabled ?? false) &&
+        session is SignedIn &&
+        session.mode != AppMode.local;
+    if (offer.isLoading) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Billing')),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (!allowed) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Settings')),
+        body: const Center(child: Text('Nothing to show here.')),
+      );
+    }
+    final subscription = ref.watch(billingSubscriptionProvider);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Billing')),
@@ -202,13 +224,7 @@ class _Subscription extends ConsumerWidget {
 
   List<Widget> _usage(SubscriptionStatus status, String tag) {
     final allowed = status.attachmentBytesAllowed;
-    final unitGb = (allowed ?? status.attachmentBytes) >= _gib;
-    String size(int bytes) {
-      final number = NumberFormat('#,##0.#', tag);
-      return unitGb
-          ? '${number.format(bytes / _gib)} GB'
-          : '${number.format(bytes / (1024 * 1024))} MB';
-    }
+    String size(int bytes) => formatStorageSize(bytes, tag);
 
     final connectionsAllowed = status.connectionsAllowed ?? 0;
     return [
@@ -257,16 +273,19 @@ class _Subscription extends ConsumerWidget {
         ),
       ],
       if (canManage) ...[
-        FilledButton(
-          key: const Key('billing.settings.changePlan'),
-          onPressed: working ? null : () => _changePlan(context, ref, status!),
-          child: const Text('Change plan'),
-        ),
+        // The API refuses a change while the payment is overdue
+        // (`payment-overdue`): paying is the way out.
+        if (status!.state != SubscriptionStateKind.suspended)
+          FilledButton(
+            key: const Key('billing.settings.changePlan'),
+            onPressed: working ? null : () => _changePlan(context, ref, status),
+            child: const Text('Change plan'),
+          ),
         if (!cancelling) ...[
           const SizedBox(height: 8),
           OutlinedButton(
             key: const Key('billing.settings.cancel'),
-            onPressed: working ? null : () => _cancel(context, ref, status!),
+            onPressed: working ? null : () => _cancel(context, ref, status),
             child: const Text('Cancel subscription'),
           ),
         ],
@@ -281,18 +300,25 @@ class _Subscription extends ConsumerWidget {
   }
 
   void _customerArea(WidgetRef ref, BillingController controller) {
+    // One tab at a time.
+    if (ref.read(billingControllerProvider) is BillingWorking) return;
     // Begun in the tap, before anything is awaited (a browser only lets a
     // click open a tab).
     final pending = ref.read(externalPageOpenerProvider).begin();
     unawaited(() async {
-      final address = await controller.customerArea();
-      if (address == null) {
-        pending.abandon();
-        return;
-      }
-      if (!await pending.open(address)) {
-        pending.abandon();
+      var opened = false;
+      try {
+        final address = await controller.customerArea();
+        if (address != null) {
+          opened = await pending.open(address);
+          if (!opened) {
+            controller.refuse('The customer area could not be opened.');
+          }
+        }
+      } on Object {
         controller.refuse('The customer area could not be opened.');
+      } finally {
+        if (!opened) pending.abandon();
       }
     }());
   }
@@ -341,33 +367,31 @@ class _Subscription extends ConsumerWidget {
   Future<bool?> _confirmChange(
     BuildContext context,
     WidgetRef ref,
-    SubscriptionStatus current,
+    SubscriptionStatus opened,
     PlanId plan,
     BillingPeriod period,
   ) async {
-    final offer = await ref.read(billingRepositoryProvider).offer();
+    // The subscription as it is now, not as it was when Plans opened.
+    final fresh = await ref.read(billingRepositoryProvider).subscription();
+    final current = fresh.valueOrNull ?? opened;
+    final offer = await ref.read(offerProvider.future);
     if (!context.mounted) return null;
     final tag = SupportedLocales.tagOf(locale);
     String date(DateTime at) => DateFormat.yMMMd(tag).format(at.toLocal());
-    final prices = offer.valueOrNull?.plans
+    final prices = offer?.plans
         .where((offer) => offer.plan == plan)
         .firstOrNull
         ?.prices[period];
     final price = formatPlanPrice(prices, locale);
-    final timing = _predictedTiming(current, plan, period);
+    final timing = _appliesNow(current, plan, period);
     final end = current.currentPeriodEndsAt;
 
-    final when = switch (timing) {
-      true => 'The change applies now.',
-      false =>
-        end == null
-            ? 'The change applies at the end of the period you have paid.'
-            : 'The change applies at the end of the period you have paid, '
-                  'on ${date(end)}.',
-      null =>
-        'Moneta decides whether the change applies now or at the end of the '
-            'period you have paid. We tell you which as soon as it answers.',
-    };
+    final when = timing
+        ? 'The change applies now.'
+        : end == null
+        ? 'The change applies at the end of the period you have paid.'
+        : 'The change applies at the end of the period you have paid, on '
+              '${date(end)}.';
 
     return showDialog<bool>(
       context: context,
@@ -486,9 +510,9 @@ String _planName(PlanId plan) => switch (plan) {
 
 String _stateText(SubscriptionStatus status) => switch (status.state) {
   SubscriptionStateKind.pastDue =>
-    'Payment late. Your payment is late. Moneta is retrying it.',
+    'Your payment is late. Moneta is retrying it.',
   SubscriptionStateKind.suspended =>
-    'Suspended. Your payment is overdue, so bank synchronizations are paused.',
+    'Your payment is overdue, so bank synchronizations are paused.',
   SubscriptionStateKind.ended => 'Ended',
   _ => status.cancelsAtPeriodEnd ? 'Active, cancelled' : 'Active',
 };
@@ -530,26 +554,19 @@ String _scheduledText(ScheduledChange change, String Function(DateTime) date) {
   return at == null ? what : '$what, on ${date(at)}';
 }
 
-/// FR-BL-09: a bigger plan or a longer period applies now, a smaller plan or
-/// a shorter one at the end of the period paid. `null` when the two pull
-/// apart (a bigger plan for a shorter period): only Moneta knows.
-bool? _predictedTiming(
+/// FR-BL-09, as the API decides it (period first): now when the period is
+/// longer, or the same and the plan bigger; otherwise at the end of the
+/// period paid. No period counts as monthly.
+bool _appliesNow(
   SubscriptionStatus current,
   PlanId plan,
   BillingPeriod period,
 ) {
-  final currentPlan = current.plan;
-  final currentPeriod = current.period;
-  if (currentPlan == null || currentPeriod == null) return null;
-  final planUp = plan.index > currentPlan.index;
-  final planDown = plan.index < currentPlan.index;
-  final periodUp = period.index > currentPeriod.index;
-  final periodDown = period.index < currentPeriod.index;
-  final up = planUp || periodUp;
-  final down = planDown || periodDown;
-  if (up && !down) return true;
-  if (down && !up) return false;
-  return null;
+  final currentPeriod = current.period ?? BillingPeriod.monthly;
+  if (period.index != currentPeriod.index) {
+    return period.index > currentPeriod.index;
+  }
+  return plan.index > (current.plan ?? PlanId.sync).index;
 }
 
 String _changedText(
