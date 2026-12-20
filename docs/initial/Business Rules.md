@@ -123,7 +123,7 @@ and appears here only where the client adds something of its own.
 
 | # | Rule | Rationale |
 | --- | --- | --- |
-| **BR-32** | The application holds no persistent copy of financial data. What it caches in memory is reference data only — currencies, categories, accounts, cards, tags, counterparties — for the duration of a session. | A cached balance is a second source of truth for a number the API defines as derived. |
+| **BR-32** | The application holds no persistent copy of financial data of its own: the device's core, in local mode or in a local copy, is a Fortuna core, not the application's cache. What it caches in memory is reference data only — currencies, categories, accounts, cards, tags, counterparties — for the duration of a session. | A cached balance is a second source of truth for a number the API defines as derived. |
 | **BR-33** | Cached reference data is invalidated explicitly whenever a mutation could have changed it. Nothing is served from cache after the user has changed it. | Stale reference data quietly attaches new records to the wrong category. |
 | **BR-34** | Financial data never reaches a log, a crash report, an analytics payload or any destination outside the API. | Data the user self-hosts precisely so nobody else sees it must not leave through a diagnostic channel. |
 

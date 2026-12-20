@@ -26,8 +26,9 @@ no network at all.
 
 - **Computing money.** Every balance, total, aggregation and projection is asked of the API. The
   application formats figures; it never derives them.
-- **Owning data.** There is no client-side database. Nothing a user enters is authoritative until
-  the API has accepted it.
+- **Owning data.** The application has no database of its own. The only one on a device is the
+  native core's, in local mode or in a subscriber's local copy, and it is a Fortuna core, not a cache.
+  In a local copy the server's copy is the real one (BR-47).
 - **Parsing or rendering files.** An import is uploaded whole; an export is produced by the API and
   merely saved.
 - **Talking to external services.** Every integration is reached through the API. The single
