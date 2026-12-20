@@ -30,6 +30,7 @@ and appears here only where the client adds something of its own.
 | **PendingUpload** | A file chosen for import, before the API has accepted it. |
 | **JobHandle** | A reference to an asynchronous API operation — an import, a synchronization, an export — and its last known progress. |
 | **Notice** | A message shown to the user: a validation failure, a refusal, an outcome. Derived from an API answer or a local validation, never invented. |
+| **LocalCopy** | A subscriber's data kept in this device's core and synced with the server, the device key that opens it, the outbox of changes not yet sent and the conflict list of changes the server refused. The server's copy stays the real one. |
 
 ## Relationships
 
@@ -48,6 +49,7 @@ and appears here only where the client adds something of its own.
 | DrillPath → aggregation level | 1 : N (ordered, coarsest first) |
 | PendingUpload → JobHandle | 1 : 0..1 (an accepted upload yields one job) |
 | JobHandle → Notice | 1 : N |
+| Application → LocalCopy | 1 : 0..1 (a device keeps at most one copy, of the subject signed in) |
 
 ## Rules
 
@@ -86,7 +88,7 @@ and appears here only where the client adds something of its own.
 | --- | --- | --- |
 | **BR-15** | A credential exists only for the duration of the submission that carries it. It is never written to disk, held in a provider after use, logged, included in a crash report, or retained in a form the user has left. | A credential the application keeps is a credential the application can leak. |
 | **BR-16** | The session token is stored only in the platform's secure storage, never in preferences, never in application state that outlives the session, never in a URL. | Every other location is readable by something that should not read it. |
-| **BR-17** | When the token expires or is rejected mid-session, the application ends the session and asks for credentials again. It does not attempt a silent refresh, and it does not replay the interrupted action automatically. | Silently replaying a financial write the user cannot see is how an action happens twice. |
+| **BR-17** | When the token expires or is rejected mid-session, the application ends the session and asks for credentials again. It does not attempt a silent refresh, and it does not replay the interrupted action automatically. A local copy's outbox is the one exception (`BR-49`). | Silently replaying a financial write the user cannot see is how an action happens twice. |
 | **BR-18** | Signing out clears the token, every cached reference value and every view's state, so that nothing about the previous user survives into the next session. | A shared desktop is the normal case, not the exception. |
 | **BR-19** | A two-factor challenge grants nothing. Until it is completed, the application is in the same state as signed out. | A half-authenticated session is an authenticated session with extra steps. |
 | **BR-20** | The application authenticates only through the Fortuna API. The single exception is obtaining a Google ID token, which is then handed to the API to exchange. | One integration point means one place where a token can be got wrong. |
@@ -105,7 +107,7 @@ and appears here only where the client adds something of its own.
 | --- | --- | --- |
 | **BR-24** | The three modes — connected, self-hosted and desktop offline — share one interface. They differ in which instance is addressed and which sign-in paths are offered, never in what the application looks like or how a feature behaves. | "One interface, four platforms" is the point of the project; a mode-specific interface is a second application. |
 | **BR-25** | Local mode is available on Windows, Linux and Android wherever the installation carries the core library, and is the default for a new installation. On the web it is available wherever the browser can run the core (Web Workers, WebAssembly and the origin-private file system), and is the default in a build without an address. | An offline option that cannot work is worse than no option; one that can work is the better default. |
-| **BR-26** | Outside desktop offline mode, the application does not pretend to work without the API. A lost connection is reported as a lost connection. | A cache impersonating a live system shows stale money as current. |
+| **BR-26** | Outside desktop offline mode, the application does not pretend to work without the API. A lost connection is reported as a lost connection. A local copy works offline, and says that it is offline (`BR-47`). | A cache impersonating a live system shows stale money as current. |
 | **BR-27** | Platform differences are confined to what genuinely differs — file selection, file saving, window chrome, secure-storage backing and the availability of offline mode. Nothing else branches on platform. | Every avoidable branch is a place the four targets drift apart. |
 
 ### Files and long-running work
@@ -158,6 +160,19 @@ the API, which holds the data; what follows is what a client owes.
 | **BR-45** | The prices shown are the ones the instance reports from Moneta's catalogue, never written into the application. | The owner changes prices in one place. |
 | **BR-46** | Data moves between the device and the server whole, through the personal-data archive; whichever copy is replaced is first saved as an archive where the user chooses, and nothing is merged. | Nobody loses data when they subscribe, join a device, subscribe again or stop paying. |
 
+### Local copies
+
+A subscriber may keep a copy of their data on a device and work offline in it. The copy's core answers as the
+API does, and the application sends the changes made there to the server and takes in the changes made
+elsewhere.
+
+| # | Rule | Rationale |
+| --- | --- | --- |
+| **BR-47** | The server's copy is the real one. A change the server refuses is the server's to refuse, and the device then takes the server's state of what the change touched; the status line always says whether the copy is synced, waiting, offline, paused or in conflict. | One authority (`BR-01`), even on a device that works offline. |
+| **BR-48** | Nothing made on a device is dropped silently. Every change is sent, or is shown in the conflict list until the user redoes or discards it; a change from the server never overwrites one not yet sent; and the user is told before unsent changes are left behind. | A change applied on the device and never sent, or refused and not shown, is data lost without anyone knowing. |
+| **BR-49** | A device's changes are sent only under the session of the subject who made them. After an authentication failure they are sent again only once the same subject signs in. | The outbox replays writes the user already made and saw applied; sending them under someone else's session would put one person's data in another's account. |
+| **BR-50** | Signing out erases the copy and its device key. A device keeps a person's copy until they sign out, or as their own free local data once their subscription has ended. | A shared device is the normal case (`BR-18`). |
+
 ## Validation Constraints
 
 Client-side validation mirrors the API's, to fail fast in the form rather than in a round trip. The
@@ -201,6 +216,7 @@ API remains the authority (`BR-03`), and where the two ever disagree, the API is
 | Manage their own connections to external sources | Yes | No |
 | Restore or permanently remove a record they have already deleted | Yes | No |
 | Read their own audit trail | Yes | No |
+| Keep a copy of their data on this device, synced with the server | Yes, as a subscriber | No |
 | Reach the administrative area at all | No | Yes |
 | View instance health and operational status | No | Yes |
 | See any user's financial figures, anywhere in the interface | No | **No** |
@@ -229,7 +245,8 @@ failed — and its outcome stays reachable after completion until the user dismi
 actions: deleting a record, and then permanently removing one already deleted. The second always
 states that it cannot be undone.
 
-**Sign-out.** Clears the token, all cached reference data and all view state (`BR-18`).
+**Sign-out.** Clears the token, all cached reference data and all view state (`BR-18`), and erases a
+local copy and its device key (`BR-50`).
 
 ## Prohibitions
 
@@ -251,4 +268,5 @@ states that it cannot be undone.
 - **Never present a projection as recorded history.**
 - **Never treat a hidden control as a permission check.**
 - **Never report a write as successful before the API has confirmed it**, and never retry one
-  automatically after an authentication failure.
+  automatically after an authentication failure, except a local copy's outbox, sent only under the
+  subject that made it (`BR-49`).
