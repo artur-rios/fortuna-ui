@@ -643,6 +643,7 @@ void main() {
       );
 
       expect(repository.reads, 0);
+      expect(find.text('Nothing to show here.'), findsOneWidget);
       expect(find.byKey(const Key('billing.settings.plan')), findsNothing);
       expect(find.byKey(const Key('billing.settings.error')), findsNothing);
     });
@@ -657,6 +658,7 @@ void main() {
       );
 
       expect(repository.reads, 0);
+      expect(find.text('Nothing to show here.'), findsOneWidget);
       expect(find.byKey(const Key('billing.settings.plan')), findsNothing);
     });
 

@@ -281,7 +281,8 @@ class _Subscription extends ConsumerWidget {
             onPressed: working ? null : () => _changePlan(context, ref, status),
             child: const Text('Change plan'),
           ),
-        if (!cancelling) ...[
+        // Cancelling is refused for an overdue payment too (UC-87).
+        if (!cancelling && status.state != SubscriptionStateKind.suspended) ...[
           const SizedBox(height: 8),
           OutlinedButton(
             key: const Key('billing.settings.cancel'),
