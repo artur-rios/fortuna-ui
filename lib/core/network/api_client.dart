@@ -161,8 +161,11 @@ Failure<T> failureFromDioException<T>(DioException exception) {
     400 || 422 => FailureKind.invalidInput,
     401 => FailureKind.unauthenticated,
     403 => FailureKind.forbidden,
+    402 => FailureKind.paymentRequired,
     404 => FailureKind.notFound,
     409 => FailureKind.conflict,
+    // The API's and the offline core's FORTUNA_STATUS_PAYLOAD_TOO_LARGE.
+    413 => FailureKind.tooLarge,
     // The offline core's FORTUNA_STATUS_NOT_IMPLEMENTED, and the adapter's own
     // refusal of a route the core does not export. The API itself never
     // answers 501, so over HTTP this changes nothing. Ahead of the 5xx below,
@@ -193,7 +196,22 @@ Failure<T> failureFromDioException<T>(DioException exception) {
         _ => 'The request could not be completed.',
       };
 
-  return Failure<T>(message: message, kind: kind);
+  final data = _dataOf(exception.response?.data);
+  final code = data?['code'];
+  return Failure<T>(
+    message: message,
+    kind: kind,
+    code: code is String ? code : null,
+    details: code is String ? Map<String, Object?>.of(data!) : const {},
+  );
+}
+
+/// The envelope's `data` when it is an object, or `null`.
+Map<String, Object?>? _dataOf(Object? body) {
+  final envelope = _decodedBody(body);
+  if (envelope is! Map) return null;
+  final data = envelope['data'];
+  return data is Map ? data.cast<String, Object?>() : null;
 }
 
 /// Translates an answer the generated client could not read into a

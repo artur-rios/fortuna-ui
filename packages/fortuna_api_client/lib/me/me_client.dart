@@ -3,7 +3,14 @@
 import 'dart:convert' as convert;
 
 import 'package:dio/dio.dart'
-    show Dio, Options, ResponseType, CancelToken, RequestOptions;
+    show
+        Dio,
+        Options,
+        ResponseType,
+        CancelToken,
+        FormData,
+        MultipartFile,
+        RequestOptions;
 import 'package:retrofit/retrofit.dart'
     show
         RestApi,
@@ -26,10 +33,15 @@ import 'models/grant_processing_consent_command_output_data_output_response.dart
     show GrantProcessingConsentCommandOutputDataOutput$Response;
 import 'models/personal_data_export_query_output_data_output_response.dart'
     show PersonalDataExportQueryOutputDataOutput$Response;
+import 'models/personal_data_import_query_output_data_output_response.dart'
+    show PersonalDataImportQueryOutputDataOutput$Response;
 import 'models/processing_consent_query_output_data_output_response.dart'
     show ProcessingConsentQueryOutputDataOutput$Response;
 import 'models/request_personal_data_export_command_output_data_output_response.dart'
     show RequestPersonalDataExportCommandOutputDataOutput$Response;
+import 'models/request_personal_data_import_command_output_data_output_response.dart'
+    as models
+    show RequestPersonalDataImportCommandOutputDataOutput$Response;
 import 'models/user_profile_output_data_output_response.dart'
     show UserProfileOutputDataOutput$Response;
 import 'models/withdraw_processing_consent_command_output_data_output_response.dart'
@@ -272,6 +284,87 @@ abstract class MeClient {
     Options? options,
     @Path('jobId') required String jobId,
   });
+  Future<models.RequestPersonalDataImportCommandOutputDataOutput$Response>
+  postApiMeDataImport({
+    Map<String, Object?> extra = const {
+      "openapi.security": [{}],
+      "openapi.securitySchemes": {},
+    },
+    CancelToken? cancelToken,
+    Options? options,
+    MultipartFile? archive,
+    String? mode,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "multipart/form-data",
+      headers: {
+        for (final entry
+            in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 202),
+    );
+    final formData = FormData();
+    if (archive != null) {
+      formData.files.add(MapEntry("Archive", archive));
+    }
+    if (mode != null) {
+      formData.fields.add(MapEntry("Mode", mode.toString()));
+    }
+    final response = await _transport.request<dynamic>(
+      "/api/me/data-import",
+      options: _options,
+      data: formData.fields.isEmpty && formData.files.isEmpty ? null : formData,
+      cancelToken: cancelToken,
+    );
+    return models
+        .RequestPersonalDataImportCommandOutputDataOutput$Response.fromJson(
+      response.data as Map<String, Object?>,
+    );
+  }
+
+  Future<PersonalDataImportQueryOutputDataOutput$Response>
+  _getApiMeDataImportByJobIdWithOptions({
+    Map<String, Object?> extra = const {
+      "openapi.security": [{}],
+      "openapi.securitySchemes": {},
+    },
+    CancelToken? cancelToken,
+    Options? options,
+    required String jobId,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/me/data-import/" + jobId.toString(),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return PersonalDataImportQueryOutputDataOutput$Response.fromJson(
+      response.data as Map<String, Object?>,
+    );
+  }
+
+  @GET('/api/me/data-import/{jobId}')
+  Future<PersonalDataImportQueryOutputDataOutput$Response>
+  getApiMeDataImportByJobId({
+    @Extras()
+    Map<String, Object?> extra = const {
+      "openapi.security": [{}],
+      "openapi.securitySchemes": {},
+    },
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('jobId') required String jobId,
+  });
   Future<EraseUserCommandOutputDataOutput$Response>
   _postApiMeErasureWithOptions({
     Map<String, Object?> extra = const {
@@ -460,6 +553,32 @@ class _MeClientWithOptions extends _MeClient {
             jobId: jobId,
           )
         : _getApiMeDataExportByJobIdWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            jobId: jobId,
+          );
+  }
+
+  @override
+  Future<PersonalDataImportQueryOutputDataOutput$Response>
+  getApiMeDataImportByJobId({
+    Map<String, Object?> extra = const {
+      "openapi.security": [{}],
+      "openapi.securitySchemes": {},
+    },
+    CancelToken? cancelToken,
+    Options? options,
+    required String jobId,
+  }) {
+    return options == null
+        ? super.getApiMeDataImportByJobId(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            jobId: jobId,
+          )
+        : _getApiMeDataImportByJobIdWithOptions(
             extra: extra,
             cancelToken: cancelToken,
             options: options,

@@ -150,6 +150,10 @@ class SessionRestoreController extends Notifier<SessionRestoreState> {
           // is kept, because it may well still be valid.
           case FailureKind.unreachable:
           case FailureKind.serverError:
+          // A billing refusal or a size refusal says nothing about the
+          // token, so it is kept and the API's reason is shown.
+          case FailureKind.paymentRequired:
+          case FailureKind.tooLarge:
             state = SessionRestoreFailed(
               message: message,
               canRetry: true,

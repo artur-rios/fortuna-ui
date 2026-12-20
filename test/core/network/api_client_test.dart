@@ -266,6 +266,29 @@ void main() {
   });
 
   group('failureFromDioException', () {
+    test(
+      'Given the core answers 413 with a code '
+      'When the failure is read '
+      'Then it is tooLarge with the code and details, as over HTTP',
+      () async {
+        final body = jsonEncode({
+          'data': {'code': 'attachment-quota', 'storedBytes': 1073741000},
+          'messages': <String>[],
+          'errors': ['The storage is full.'],
+          'success': false,
+        });
+        final overFfi = ffiDio(
+          CapturingDispatcher(CoreResponse(status: 413, body: body)),
+        );
+
+        final failure = await failureOf(() => overFfi.get<void>('/api/tags'));
+
+        expect(failure.kind, FailureKind.tooLarge);
+        expect(failure.code, 'attachment-quota');
+        expect(failure.details['storedBytes'], 1073741000);
+      },
+    );
+
     test('Given the API refuses with its reason in errors '
         'When the failure is read '
         "Then the API's own reason is what the user sees (FR-DA-14, "
