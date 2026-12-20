@@ -72,6 +72,16 @@ class LocalDataGate extends ConsumerWidget {
       LocalDataDecisionKind.moveUp => const DataMoveScreen(
         kind: DataMoveKind.moveUp,
       ),
+      // A move up in flight from an earlier run: its check, never a second
+      // offer.
+      LocalDataDecisionKind.pendingImport => const DataMoveScreen(
+        kind: DataMoveKind.moveUp,
+        whenIdle: DataMoveFailed(
+          DataMoveKind.moveUp,
+          moveUpPendingReason,
+          outcomeUnknown: true,
+        ),
+      ),
       LocalDataDecisionKind.unknown => _Undecided(reason: value.reason),
     };
   }
@@ -246,9 +256,17 @@ String formatBytes(int bytes, String localeTag) {
 
 /// One move, from its offer to its outcome.
 class DataMoveScreen extends ConsumerStatefulWidget {
-  const DataMoveScreen({required this.kind, this.onFinished, super.key});
+  const DataMoveScreen({
+    required this.kind,
+    this.onFinished,
+    this.whenIdle,
+    super.key,
+  });
 
   final DataMoveKind kind;
+
+  /// What is shown while nothing is under way, in place of the offer.
+  final DataMoveState? whenIdle;
 
   /// Called when the user leaves: an outcome read, or the offer declined.
   final VoidCallback? onFinished;
@@ -299,9 +317,10 @@ class _DataMoveScreenState extends ConsumerState<DataMoveScreen> {
   Widget build(BuildContext context) {
     final current = ref.watch(dataMoveControllerProvider);
     // Another move's state is not this screen's to show.
-    final state = current.kind == null || current.kind == widget.kind
+    final shown = current.kind == null || current.kind == widget.kind
         ? current
         : const DataMoveIdle();
+    final state = shown is DataMoveIdle ? widget.whenIdle ?? shown : shown;
 
     ref.listen(dataMoveControllerProvider, (previous, next) {
       // The password is not kept on screen once the move has it.

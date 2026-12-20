@@ -353,6 +353,7 @@ void main() {
       rig.serverImports.result = importOutcomeUnknown('No answer.');
       await rig.controller.moveUp(name: 'Ana', password: 'correct horse');
       await tester.pumpAndSettle();
+      rig.serverImports.job = const Success(ImportJobState.completed);
 
       final where = tester
           .widget<Text>(find.byKey(const Key('billing.move.failedWhere')))
@@ -369,6 +370,33 @@ void main() {
   });
 
   group('The gate (fails closed)', () {
+    testWidgets('GivenPendingImportStored_WhenRestarted_ThenRecheckShownNot'
+        'MoveUp', (tester) async {
+      final rig = DataMoveRig();
+      rig.billing.status = const Success(
+        SubscriptionStatus(
+          admitsServer: true,
+          holdsData: false,
+          cancelsAtPeriodEnd: false,
+          connections: 0,
+          attachmentBytes: 0,
+        ),
+      );
+      await rig.rememberPendingImport(serverSubject, 'job-1');
+      await _pump(tester, _gate, rig: rig);
+
+      expect(find.byKey(const Key('screens')), findsNothing);
+      expect(find.byKey(const Key('billing.move.moveUp')), findsNothing);
+      expect(find.byKey(const Key('billing.move.recheck')), findsOneWidget);
+
+      rig.serverImports.job = const Success(ImportJobState.completed);
+      await tester.tap(find.byKey(const Key('billing.move.recheck')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('billing.move.done')), findsOneWidget);
+      expect(rig.serverImports.received, isEmpty, reason: 'no second upload');
+    });
+
     testWidgets('GivenDecisionPending_WhenShellShown_ThenProgressNotScreens', (
       tester,
     ) async {

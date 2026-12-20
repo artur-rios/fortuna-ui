@@ -183,18 +183,38 @@ class FakeServerImports implements DataImportRepository {
   Result<ImportOutcome> result = const Success(ImportOutcome());
   final List<(Uint8List, ArchiveImportMode)> received = [];
 
+  /// The id the server gives the job it accepts.
+  String jobId = 'job-1';
+
+  /// What a read of a job by id answers.
+  Result<ImportJobState> job = const Success(ImportJobState.running);
+  final List<String> jobsRead = [];
+
   /// Set to hold the import running until it completes.
   Future<void>? hold;
 
   @override
   Future<Result<ImportOutcome>> importArchive(
     Uint8List zip,
-    ArchiveImportMode mode,
-  ) async {
+    ArchiveImportMode mode, {
+    Future<void> Function(String jobId)? onQueued,
+  }) async {
     events.add('server.import:${mode.name}');
     received.add((zip, mode));
+    final accepted = switch (result) {
+      Success() => true,
+      Failure(:final code) =>
+        code == importOutcomeUnknownCode || code == importFailedCode,
+    };
+    if (accepted) await onQueued?.call(jobId);
     await hold;
     return result;
+  }
+
+  @override
+  Future<Result<ImportJobState>> readJob(String jobId) async {
+    jobsRead.add(jobId);
+    return job;
   }
 }
 
@@ -517,6 +537,14 @@ class DataMoveRig {
 
   /// The server accounts whose question is answered on this device.
   Future<Set<String>> get settled => localDataSettledSubjects(preferences);
+
+  /// The server imports a move up started and has not seen end, by subject.
+  Future<Map<String, String>> get pendingImports =>
+      pendingDataImports(preferences);
+
+  /// Stores [jobId] as [subject]'s import in flight, as a move up does.
+  Future<void> rememberPendingImport(String subject, String jobId) =>
+      rememberPendingDataImport(preferences, subject, jobId);
 
   /// Records the question answered for [subject], as a move does.
   Future<void> settle(String subject) =>

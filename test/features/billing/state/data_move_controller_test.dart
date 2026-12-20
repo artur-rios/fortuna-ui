@@ -900,10 +900,19 @@ void main() {
   });
 
   group('A move up whose end is unknown (N1)', () {
+    const holds = SubscriptionStatus(
+      admitsServer: true,
+      holdsData: true,
+      cancelsAtPeriodEnd: false,
+      connections: 0,
+      attachmentBytes: 0,
+    );
+
     Future<DataMoveRig> unknown() async {
       final rig = _rig();
       rig.serverImports.result = importOutcomeUnknown(
         'The server could not be reached.',
+        jobId: 'job-1',
       );
       await rig.controller.moveUp(name: 'Ana', password: 'correct horse');
       return rig;
@@ -922,60 +931,138 @@ void main() {
       expect(rig.mode, AppMode.connected, reason: 'not sent back to local');
       expect(rig.session, serverSession);
       expect(await rig.settled, isEmpty);
+      expect(await rig.pendingImports, {serverSubject: 'job-1'});
+    });
+
+    test('GivenJobRunning_WhenRechecked_ThenStillImportingOnServer', () async {
+      final rig = await unknown();
+      rig.serverImports.job = const Success(ImportJobState.running);
+      rig.billing.status = const Success(_status);
+
+      await rig.controller.recheckMoveUp();
+
+      final failed = rig.state as DataMoveFailed;
+      expect(failed.outcomeUnknown, isTrue);
+      expect(failed.reason, contains('still importing'));
+      expect(rig.mode, AppMode.connected, reason: 'holdsData proves nothing');
+      expect(rig.serverImports.jobsRead, ['job-1']);
+      expect(await rig.pendingImports, {serverSubject: 'job-1'});
+    });
+
+    test('GivenJobCompleted_WhenRechecked_ThenSettledAndDone', () async {
+      final rig = await unknown();
+      rig.serverImports.job = const Success(ImportJobState.completed);
+
+      await rig.controller.recheckMoveUp();
+
+      expect(rig.state, isA<DataMoveDone>());
+      expect(await rig.settled, {serverSubject});
+      expect(await rig.pendingImports, isEmpty);
+      expect(rig.mode, AppMode.connected);
+    });
+
+    test('GivenJobFailed_WhenRechecked_ThenBackInLocalMode', () async {
+      final rig = await unknown();
+      rig.serverImports.job = const Success(ImportJobState.failed);
+      rig.billing.status = const Success(holds);
+
+      await rig.controller.recheckMoveUp();
+
+      expect(rig.state, isA<DataMoveReturnedToLocal>());
+      expect(rig.mode, AppMode.local);
+      expect(await rig.pendingImports, isEmpty);
+      expect(await rig.settled, isEmpty);
+    });
+
+    test('GivenJobGoneAndServerHoldsData_WhenRechecked_ThenSettled', () async {
+      final rig = await unknown();
+      rig.serverImports.job = const Success(ImportJobState.gone);
+      rig.billing.status = const Success(holds);
+
+      await rig.controller.recheckMoveUp();
+
+      expect(rig.state, isA<DataMoveDone>());
+      expect(await rig.settled, {serverSubject});
+      expect(await rig.pendingImports, isEmpty);
     });
 
     test(
-      'GivenUnknown_WhenRecheckedAndServerHoldsData_ThenSettledAndDone',
+      'GivenJobGoneAndServerEmpty_WhenRechecked_ThenBackInLocalMode',
       () async {
         final rig = await unknown();
-        rig.billing.status = const Success(
-          SubscriptionStatus(
-            admitsServer: true,
-            holdsData: true,
-            cancelsAtPeriodEnd: false,
-            connections: 0,
-            attachmentBytes: 0,
-          ),
-        );
-
-        await rig.controller.recheckMoveUp();
-
-        expect(rig.state, isA<DataMoveDone>());
-        expect(await rig.settled, {serverSubject});
-        expect(rig.mode, AppMode.connected);
-      },
-    );
-
-    test(
-      'GivenUnknown_WhenRecheckedAndServerEmpty_ThenBackInLocalMode',
-      () async {
-        final rig = await unknown();
+        rig.serverImports.job = const Success(ImportJobState.gone);
         rig.billing.status = const Success(_status);
 
         await rig.controller.recheckMoveUp();
 
         expect(rig.state, isA<DataMoveReturnedToLocal>());
         expect(rig.mode, AppMode.local);
-        expect(rig.session, isA<SignedOut>());
-        expect(await rig.settled, isEmpty);
+        expect(await rig.pendingImports, isEmpty);
       },
     );
 
+    test('GivenJobUnreadable_WhenRechecked_ThenStillUnknownAndKept', () async {
+      final rig = await unknown();
+      rig.serverImports.job = const Failure(
+        message: 'The server could not be reached.',
+        kind: FailureKind.unreachable,
+      );
+
+      await rig.controller.recheckMoveUp();
+
+      expect((rig.state as DataMoveFailed).outcomeUnknown, isTrue);
+      expect(rig.mode, AppMode.connected);
+      expect(await rig.pendingImports, {serverSubject: 'job-1'});
+    });
+
     test(
-      'GivenUnknown_WhenRecheckCannotRead_ThenStillUnknownOnServer',
+      'GivenPendingJobStored_WhenRestarted_ThenRecheckNotMoveUpOffered',
       () async {
-        final rig = await unknown();
-        rig.billing.status = const Failure(
-          message: 'The server could not be reached.',
-          kind: FailureKind.unreachable,
+        final rig = _rig();
+        rig.billing.status = const Success(_status);
+        await rig.rememberPendingImport(serverSubject, 'job-1');
+
+        final decision = await rig.container.read(
+          localDataDecisionProvider.future,
         );
+
+        expect(decision.kind, LocalDataDecisionKind.pendingImport);
+      },
+    );
+
+    test('GivenPendingJobStored_WhenMoveUpTried_ThenNoSecondUpload', () async {
+      final rig = _rig();
+      await rig.rememberPendingImport(serverSubject, 'job-1');
+
+      await rig.controller.moveUp(name: 'Ana', password: 'correct horse');
+
+      expect(rig.serverImports.received, isEmpty);
+      expect((rig.state as DataMoveFailed).outcomeUnknown, isTrue);
+    });
+
+    test(
+      'GivenPendingJobAfterRestart_WhenRechecked_ThenReadsStoredJob',
+      () async {
+        final rig = _rig();
+        await rig.rememberPendingImport(serverSubject, 'job-1');
+        rig.serverImports.job = const Success(ImportJobState.completed);
 
         await rig.controller.recheckMoveUp();
 
-        expect((rig.state as DataMoveFailed).outcomeUnknown, isTrue);
-        expect(rig.mode, AppMode.connected);
+        expect(rig.serverImports.jobsRead, ['job-1']);
+        expect(rig.state, isA<DataMoveDone>());
+        expect(await rig.pendingImports, isEmpty);
       },
     );
+
+    test('GivenMoveUpCompletes_WhenDone_ThenNoPendingJobLeft', () async {
+      final rig = _rig();
+
+      await rig.controller.moveUp(name: 'Ana', password: 'correct horse');
+
+      expect(rig.state, isA<DataMoveDone>());
+      expect(await rig.pendingImports, isEmpty);
+    });
   });
 
   group('A session held elsewhere (N6)', () {

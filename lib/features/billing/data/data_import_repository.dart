@@ -40,13 +40,16 @@ const importFailedCode = 'import-failed';
 /// user keeps.
 const importOutcomeUnknownCode = 'import-outcome-unknown';
 
-/// The failure of an import whose end could not be learnt, with [why].
-Failure<T> importOutcomeUnknown<T>(String why) => Failure<T>(
+/// The failure of an import whose end could not be learnt, with [why]; its
+/// [jobId], when the server gave one, is in [Failure.details] as `jobId`, to
+/// read the job again later ([DataImportRepository.readJob]).
+Failure<T> importOutcomeUnknown<T>(String why, {String? jobId}) => Failure<T>(
   message:
       '$why It is not known whether the import finished. Keep the archive '
       'you saved.',
   kind: FailureKind.unreachable,
   code: importOutcomeUnknownCode,
+  details: {'jobId': ?jobId},
 );
 
 /// An import handed over: its job, or why it was refused.
@@ -61,12 +64,35 @@ final dataMoveWaitProvider = Provider<Future<void> Function(Duration)>(
       (duration) => Future<void>.delayed(duration),
 );
 
+/// Where an import job is, read again by its id.
+enum ImportJobState {
+  /// Pending or running: the server has not finished it.
+  running,
+
+  /// Restored, whole.
+  completed,
+
+  /// Failed, whole: the restore is one transaction, so nothing was written.
+  failed,
+
+  /// Not found or expired (`404`): only the account itself can tell.
+  gone,
+}
+
 abstract interface class DataImportRepository {
   /// Sends [zip] to be restored in [mode], and waits for the restore.
+  ///
+  /// [onQueued] is given the job's id once the server has accepted the
+  /// archive, before the job is read: from then on the server may finish it
+  /// whatever this app learns.
   Future<Result<ImportOutcome>> importArchive(
     Uint8List zip,
-    ArchiveImportMode mode,
-  );
+    ArchiveImportMode mode, {
+    Future<void> Function(String jobId)? onQueued,
+  });
+
+  /// Reads the job [jobId] once.
+  Future<Result<ImportJobState>> readJob(String jobId);
 }
 
 class HttpDataImportRepository implements DataImportRepository {
@@ -89,17 +115,51 @@ class HttpDataImportRepository implements DataImportRepository {
   final Future<void> Function(Duration) _wait;
 
   @override
+  Future<Result<ImportJobState>> readJob(String jobId) async {
+    final PersonalDataImportQueryOutput? job;
+    try {
+      job = (await _client.getApiMeDataImportByJobId(jobId: jobId)).data;
+    } on DioException catch (exception) {
+      // Not found and expired are both `404`.
+      if (exception.response?.statusCode == 404) {
+        return const Success(ImportJobState.gone);
+      }
+      return failureFromDioException<ImportJobState>(exception);
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<ImportJobState>(error, stackTrace);
+    }
+    return switch (job?.status) {
+      DataImportStatusKnown(value: DataImportStatusValue.completed) =>
+        const Success(ImportJobState.completed),
+      DataImportStatusKnown(value: DataImportStatusValue.failed) =>
+        const Success(ImportJobState.failed),
+      DataImportStatusKnown(
+        value: DataImportStatusValue.pending || DataImportStatusValue.running,
+      ) =>
+        const Success(ImportJobState.running),
+      _ => const Failure(
+        message:
+            'The server reported the import in a state this app does not '
+            'know.',
+        kind: FailureKind.serverError,
+      ),
+    };
+  }
+
+  @override
   Future<Result<ImportOutcome>> importArchive(
     Uint8List zip,
-    ArchiveImportMode mode,
-  ) =>
+    ArchiveImportMode mode, {
+    Future<void> Function(String jobId)? onQueued,
+  }) =>
       // Not `async`: only [_queue] holds the archive, and it lets it go once
       // the server has it — the job is read for up to two hours after.
-      _queue(zip, mode).then(
-        (queued) => queued.refused == null
-            ? _follow(queued.jobId!)
-            : Future.value(queued.refused),
-      );
+      _queue(zip, mode).then((queued) async {
+        final jobId = queued.jobId;
+        if (jobId == null) return queued.refused!;
+        await onQueued?.call(jobId);
+        return _follow(jobId);
+      });
 
   Future<ImportQueued> _queue(Uint8List zip, ArchiveImportMode mode) async {
     try {
@@ -145,6 +205,7 @@ class HttpDataImportRepository implements DataImportRepository {
       if (waited >= serverImportTimeout) {
         return importOutcomeUnknown(
           'The server took more than two hours to import your data.',
+          jobId: jobId,
         );
       }
       await _wait(delay);
@@ -164,6 +225,7 @@ class HttpDataImportRepository implements DataImportRepository {
                   error,
                   stackTrace,
                 ).message,
+          jobId: jobId,
         );
       }
       delay = pollInterval;
@@ -185,11 +247,10 @@ class HttpDataImportRepository implements DataImportRepository {
         default:
           // Neither finished nor running: guessing either way would be
           // wrong, and "completed" would tell the user their data is there.
-          return const Failure(
-            message:
-                'The server reported the import in a state this app '
-                'does not know.',
-            kind: FailureKind.serverError,
+          return importOutcomeUnknown(
+            'The server reported the import in a state this app does not '
+            'know.',
+            jobId: jobId,
           );
       }
     }

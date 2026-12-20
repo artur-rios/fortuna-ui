@@ -228,6 +228,10 @@ enum LocalDataDecisionKind {
   /// bring this device's data up.
   moveUp,
 
+  /// A move up's server import was accepted and its end is not known yet:
+  /// it is read again before anything else is offered.
+  pendingImport,
+
   /// It could not be decided (the subscription or the core could not be
   /// read): the screens wait for it, with *Try again* and *Go back to local
   /// mode*.
@@ -273,6 +277,13 @@ const _moveUpOutcomeUnknown =
     'The server accepted your data, but Fortuna could not learn whether it '
     'finished importing it.';
 
+/// What the gate shows for a move up in flight, from an earlier run.
+const moveUpPendingReason = _moveUpPending;
+
+const _moveUpPending =
+    'Your data was sent to the server, and Fortuna has not yet learnt '
+    'whether it finished importing it.';
+
 const _accountChanged =
     'Your account or server changed during the move, so it stopped. '
     'Nothing was replaced.';
@@ -313,6 +324,12 @@ final localDataDecisionProvider = FutureProvider<LocalDataDecision>((
   );
   if (settled.contains(session.subjectReference)) {
     return LocalDataDecision.none;
+  }
+  // A move up in flight is read again before anything is offered: a second
+  // upload would race the first.
+  final pending = await pendingDataImports(ref.read(preferencesStoreProvider));
+  if (pending.containsKey(session.subjectReference)) {
+    return const LocalDataDecision(LocalDataDecisionKind.pendingImport);
   }
 
   final read = await ref.read(billingRepositoryProvider).subscription();
@@ -381,6 +398,43 @@ Future<void> settleLocalDataFor(PreferencesStore store, String subject) async {
     PreferenceKey.localDataSettledFor,
     jsonEncode(settled.toList()..sort()),
   );
+}
+
+/// The server imports a move up started and has not seen end, by subject.
+Future<Map<String, String>> pendingDataImports(PreferencesStore store) async {
+  final stored = await store.read(PreferenceKey.pendingDataImport);
+  if (stored == null || stored.isEmpty) return <String, String>{};
+  try {
+    final decoded = jsonDecode(stored);
+    if (decoded is! Map) return <String, String>{};
+    return {
+      for (final MapEntry(:key, :value) in decoded.entries)
+        if (key is String && value is String) key: value,
+    };
+  } on FormatException {
+    return <String, String>{};
+  }
+}
+
+/// Stores [jobId] as [subject]'s import in flight.
+Future<void> rememberPendingDataImport(
+  PreferencesStore store,
+  String subject,
+  String jobId,
+) async {
+  final pending = await pendingDataImports(store);
+  pending[subject] = jobId;
+  await store.write(PreferenceKey.pendingDataImport, jsonEncode(pending));
+}
+
+/// Forgets [subject]'s import in flight: its end is known.
+Future<void> forgetPendingDataImport(
+  PreferencesStore store,
+  String subject,
+) async {
+  final pending = await pendingDataImports(store);
+  if (pending.remove(subject) == null) return;
+  await store.write(PreferenceKey.pendingDataImport, jsonEncode(pending));
 }
 
 /// The account and instance a move began under.
@@ -523,72 +577,95 @@ class DataMoveController extends Notifier<DataMoveState> {
   /// written. A wrong password asks again; any other failure returns the
   /// device to local mode with its data (Review Focus 3, AF-06); a server
   /// account that turns out to hold data asks the join question instead.
-  Future<void> moveUp({required String name, required String password}) =>
-      _move(DataMoveKind.moveUp, (origin) async {
-        const kind = DataMoveKind.moveUp;
-        final exported = await _exportDevice(kind, name, password);
-        if (exported case _Stopped(:final failure?)) {
-          if (failure.code == openElsewhereCode) {
-            // Held by another session for a moment (the gate's own check,
-            // another move): a retry, never a reason to leave the server.
-            _set(DataMoveFailed(kind, failure.message));
-          } else {
-            await _returnToLocal(failure);
-          }
-          return;
-        }
-        if (exported is! _Exported) return;
-        if (!_unchanged(origin)) return _stopUnchanged(kind);
+  Future<void> moveUp({
+    required String name,
+    required String password,
+  }) => _move(DataMoveKind.moveUp, (origin) async {
+    const kind = DataMoveKind.moveUp;
+    final preferences = ref.read(preferencesStoreProvider);
+    if ((await pendingDataImports(preferences)).containsKey(origin.subject)) {
+      // One upload at a time: the one in flight is read again first.
+      _set(const DataMoveFailed(kind, _moveUpPending, outcomeUnknown: true));
+      return;
+    }
+    final exported = await _exportDevice(kind, name, password);
+    if (exported case _Stopped(:final failure?)) {
+      if (failure.code == openElsewhereCode) {
+        // Held by another session for a moment (the gate's own check,
+        // another move): a retry, never a reason to leave the server.
+        _set(DataMoveFailed(kind, failure.message));
+      } else {
+        await _returnToLocal(failure);
+      }
+      return;
+    }
+    if (exported is! _Exported) return;
+    if (!_unchanged(origin)) return _stopUnchanged(kind);
 
-        _set(const DataMoveWorking(kind, DataMoveStep.uploading));
-        final imported = await ref
-            .read(dataImportRepositoryProvider)
-            .importArchive(exported.release().bytes, ArchiveImportMode.empty);
-        switch (imported) {
-          case Failure(code: 'account-not-empty'):
-            // The account holds data after all: FR-BL-15's question, not a
-            // retry that cannot succeed.
-            ref.invalidate(localDataDecisionProvider);
-            _set(
-              const DataMoveNothingChanged(
-                DataMoveKind.join,
-                'Your account on the server already holds data. Save this '
-                "device's data before you use it.",
-              ),
-            );
-          case Failure(code: importOutcomeUnknownCode):
-            // Accepted, and then its end could not be learnt: the server may
-            // still finish it. The device stays on the server until a check
-            // tells which ([recheckMoveUp]).
-            _set(
-              const DataMoveFailed(
-                kind,
-                _moveUpOutcomeUnknown,
-                outcomeUnknown: true,
-              ),
-            );
-          case Failure():
-            await _returnToLocal(imported);
-          case Success():
-            await _finishOnServer(kind, origin);
-        }
-      });
+    _set(const DataMoveWorking(kind, DataMoveStep.uploading));
+    final imported = await ref
+        .read(dataImportRepositoryProvider)
+        .importArchive(
+          exported.release().bytes,
+          ArchiveImportMode.empty,
+          onQueued: (jobId) =>
+              rememberPendingDataImport(preferences, origin.subject, jobId),
+        );
+    // Its end is known — unless it is not, and the job id stays stored
+    // for [recheckMoveUp].
+    final unknown = switch (imported) {
+      Failure(code: importOutcomeUnknownCode) => true,
+      _ => false,
+    };
+    if (!unknown) await forgetPendingDataImport(preferences, origin.subject);
+    switch (imported) {
+      case Failure(code: 'account-not-empty'):
+        // The account holds data after all: FR-BL-15's question, not a
+        // retry that cannot succeed.
+        ref.invalidate(localDataDecisionProvider);
+        _set(
+          const DataMoveNothingChanged(
+            DataMoveKind.join,
+            'Your account on the server already holds data. Save this '
+            "device's data before you use it.",
+          ),
+        );
+      case Failure(code: importOutcomeUnknownCode):
+        // Accepted, and then its end could not be learnt: the server may
+        // still finish it. The device stays on the server until a check
+        // tells which ([recheckMoveUp]).
+        _set(
+          const DataMoveFailed(
+            kind,
+            _moveUpOutcomeUnknown,
+            outcomeUnknown: true,
+          ),
+        );
+      case Failure():
+        await _returnToLocal(imported);
+      case Success():
+        await _finishOnServer(kind, origin);
+    }
+  });
 
-  /// After a move up whose end is unknown: reads whether the server holds
-  /// data now. It does — the import finished: the question is answered. It
-  /// provably does not — the device returns to local mode, as for a refusal.
-  /// It cannot be read — it stays unknown, on the server.
+  /// After a move up whose end is unknown — in this run, or stored from an
+  /// earlier one: reads the import job by its stored id. Running: it stays
+  /// unknown, on the server. Completed: the question is answered. Failed:
+  /// the device returns to local mode — the restore is one transaction, so
+  /// nothing reached the server. Only when the job is gone (not found or
+  /// expired) does the subscription's `holdsData` decide: true answers the
+  /// question, false returns to local mode. Anything unread leaves it
+  /// unknown, the job id kept.
   Future<void> recheckMoveUp() async {
     const kind = DataMoveKind.moveUp;
     final current = state;
-    if (_busy ||
-        current is! DataMoveFailed ||
-        current.kind != kind ||
-        !current.outcomeUnknown) {
-      return;
-    }
+    final unknown =
+        current is DataMoveFailed &&
+        current.kind == kind &&
+        current.outcomeUnknown;
+    if (_busy || !(unknown || current is DataMoveIdle)) return;
     final subject = _serverSubject();
-    if (subject == null || subject != _subject) {
+    if (subject == null || (_subject != null && subject != _subject)) {
       state = const DataMoveFailed(
         kind,
         'Sign in to the account your data was moved to, to check it.',
@@ -598,40 +675,57 @@ class DataMoveController extends Notifier<DataMoveState> {
     }
 
     await _move(kind, (origin) async {
+      final preferences = ref.read(preferencesStoreProvider);
       _set(const DataMoveWorking(kind, DataMoveStep.checking));
-      final read = await ref.read(billingRepositoryProvider).subscription();
-      if (!_unchanged(origin)) {
-        _set(
-          const DataMoveFailed(
-            kind,
-            _moveUpOutcomeUnknown,
-            outcomeUnknown: true,
-          ),
-        );
-        return;
-      }
-      switch (read) {
+      final jobId = (await pendingDataImports(preferences))[origin.subject];
+      final job = jobId == null
+          ? const Success(ImportJobState.gone)
+          : await ref.read(dataImportRepositoryProvider).readJob(jobId);
+      if (!_unchanged(origin)) return _stillUnknown(_moveUpOutcomeUnknown);
+
+      switch (job) {
         case Failure(:final message):
-          _set(
-            DataMoveFailed(
-              kind,
-              '$_moveUpOutcomeUnknown $message',
-              outcomeUnknown: true,
-            ),
+          _stillUnknown('$_moveUpOutcomeUnknown $message');
+        case Success(value: ImportJobState.running):
+          _stillUnknown(
+            'The server is still importing your data. Check again in a '
+            'little while.',
           );
-        case Success(value: SubscriptionStatus(holdsData: true)):
+        case Success(value: ImportJobState.completed):
           await _settle(origin.subject);
           _set(const DataMoveDone(kind));
-        case Success():
+        case Success(value: ImportJobState.failed):
+          await forgetPendingDataImport(preferences, origin.subject);
           await _returnToLocal(
             const Failure<Object?>(
-              message: 'The server did not finish importing your data.',
+              message: 'The server could not import your data.',
               kind: FailureKind.serverError,
             ),
           );
+        case Success(value: ImportJobState.gone):
+          final read = await ref.read(billingRepositoryProvider).subscription();
+          if (!_unchanged(origin)) return _stillUnknown(_moveUpOutcomeUnknown);
+          switch (read) {
+            case Failure(:final message):
+              _stillUnknown('$_moveUpOutcomeUnknown $message');
+            case Success(value: SubscriptionStatus(holdsData: true)):
+              await _settle(origin.subject);
+              _set(const DataMoveDone(kind));
+            case Success():
+              await forgetPendingDataImport(preferences, origin.subject);
+              await _returnToLocal(
+                const Failure<Object?>(
+                  message: 'The server did not finish importing your data.',
+                  kind: FailureKind.serverError,
+                ),
+              );
+          }
       }
     });
   }
+
+  void _stillUnknown(String reason) =>
+      _set(DataMoveFailed(DataMoveKind.moveUp, reason, outcomeUnknown: true));
 
   /// Join (FR-BL-15): unlock → export → save where the user chooses (and on
   /// the web, confirmed) → record the question answered. A save not made
@@ -1180,7 +1274,9 @@ class DataMoveController extends Notifier<DataMoveState> {
   }
 
   Future<void> _settle(String subject) async {
-    await settleLocalDataFor(ref.read(preferencesStoreProvider), subject);
+    final preferences = ref.read(preferencesStoreProvider);
+    await settleLocalDataFor(preferences, subject);
+    await forgetPendingDataImport(preferences, subject);
     if (ref.mounted) ref.invalidate(localDataDecisionProvider);
   }
 

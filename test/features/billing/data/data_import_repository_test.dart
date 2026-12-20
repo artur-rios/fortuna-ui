@@ -290,5 +290,118 @@ void main() {
         expect(reads, 1 + HttpDataImportRepository.readRetries);
       },
     );
+
+    test(
+      'GivenAccepted_WhenImported_ThenJobIdHandedOverBeforeReading',
+      () async {
+        final events = <String>[];
+        final stub = ApiStub((request) {
+          if (request.method == 'POST') {
+            return json(
+              202,
+              envelope({'jobId': 'job-7', 'mode': 'empty', 'status': 1}),
+            );
+          }
+          events.add('read');
+          return json(200, envelope({'jobId': 'job-7', 'status': 3}));
+        });
+        final repository = HttpDataImportRepository.fromDio(
+          stub.dio,
+          wait: (_) async {},
+        );
+
+        await repository.importArchive(
+          _zip,
+          ArchiveImportMode.empty,
+          onQueued: (jobId) async => events.add('queued:$jobId'),
+        );
+
+        expect(events, ['queued:job-7', 'read']);
+      },
+    );
+
+    test('GivenReadsFail_WhenImported_ThenUnknownCarriesJobId', () async {
+      final stub = ApiStub(
+        (request) => request.method == 'POST'
+            ? json(
+                202,
+                envelope({'jobId': 'job-7', 'mode': 'empty', 'status': 1}),
+              )
+            : json(503, {
+                'success': false,
+                'data': null,
+                'messages': const <String>[],
+                'errors': ['The server is unavailable.'],
+              }),
+      );
+      final repository = HttpDataImportRepository.fromDio(
+        stub.dio,
+        wait: (_) async {},
+      );
+
+      final result = await repository.importArchive(
+        _zip,
+        ArchiveImportMode.empty,
+      );
+
+      expect((result as Failure<ImportOutcome>).details['jobId'], 'job-7');
+    });
+
+    for (final (status, state) in [
+      (1, ImportJobState.running),
+      (2, ImportJobState.running),
+      (3, ImportJobState.completed),
+      (4, ImportJobState.failed),
+    ]) {
+      test('GivenJobStatus${status}_WhenRead_Then${state.name}', () async {
+        final stub = ApiStub(
+          (_) => json(200, envelope({'jobId': 'job-7', 'status': status})),
+        );
+        final repository = HttpDataImportRepository.fromDio(
+          stub.dio,
+          wait: (_) async {},
+        );
+
+        expect(await repository.readJob('job-7'), Success(state));
+        expect(stub.requests.single.path, '/api/me/data-import/job-7');
+      });
+    }
+
+    test('GivenJobNotFoundOrExpired_WhenRead_ThenGone', () async {
+      final stub = ApiStub(
+        (_) => json(404, {
+          'success': false,
+          'data': null,
+          'messages': const <String>[],
+          'errors': ['The personal data archive import has expired.'],
+        }),
+      );
+      final repository = HttpDataImportRepository.fromDio(
+        stub.dio,
+        wait: (_) async {},
+      );
+
+      expect(
+        await repository.readJob('job-7'),
+        const Success(ImportJobState.gone),
+      );
+    });
+
+    test('GivenServerUnreachable_WhenJobRead_ThenFailure', () async {
+      final stub = ApiStub(
+        (_) => json(503, {
+          'success': false,
+          'data': null,
+          'messages': const <String>[],
+          'errors': ['The server is unavailable.'],
+        }),
+      );
+      final repository = HttpDataImportRepository.fromDio(
+        stub.dio,
+        wait: (_) async {},
+      );
+
+      expect(await repository.readJob('job-7'), isA<Failure<ImportJobState>>());
+    });
   });
 }
