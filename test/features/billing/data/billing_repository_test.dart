@@ -275,5 +275,39 @@ void main() {
         expect((result as Failure<ServerOffer>).kind, FailureKind.unreachable);
       },
     );
+
+    test('GivenNoDeletionDate_WhenGrantRemoved_ThenSuccessWithNull', () async {
+      final stub = ApiStub.data(<String, Object?>{});
+
+      final result = await _repository(stub).removeGrant('u1');
+
+      expect(result.isSuccess, isTrue);
+      expect(result.valueOrNull, isNull);
+    });
+
+    const badAddresses = {
+      'Http': 'http://pay.example/c',
+      'Relative': '/relative/path',
+      'HostlessHttps': 'https:///x',
+      'Javascript': 'javascript:alert(1)',
+    };
+    for (final MapEntry(key: name, value: address) in badAddresses.entries) {
+      test('Given${name}Address_WhenCheckoutStarted_ThenUnreadable', () async {
+        final result = await _repository(ApiStub.data({'checkoutUrl': address}))
+            .startCheckout(PlanId.sync, BillingPeriod.monthly);
+
+        expect((result as Failure<Uri>).kind, FailureKind.serverError);
+      });
+
+      test(
+        'Given${name}Address_WhenCustomerAreaOpened_ThenUnreadable',
+        () async {
+          final result = await _repository(ApiStub.data({'url': address}))
+              .customerArea();
+
+          expect((result as Failure<Uri>).kind, FailureKind.serverError);
+        },
+      );
+    }
   });
 }
