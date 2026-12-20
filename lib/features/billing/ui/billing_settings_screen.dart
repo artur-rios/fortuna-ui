@@ -39,18 +39,16 @@ class BillingSettingsScreen extends ConsumerWidget {
         (offer.value?.paymentsEnabled ?? false) &&
         session is SignedIn &&
         session.mode != AppMode.local;
-    if (offer.isLoading) {
+    // Only the first read waits: the offer is read again on every resume and
+    // every hour, and a screen already shown (with what an action did) is
+    // kept while it is.
+    if (offer.isLoading && !offer.hasValue) {
       return Scaffold(
         appBar: AppBar(title: const Text('Billing')),
         body: const Center(child: CircularProgressIndicator()),
       );
     }
-    if (!allowed) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Settings')),
-        body: const Center(child: Text('Nothing to show here.')),
-      );
-    }
+    if (!allowed) return const _NothingHere();
     final subscription = ref.watch(billingSubscriptionProvider);
 
     return Scaffold(
@@ -65,14 +63,15 @@ class BillingSettingsScreen extends ConsumerWidget {
               onRetry: () => ref.invalidate(billingSubscriptionProvider),
             ),
             data: (result) => switch (result) {
+              // An account that never subscribed is answered with its usage
+              // and no source, plan or state (AF-04).
               Success(:final value) => _Subscription(
-                status: value,
+                status: value.hasSubscription ? value : null,
                 locale: locale,
               ),
-              // No subscription: the API answers "not found" (AF-04).
-              Failure(kind: FailureKind.notFound) => _Subscription(
-                status: null,
-                locale: locale,
+              // A 404 means the instance takes no payments (FR-BL-02).
+              Failure(kind: FailureKind.notFound) => const Center(
+                child: Text('Nothing to show here.'),
               ),
               Failure(:final message) => _Unreadable(
                 message: message,
@@ -84,6 +83,16 @@ class BillingSettingsScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+class _NothingHere extends StatelessWidget {
+  const _NothingHere();
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Settings')),
+    body: const Center(child: Text('Nothing to show here.')),
+  );
 }
 
 class _Unreadable extends StatelessWidget {

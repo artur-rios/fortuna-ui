@@ -42,7 +42,9 @@ class SubscriptionWatch {
 
   final SubscriptionNoticeKind kind;
 
-  /// The subscription as read; `null` for an account that has none.
+  /// The subscription as read; `null` when nothing was read. An account that
+  /// never subscribed has one without a subscription
+  /// ([SubscriptionStatus.hasSubscription]).
   final SubscriptionStatus? status;
 
   /// The session subject this was read for: it is shown to no other.
@@ -81,30 +83,27 @@ final subscriptionWatchProvider = FutureProvider.autoDispose<SubscriptionWatch>(
 
 Future<SubscriptionWatch> _read(Ref ref) async {
   final session = ref.watch(sessionProvider);
-  if (session is! SignedIn ||
-      session.mode == AppMode.local ||
-      session.role != Role.accountOwner) {
+  if (session is! SignedIn || session.mode == AppMode.local) {
     return SubscriptionWatch.none;
   }
   final subject = session.subjectReference;
 
   // The instance may have switched payments off since the last read, and
-  // the offer is not read again by anything else: read it now, and say
-  // nothing unless it takes payments (FR-BL-02, BR-43).
+  // the offer is not read again by anything else: read it now, for any role
+  // (an administrator's Users goes with it), and say nothing unless it takes
+  // payments (FR-BL-02, BR-43).
   ref.invalidate(offerProvider);
   final offer = await ref.read(offerProvider.future);
   if (offer == null || !offer.paymentsEnabled) return SubscriptionWatch.none;
+  if (session.role != Role.accountOwner) return SubscriptionWatch.none;
 
   final result = await ref.read(billingRepositoryProvider).subscription();
   return switch (result) {
+    // An account that never subscribed is answered too, without a
+    // subscription, and is not admitted (AF-04).
     Success(:final value) => _watchOf(value, subject),
-    // An account with no subscription is not admitted (AF-04).
-    Failure(kind: FailureKind.notFound) => SubscriptionWatch(
-      SubscriptionNoticeKind.gate,
-      null,
-      subject,
-    ),
-    // Unknown says nothing.
+    // A 404 means the instance takes no payments (switched off since the
+    // offer was read); anything else unknown. Neither says anything.
     Failure() => SubscriptionWatch.none,
   };
 }

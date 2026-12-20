@@ -207,18 +207,47 @@ void main() {
       },
     );
 
-    testWidgets('GivenNoSubscription_WhenAppShown_ThenGateWithoutTakeData', (
-      tester,
-    ) async {
+    testWidgets('GivenNeverSubscribed_WhenAppShown_ThenGateWithoutTakeData'
+        'OrBilling (AF-04)', (tester) async {
+      // The API's answer for a profile that never subscribed: 200, usage
+      // filled in, source, plan and state absent.
       await _pump(
         tester,
-        const Failure(message: 'none', kind: FailureKind.notFound),
+        const Success(
+          SubscriptionStatus(
+            admitsServer: false,
+            holdsData: true,
+            cancelsAtPeriodEnd: false,
+            connections: 0,
+            attachmentBytes: 0,
+          ),
+        ),
       );
 
       expect(_key('billing.notice.gate'), findsOneWidget);
+      expect(
+        tester.widget<Text>(_key('billing.notice.gateText')).data,
+        "Using your account on Fortuna's server needs a subscription.",
+      );
       expect(_key('billing.notice.plans'), findsOneWidget);
       expect(_key('billing.notice.takeData'), findsNothing);
+      expect(_key('billing.notice.billing'), findsNothing);
       expect(find.textContaining('There is no free trial'), findsNothing);
+    });
+
+    testWidgets('GivenNotFound_WhenRead_ThenPaymentsOffAndNoNotice', (
+      tester,
+    ) async {
+      // 404 from GET /api/subscription: payments were switched off between
+      // the offer's read and this one.
+      await _pump(
+        tester,
+        const Failure(message: 'Payments are off.', kind: FailureKind.notFound),
+      );
+
+      expect(_key('billing.notice.gate'), findsNothing);
+      expect(_key('billing.notice.banner'), findsNothing);
+      expect(find.text('screen /'), findsOneWidget);
     });
 
     testWidgets('GivenNotAdmitting_WhenOnPlans_ThenPlansStayReachable', (
@@ -497,6 +526,29 @@ void main() {
       );
 
       expect(find.text('screen /'), findsOneWidget);
+      expect(rig.repository.reads, 0);
+    });
+
+    testWidgets('GivenAdministrator_WhenPaymentsTurnedOff_ThenOfferReadAgain '
+        '(Review Focus 5)', (tester) async {
+      final rig = await _pump(
+        tester,
+        Success(_status()),
+        session: const SignedIn(
+          role: Role.instanceAdministrator,
+          mode: AppMode.connected,
+          subjectReference: 'admin',
+        ),
+      );
+      expect(rig.container.read(offerProvider).value, isNotNull);
+
+      // The hourly read (or a resume): the administrator's Users goes with
+      // the offer.
+      rig.paymentsOn = false;
+      rig.container.invalidate(subscriptionWatchProvider);
+      await tester.pumpAndSettle();
+
+      expect(rig.container.read(offerProvider).value, isNull);
       expect(rig.repository.reads, 0);
     });
 

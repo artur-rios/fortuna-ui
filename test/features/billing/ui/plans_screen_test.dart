@@ -312,6 +312,33 @@ void main() {
       },
     );
 
+    testWidgets('GivenNeverSubscribed_WhenShown_ThenSubscribeOffered (AF-04)', (
+      tester,
+    ) async {
+      // The API's answer for an account that never subscribed: 200, with no
+      // source, plan or state.
+      await _pump(
+        tester,
+        status: const SubscriptionStatus(
+          admitsServer: false,
+          holdsData: true,
+          cancelsAtPeriodEnd: false,
+          connections: 0,
+          attachmentBytes: 0,
+        ),
+      );
+
+      expect(
+        find.byKey(const Key('billing.plans.subscribe.sync.monthly')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('billing.plans.current.sync')), findsNothing);
+      expect(
+        find.byKey(const Key('billing.plans.change.sync.yearly')),
+        findsNothing,
+      );
+    });
+
     testWidgets('GivenPlans_WhenShown_ThenWhatEachAddsIsSaid', (tester) async {
       await _pump(tester);
 

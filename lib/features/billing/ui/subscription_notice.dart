@@ -311,7 +311,9 @@ class _Gate extends ConsumerWidget {
                     child: const Text('Take my data'),
                   ),
                 ],
-                if (status != null) ...[
+                // Billing only says something to an account that holds a
+                // subscription: one that never did subscribes from the plans.
+                if (status?.hasSubscription ?? false) ...[
                   const SizedBox(height: 8),
                   TextButton(
                     key: const Key('billing.notice.billing'),

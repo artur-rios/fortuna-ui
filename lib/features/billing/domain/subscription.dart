@@ -62,4 +62,10 @@ class SubscriptionStatus {
   final DateTime? currentPeriodEndsAt;
   final DateTime? dataDeletesAt;
   final ScheduledChange? scheduledChange;
+
+  /// Whether the account holds a subscription at all, paid or granted, in
+  /// any state. The API answers `200` for an account that never subscribed,
+  /// with its usage and nothing else: no source, plan or state (UC-51
+  /// AF-04). A `404` means the instance takes no payments, never "none".
+  bool get hasSubscription => source != null || state != null;
 }

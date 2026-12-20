@@ -12,6 +12,7 @@ import 'package:fortuna_ui/features/billing/domain/billing_users.dart';
 import 'package:fortuna_ui/features/billing/domain/plans.dart';
 import 'package:fortuna_ui/features/billing/domain/subscription.dart';
 import 'package:fortuna_ui/features/billing/state/plans_controller.dart';
+import 'package:fortuna_ui/features/billing/state/subscription_watch.dart';
 import 'package:fortuna_ui/features/billing/ui/billing_settings_screen.dart';
 import 'package:fortuna_ui/features/preferences/state/preferences_controller.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -51,6 +52,14 @@ SubscriptionStatus _status({
   state: state,
   currentPeriodEndsAt: endsAt,
   dataDeletesAt: deletesAt,
+);
+
+const _neverSubscribed = SubscriptionStatus(
+  admitsServer: false,
+  holdsData: false,
+  cancelsAtPeriodEnd: false,
+  connections: 0,
+  attachmentBytes: 0,
 );
 
 const _prices = {
@@ -161,6 +170,7 @@ Future<(_Repository, FakeExternalPageOpener)> _pump(
   Locale locale = const Locale('en', 'US'),
   bool paymentsOn = true,
   bool local = false,
+  Future<void> Function()? offerWait,
 }) async {
   tester.view.physicalSize = const Size(1200, 4000);
   tester.view.devicePixelRatio = 1.0;
@@ -172,7 +182,10 @@ Future<(_Repository, FakeExternalPageOpener)> _pump(
     ProviderScope(
       overrides: [
         plansRepositoryProvider.overrideWithValue(repository),
-        offerProvider.overrideWith((ref) => paymentsOn ? _offer : null),
+        offerProvider.overrideWith((ref) async {
+          await offerWait?.call();
+          return paymentsOn ? _offer : null;
+        }),
         billingRepositoryProvider.overrideWithValue(repository),
         platformLocalesProvider.overrideWithValue([locale]),
         externalPageOpenerProvider.overrideWithValue(opener),
@@ -420,20 +433,101 @@ void main() {
       expect(find.byKey(const Key('billing.move.takeDown')), findsOneWidget);
     });
 
-    testWidgets('GivenNoSubscription_WhenShown_ThenSubscribeOnly (AF-04)', (
-      tester,
-    ) async {
-      await _pump(
-        tester,
-        const Failure(message: 'No subscription.', kind: FailureKind.notFound),
-      );
+    testWidgets('GivenNeverSubscribed_WhenShown_ThenNoneAndSubscribeOnly '
+        '(AF-04)', (tester) async {
+      // The API's answer for a profile that never subscribed: 200, usage
+      // filled in, source, plan and state absent.
+      await _pump(tester, const Success(_neverSubscribed));
 
+      expect(
+        _text(tester, 'billing.settings.none'),
+        'You have no subscription.',
+      );
       expect(
         find.byKey(const Key('billing.settings.subscribe')),
         findsOneWidget,
       );
+      expect(find.byKey(const Key('billing.settings.source')), findsNothing);
+      expect(find.byKey(const Key('billing.settings.state')), findsNothing);
       expect(find.byKey(const Key('billing.settings.takeData')), findsNothing);
+      expect(find.byKey(const Key('billing.settings.receipts')), findsNothing);
+      expect(find.byKey(const Key('billing.settings.cancel')), findsNothing);
     });
+
+    testWidgets('GivenNotFound_WhenShown_ThenPaymentsOffAndNothingBilling', (
+      tester,
+    ) async {
+      // A 404 from GET /api/subscription means payments are disabled.
+      await _pump(
+        tester,
+        const Failure(message: 'Payments are off.', kind: FailureKind.notFound),
+      );
+
+      expect(find.text('Nothing to show here.'), findsOneWidget);
+      expect(find.byKey(const Key('billing.settings.subscribe')), findsNothing);
+      expect(find.byKey(const Key('billing.settings.none')), findsNothing);
+      expect(find.byKey(const Key('billing.settings.error')), findsNothing);
+    });
+
+    testWidgets(
+      'GivenCancelResult_WhenOfferRefreshed_ThenScreenAndResultStay',
+      (tester) async {
+        Completer<void>? hold;
+        final (repository, _) = await _pump(
+          tester,
+          Success(_status(endsAt: _ends)),
+          offerWait: () => hold?.future ?? Future<void>.value(),
+        );
+        await _tap(tester, 'billing.settings.cancel');
+        repository.status = Success(_status(endsAt: _ends, cancels: true));
+        await _tap(tester, 'billing.cancel.confirm');
+        expect(
+          find.byKey(const Key('billing.settings.result')),
+          findsOneWidget,
+        );
+
+        // What the subscription watch does on every resume and every hour.
+        hold = Completer<void>();
+        ProviderScope.containerOf(
+          tester.element(find.byType(BillingSettingsScreen)),
+        ).invalidate(offerProvider);
+        await tester.pump();
+
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        expect(
+          find.byKey(const Key('billing.settings.result')),
+          findsOneWidget,
+        );
+
+        hold.complete();
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('billing.settings.result')),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'GivenCancelConfirmed_WhenDone_ThenSubscriptionWatchReadAgain',
+      (tester) async {
+        await _pump(tester, Success(_status(endsAt: _ends)));
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(BillingSettingsScreen)),
+        );
+        var reads = 0;
+        container.listen(subscriptionWatchProvider, (_, next) {
+          if (next.hasValue && !next.isLoading) reads++;
+        });
+        await tester.pumpAndSettle();
+        final before = reads;
+
+        await _tap(tester, 'billing.settings.cancel');
+        await _tap(tester, 'billing.cancel.confirm');
+
+        expect(reads, greaterThan(before));
+      },
+    );
 
     testWidgets('GivenCustomerArea_WhenChosen_ThenOpenedOutsideApp (AF-02)', (
       tester,

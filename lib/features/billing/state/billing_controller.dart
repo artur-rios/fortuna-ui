@@ -9,9 +9,12 @@ import '../data/billing_repository.dart';
 import '../domain/plans.dart';
 import '../domain/subscription.dart';
 import 'plans_controller.dart';
+import 'subscription_watch.dart';
 
 /// The caller's subscription with the API's reason when it cannot be read.
-/// A `notFound` failure means there is none (AF-04).
+/// An account that never subscribed is a [Success] without a subscription
+/// ([SubscriptionStatus.hasSubscription], AF-04); a `notFound` failure means
+/// the instance takes no payments.
 final billingSubscriptionProvider =
     FutureProvider.autoDispose<Result<SubscriptionStatus>>(
       (ref) => ref.watch(billingRepositoryProvider).subscription(),
@@ -108,8 +111,12 @@ class BillingController extends Notifier<BillingActionState> {
     }
   }
 
+  /// What the change or the cancellation changed is read again everywhere,
+  /// the notices across the app included (UC-52).
   void _refresh() {
     ref.invalidate(billingSubscriptionProvider);
     ref.invalidate(ownSubscriptionProvider);
+    ref.invalidate(plansProvider);
+    ref.invalidate(subscriptionWatchProvider);
   }
 }

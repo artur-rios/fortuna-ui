@@ -103,7 +103,33 @@ void main() {
       expect(status.currentPeriodEndsAt, DateTime.utc(2027, 1, 10));
       expect(status.scheduledChange!.plan, PlanId.syncOpenFinance);
       expect(status.scheduledChange!.period, BillingPeriod.monthly);
+      expect(status.hasSubscription, isTrue);
     });
+
+    test(
+      'GivenNeverSubscribed_WhenRead_ThenNoSubscriptionWithUsage (AF-04)',
+      () async {
+        // What fortuna-api's GetSubscriptionQueryHandler answers for a profile
+        // that never subscribed: 200, usage filled in, the rest absent.
+        final stub = ApiStub.data({
+          'admitsServer': false,
+          'holdsData': true,
+          'cancelsAtPeriodEnd': false,
+          'connections': 0,
+          'attachmentBytes': 2048,
+          'source': null,
+          'plan': null,
+          'state': null,
+        });
+
+        final status = (await _repository(stub).subscription()).valueOrNull!;
+
+        expect(status.hasSubscription, isFalse);
+        expect(status.admitsServer, isFalse);
+        expect(status.holdsData, isTrue);
+        expect(status.attachmentBytes, 2048);
+      },
+    );
 
     test(
       'GivenAPlanAndPeriod_WhenCheckoutStarted_ThenTheUrlIsReturned',

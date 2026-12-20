@@ -24,6 +24,7 @@ import '../domain/plans.dart';
 import '../domain/subscription.dart';
 import 'data_move_controller.dart';
 import 'plans_controller.dart';
+import 'subscription_watch.dart';
 
 /// How often the subscription is read while waiting.
 const subscribePollInterval = Duration(seconds: 5);
@@ -284,8 +285,11 @@ class SubscribeController extends Notifier<SubscribeState> {
     _cancelPolling = null;
   }
 
+  /// The subscription is read again everywhere, the gate included: a payment
+  /// Moneta confirmed lifts it at once (UC-52).
   void _refreshSubscription() {
     ref.invalidate(ownSubscriptionProvider);
     ref.invalidate(plansProvider);
+    ref.invalidate(subscriptionWatchProvider);
   }
 }

@@ -23,6 +23,7 @@ import 'package:fortuna_ui/features/billing/domain/plans.dart';
 import 'package:fortuna_ui/features/billing/domain/subscription.dart';
 import 'package:fortuna_ui/features/billing/state/data_move_controller.dart';
 import 'package:fortuna_ui/features/billing/state/subscribe_controller.dart';
+import 'package:fortuna_ui/features/billing/state/subscription_watch.dart';
 
 import '../../../support/fake_external_page_opener.dart';
 import '../support/data_move_rig.dart' show FakeCore;
@@ -172,6 +173,9 @@ class _Rig {
       overrides: [
         sessionProvider.overrideWith(() => _Session(session)),
         billingRepositoryProvider.overrideWithValue(repository),
+        offerProvider.overrideWith(
+          (ref) => const ServerOffer(paymentsEnabled: true, plans: []),
+        ),
         externalPageOpenerProvider.overrideWithValue(opener),
         clockProvider.overrideWithValue(() => clock.now),
         pollSchedulerProvider.overrideWithValue(scheduler),
@@ -431,6 +435,29 @@ void main() {
       expect(rig.state, isA<SubscribeConfirmed>());
       expect(rig.scheduler.cancelled, 1);
     });
+
+    test(
+      'GivenGateShown_WhenConfirmed_ThenWatchReadAgainAndGateGone',
+      () async {
+        final rig = await _waiting();
+        rig.container.listen(subscriptionWatchProvider, (_, _) {});
+        expect(
+          (await rig.container.read(subscriptionWatchProvider.future)).kind,
+          SubscriptionNoticeKind.gate,
+        );
+
+        rig.repository.status = const Success(_admits);
+        await rig.scheduler.tick();
+        await Future<void>.delayed(Duration.zero);
+
+        expect(rig.state, isA<SubscribeConfirmed>());
+        expect(
+          (await rig.container.read(subscriptionWatchProvider.future)).kind,
+          SubscriptionNoticeKind.none,
+          reason: 'the gate lifts at once, not at the next resume or hour',
+        );
+      },
+    );
 
     test('GivenConfirmed_WhenSubscribeStateResets_ThenMoveUpOfferStays '
         '(UC-50 step 5)', () async {
