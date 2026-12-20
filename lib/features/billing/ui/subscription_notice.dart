@@ -26,6 +26,7 @@ import '../state/data_move_controller.dart';
 import '../state/subscription_watch.dart';
 import 'data_move_screens.dart';
 import 'pay_now.dart';
+import 'subscription_texts.dart';
 
 /// Whether [location] stays reachable behind the gate: the plans, the
 /// billing return pages, Settings (with Billing) and Privacy.
@@ -149,20 +150,9 @@ String _dateOf(WidgetRef ref, DateTime date) => DateFormat.yMMMd(
   SupportedLocales.tagOf(ref.watch(preferencesProvider).locale),
 ).format(date.toLocal());
 
-/// "Your subscription ended on {date}. The server deletes your data on
-/// {date}." (FR-BL-13); the first sentence is left out where the API does not
-/// say when the period ended.
-String _endedText(BuildContext context, WidgetRef ref, SubscriptionStatus s) {
-  final ended = s.currentPeriodEndsAt;
-  final deletes = s.dataDeletesAt;
-  return [
-    if (ended != null) 'Your subscription ended on ${_dateOf(ref, ended)}.',
-    if (deletes != null)
-      'The server deletes your data on ${_dateOf(ref, deletes)}.'
-    else
-      'The server still keeps your data.',
-  ].join(' ');
-}
+/// FR-BL-13's ended text, as Settings → Billing says it.
+String _endedText(BuildContext context, WidgetRef ref, SubscriptionStatus s) =>
+    subscriptionEndedText(s, (at) => _dateOf(ref, at));
 
 class _Banner extends ConsumerWidget {
   const _Banner({
@@ -241,7 +231,7 @@ class _PayNow extends ConsumerWidget {
     key: const Key('billing.notice.payNow'),
     onPressed: () {
       final messenger = ScaffoldMessenger.maybeOf(context);
-      payNow(
+      openCustomerArea(
         ref,
         onRefused: (message) =>
             messenger?.showSnackBar(SnackBar(content: Text(message))),

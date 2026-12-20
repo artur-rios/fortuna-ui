@@ -31,6 +31,7 @@ SubscriptionStatus _status({
   SubscriptionStateKind state = SubscriptionStateKind.active,
   bool admitsServer = true,
   bool holdsData = true,
+  bool endDateStated = true,
 }) => SubscriptionStatus(
   admitsServer: admitsServer,
   holdsData: holdsData,
@@ -40,7 +41,7 @@ SubscriptionStatus _status({
   plan: PlanId.sync,
   source: SubscriptionSource.paid,
   state: state,
-  currentPeriodEndsAt: _ended,
+  currentPeriodEndsAt: endDateStated ? _ended : null,
   dataDeletesAt: admitsServer ? null : _deletes,
 );
 
@@ -62,9 +63,13 @@ class _Repository implements BillingRepository {
   @override
   Future<Result<ServerOffer>> offer() async => const Success(_offer);
 
+  Completer<void>? areaHold;
+
   @override
-  Future<Result<Uri>> customerArea() async =>
-      Success(Uri.parse('https://moneta.example/portal'));
+  Future<Result<Uri>> customerArea() async {
+    await areaHold?.future;
+    return Success(Uri.parse('https://moneta.example/portal'));
+  }
 
   @override
   Future<Result<Uri>> startCheckout(PlanId plan, BillingPeriod period) =>
@@ -336,6 +341,48 @@ void main() {
       );
       expect(_key('billing.notice.takeData'), findsOneWidget);
       expect(_key('billing.notice.plans'), findsOneWidget);
+    });
+
+    testWidgets('GivenEndedWithoutEndDate_WhenGateShown_ThenBillingsEnded'
+        'Text (M2)', (tester) async {
+      await _pump(
+        tester,
+        Success(
+          _status(
+            admitsServer: false,
+            state: SubscriptionStateKind.ended,
+            endDateStated: false,
+          ),
+        ),
+      );
+
+      // The same words Settings → Billing uses for the same subscription.
+      expect(
+        tester.widget<Text>(_key('billing.notice.gateText')).data,
+        'Your subscription ended. The server deletes your data on '
+        'Mar 12, 2027.',
+      );
+    });
+
+    testWidgets('GivenSuspended_WhenPayNowDoubleTapped_ThenOneTab (M2)', (
+      tester,
+    ) async {
+      final rig = await _pump(
+        tester,
+        Success(_status(state: SubscriptionStateKind.suspended)),
+      );
+      final hold = Completer<void>();
+      rig.repository.areaHold = hold;
+
+      await tester.tap(_key('billing.notice.payNow'));
+      await tester.pump();
+      await tester.tap(_key('billing.notice.payNow'));
+      await tester.pump();
+      hold.complete();
+      await tester.pumpAndSettle();
+
+      expect(rig.opener.begun, 1);
+      expect(rig.opener.opened, hasLength(1));
     });
 
     testWidgets('GivenActive_WhenShown_ThenNoNotice', (tester) async {

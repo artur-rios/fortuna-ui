@@ -433,6 +433,27 @@ void main() {
       expect(find.byKey(const Key('billing.move.takeDown')), findsOneWidget);
     });
 
+    testWidgets('GivenEndedKeptWithoutDeletionDate_WhenShown_ThenNotice'
+        'sText (M2)', (tester) async {
+      await _pump(
+        tester,
+        Success(
+          _status(
+            state: SubscriptionStateKind.ended,
+            admitsServer: false,
+            endsAt: _ends,
+          ),
+        ),
+      );
+
+      // The same words the notice across the app uses.
+      expect(
+        _text(tester, 'billing.settings.ended'),
+        'Your subscription ended on Feb 10, 2027. The server still keeps '
+        'your data.',
+      );
+    });
+
     testWidgets('GivenNeverSubscribed_WhenShown_ThenNoneAndSubscribeOnly '
         '(AF-04)', (tester) async {
       // The API's answer for a profile that never subscribed: 200, usage

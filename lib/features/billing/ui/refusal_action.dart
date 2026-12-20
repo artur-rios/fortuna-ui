@@ -25,7 +25,7 @@ void _perform(
       context.go(Routes.plans);
     case BillingRefusalAction.payNow:
       final messenger = ScaffoldMessenger.maybeOf(context);
-      payNow(
+      openCustomerArea(
         ref,
         onRefused: (message) =>
             messenger?.showSnackBar(SnackBar(content: Text(message))),

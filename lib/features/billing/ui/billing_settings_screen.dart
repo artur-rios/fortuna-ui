@@ -11,7 +11,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/routes.dart';
 import '../../../core/format/byte_size.dart';
 import '../../../core/format/supported_locales.dart';
-import '../../../core/navigation/external_page_opener.dart';
 import '../../../core/result/result.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
@@ -22,8 +21,10 @@ import '../domain/subscription.dart';
 import '../state/billing_controller.dart';
 import '../state/data_move_controller.dart';
 import 'data_move_screens.dart';
+import 'pay_now.dart';
 import 'plan_change.dart';
 import 'plans_screen.dart';
+import 'subscription_texts.dart';
 
 class BillingSettingsScreen extends ConsumerWidget {
   const BillingSettingsScreen({super.key});
@@ -171,7 +172,7 @@ class _Subscription extends ConsumerWidget {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text(
-                _endedText(status, date),
+                subscriptionEndedText(status, date),
                 key: const Key('billing.settings.ended'),
               ),
             )
@@ -264,7 +265,9 @@ class _Subscription extends ConsumerWidget {
     required bool canManage,
   }) {
     final controller = ref.read(billingControllerProvider.notifier);
-    final working = ref.watch(billingControllerProvider) is BillingWorking;
+    final working =
+        ref.watch(billingControllerProvider) is BillingWorking ||
+        ref.watch(customerAreaOpeningProvider);
     final cancelling = status?.cancelsAtPeriodEnd ?? false;
 
     return [
@@ -303,35 +306,13 @@ class _Subscription extends ConsumerWidget {
         const SizedBox(height: 8),
         TextButton(
           key: const Key('billing.settings.receipts'),
-          onPressed: working ? null : () => _customerArea(ref, controller),
+          onPressed: working
+              ? null
+              : () => openCustomerArea(ref, onRefused: controller.refuse),
           child: const Text('Payments and receipts'),
         ),
       ],
     ];
-  }
-
-  void _customerArea(WidgetRef ref, BillingController controller) {
-    // One tab at a time.
-    if (ref.read(billingControllerProvider) is BillingWorking) return;
-    // Begun in the tap, before anything is awaited (a browser only lets a
-    // click open a tab).
-    final pending = ref.read(externalPageOpenerProvider).begin();
-    unawaited(() async {
-      var opened = false;
-      try {
-        final address = await controller.customerArea();
-        if (address != null) {
-          opened = await pending.open(address);
-          if (!opened) {
-            controller.refuse('The customer area could not be opened.');
-          }
-        }
-      } on Object {
-        controller.refuse('The customer area could not be opened.');
-      } finally {
-        if (!opened) pending.abandon();
-      }
-    }());
   }
 
   Future<void> _takeData(BuildContext context, WidgetRef ref) async {
@@ -462,22 +443,6 @@ String _renewal(SubscriptionStatus status, String Function(DateTime) date) {
     return end == null ? 'Granted, with no end' : 'Granted until ${date(end)}';
   }
   return end == null ? 'Not stated' : date(end);
-}
-
-String _endedText(SubscriptionStatus status, String Function(DateTime) date) {
-  final end = status.currentPeriodEndsAt;
-  final deletes = status.dataDeletesAt;
-  if (end != null && deletes != null) {
-    return 'Your subscription ended on ${date(end)}. The server deletes your '
-        'data on ${date(deletes)}.';
-  }
-  if (deletes != null) {
-    return 'Your subscription ended. The server deletes your data on '
-        '${date(deletes)}.';
-  }
-  return end == null
-      ? 'Your subscription ended.'
-      : 'Your subscription ended on ${date(end)}.';
 }
 
 String _scheduledText(ScheduledChange change, String Function(DateTime) date) {
