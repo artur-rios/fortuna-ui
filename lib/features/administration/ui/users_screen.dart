@@ -165,11 +165,6 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
 String _nameOf(UserSummary user) =>
     user.displayName.isEmpty ? user.email : user.displayName;
 
-String _planName(PlanId plan) => switch (plan) {
-  PlanId.sync => 'Sync',
-  PlanId.syncOpenFinance => 'Sync + Open Finance',
-};
-
 String _subscriptionText(UserSummary user, String tag) {
   final subscription = user.subscription;
   // The API sends none when the user has never held a subscription.
@@ -189,7 +184,7 @@ String _subscriptionText(UserSummary user, String tag) {
   };
   final plan = subscription.plan == null
       ? 'plan unknown'
-      : _planName(subscription.plan!);
+      : subscription.plan!.label;
   final end = subscription.endsAt;
   return [
     plan,
@@ -346,7 +341,7 @@ class _GrantDialogState extends ConsumerState<_GrantDialog> {
                       ? Icons.radio_button_checked
                       : Icons.radio_button_unchecked,
                 ),
-                title: Text(_planName(plan)),
+                title: Text(plan.label),
                 onTap: _busy ? null : () => setState(() => _plan = plan),
               ),
             SwitchListTile(

@@ -28,8 +28,9 @@ typedef PlanChoice = void Function(PlanId plan, BillingPeriod period);
 const _priceAtCheckout = 'Price at checkout';
 
 class PlansScreen extends ConsumerWidget {
-  /// [onSubscribe] is wired by UC-50 (Task 6) and [onChange] by UC-51
-  /// (Task 8); until then the buttons do nothing.
+  /// [onSubscribe] subscribes (UC-50) and [onChange] changes the plan
+  /// (UC-51): a subscriber is offered *Change*, anyone else *Subscribe* but
+  /// an administrator, who holds no subscription.
   const PlansScreen({this.onSubscribe, this.onChange, this.notice, super.key});
 
   /// What the flow around the screen has to say, shown above the plans.
@@ -87,6 +88,12 @@ class PlansScreen extends ConsumerWidget {
         PlansShown(:final offer, :final subscription) => _Plans(
           offer: offer,
           subscription: subscription,
+          // Subscribing is an account owner's, or leads a signed-out user
+          // to become one: an administrator holds no subscription.
+          canSubscribe: switch (ref.watch(sessionProvider)) {
+            SignedIn(:final role) => role == Role.accountOwner,
+            _ => true,
+          },
           onSubscribe: onSubscribe,
           onChange: onChange,
         ),
@@ -145,12 +152,14 @@ class _Plans extends ConsumerWidget {
   const _Plans({
     required this.offer,
     required this.subscription,
+    required this.canSubscribe,
     required this.onSubscribe,
     required this.onChange,
   });
 
   final ServerOffer offer;
   final SubscriptionStatus? subscription;
+  final bool canSubscribe;
   final PlanChoice? onSubscribe;
   final PlanChoice? onChange;
 
@@ -180,6 +189,7 @@ class _Plans extends ConsumerWidget {
                 current: subscription?.plan == plan.plan,
                 currentPeriod: subscription?.period,
                 subscribed: subscription != null,
+                canSubscribe: canSubscribe,
                 onSubscribe: onSubscribe,
                 onChange: onChange,
               ),
@@ -199,6 +209,7 @@ class _PlanCard extends StatelessWidget {
     required this.current,
     required this.currentPeriod,
     required this.subscribed,
+    required this.canSubscribe,
     required this.onSubscribe,
     required this.onChange,
   });
@@ -208,6 +219,7 @@ class _PlanCard extends StatelessWidget {
   final bool current;
   final BillingPeriod? currentPeriod;
   final bool subscribed;
+  final bool canSubscribe;
   final PlanChoice? onSubscribe;
   final PlanChoice? onChange;
 
@@ -227,7 +239,7 @@ class _PlanCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    _name(plan.plan),
+                    plan.plan.label,
                     style: theme.textTheme.titleLarge,
                   ),
                 ),
@@ -262,7 +274,7 @@ class _PlanCard extends StatelessWidget {
                             : () => onChange?.call(plan.plan, period),
                         child: const Text('Change'),
                       )
-                    else
+                    else if (canSubscribe)
                       FilledButton(
                         key: Key('billing.plans.subscribe.$id.${period.name}'),
                         onPressed: () => onSubscribe?.call(plan.plan, period),
@@ -284,11 +296,17 @@ class _Links extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     void open(String page) {
+      final messenger = ScaffoldMessenger.maybeOf(context);
       // Begun in the click handler, as a browser requires.
       final pending = ref.read(externalPageOpenerProvider).begin();
       unawaited(
         pending.open(Uri.parse(page)).then((opened) {
-          if (!opened) pending.abandon();
+          if (opened) return;
+          pending.abandon();
+          // A popup blocker, most often: said, as Pay now says it.
+          messenger?.showSnackBar(
+            const SnackBar(content: Text('The page could not be opened.')),
+          );
         }),
       );
     }
@@ -311,11 +329,6 @@ class _Links extends ConsumerWidget {
     );
   }
 }
-
-String _name(PlanId plan) => switch (plan) {
-  PlanId.sync => 'Sync',
-  PlanId.syncOpenFinance => 'Sync + Open Finance',
-};
 
 String _periodName(BillingPeriod period) => switch (period) {
   BillingPeriod.monthly => 'Monthly',

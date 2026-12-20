@@ -7,7 +7,15 @@ library;
 import 'package:meta/meta.dart';
 
 /// The paid plans, as the API names them (`Sync`, `SyncOpenFinance`).
-enum PlanId { sync, syncOpenFinance }
+enum PlanId {
+  sync('Sync'),
+  syncOpenFinance('Sync + Open Finance');
+
+  const PlanId(this.label);
+
+  /// The plan's name, as every screen shows it.
+  final String label;
+}
 
 enum BillingPeriod { monthly, yearly }
 

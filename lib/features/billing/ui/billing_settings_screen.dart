@@ -22,6 +22,7 @@ import '../domain/subscription.dart';
 import '../state/billing_controller.dart';
 import '../state/data_move_controller.dart';
 import 'data_move_screens.dart';
+import 'plan_change.dart';
 import 'plans_screen.dart';
 
 class BillingSettingsScreen extends ConsumerWidget {
@@ -158,7 +159,7 @@ class _Subscription extends ConsumerWidget {
             granted ? 'Granted' : 'Paid',
           ),
           if (status.plan != null)
-            _fact('billing.settings.plan', 'Plan', _planName(status.plan!)),
+            _fact('billing.settings.plan', 'Plan', status.plan!.label),
           if (status.period != null)
             _fact(
               'billing.settings.period',
@@ -210,7 +211,7 @@ class _Subscription extends ConsumerWidget {
     BillingChanged(:final plan, :final period, :final change) => [
       _Banner(
         keyName: 'billing.settings.result',
-        text: _changedText(plan, period, change, date),
+        text: planChangedText(plan, period, change, date),
       ),
     ],
     BillingCancelled(:final endsAt) => [
@@ -345,100 +346,30 @@ class _Subscription extends ConsumerWidget {
   }
 
   /// Plans in change mode: [PlansScreen.onChange] opens FR-BL-09's
-  /// confirmation. It is pushed from here rather than through `/plans`
-  /// (whose `SubscribeFlow` only subscribes), so the flow keeps what it
-  /// needs without a second route or a route parameter.
+  /// confirmation ([changePlanConfirmed], as `/plans` does), and the plans
+  /// close once it is confirmed, back to this screen and its result.
   Future<void> _changePlan(
     BuildContext context,
     WidgetRef ref,
     SubscriptionStatus current,
   ) async {
-    final controller = ref.read(billingControllerProvider.notifier)..dismiss();
+    ref.read(billingControllerProvider.notifier).dismiss();
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (plansContext) => PlansScreen(
-          onChange: (plan, period) async {
-            final confirmed = await _confirmChange(
+          onChange: (plan, period) => unawaited(
+            changePlanConfirmed(
               plansContext,
               ref,
-              current,
-              plan,
-              period,
-            );
-            if (confirmed != true) return;
-            if (plansContext.mounted) Navigator.of(plansContext).pop();
-            await controller.changePlan(plan, period);
-          },
-        ),
-      ),
-    );
-  }
-
-  Future<bool?> _confirmChange(
-    BuildContext context,
-    WidgetRef ref,
-    SubscriptionStatus opened,
-    PlanId plan,
-    BillingPeriod period,
-  ) async {
-    // The subscription as it is now, not as it was when Plans opened.
-    final fresh = await ref.read(billingRepositoryProvider).subscription();
-    final current = fresh.valueOrNull ?? opened;
-    final offer = await ref.read(offerProvider.future);
-    if (!context.mounted) return null;
-    final tag = SupportedLocales.tagOf(locale);
-    String date(DateTime at) => DateFormat.yMMMd(tag).format(at.toLocal());
-    final prices = offer?.plans
-        .where((offer) => offer.plan == plan)
-        .firstOrNull
-        ?.prices[period];
-    final price = formatPlanPrice(prices, locale);
-    final timing = _appliesNow(current, plan, period);
-    final end = current.currentPeriodEndsAt;
-
-    final when = timing
-        ? 'The change applies now.'
-        : end == null
-        ? 'The change applies at the end of the period you have paid.'
-        : 'The change applies at the end of the period you have paid, on '
-              '${date(end)}.';
-
-    return showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Change to ${_planName(plan)}?'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(when, key: const Key('billing.change.when')),
-            const SizedBox(height: 8),
-            Text(
-              'New price: ${period == BillingPeriod.yearly ? 'Yearly' : 'Monthly'}, $price.',
-              key: const Key('billing.change.price'),
+              opened: current,
+              plan: plan,
+              period: period,
+              onConfirmed: () {
+                if (plansContext.mounted) Navigator.of(plansContext).pop();
+              },
             ),
-            if (plan == PlanId.sync && current.plan != PlanId.sync) ...[
-              const SizedBox(height: 8),
-              const Text(
-                'Your bank connections are removed when the change applies. '
-                'What they imported stays.',
-                key: Key('billing.change.connections'),
-              ),
-            ],
-          ],
+          ),
         ),
-        actions: [
-          TextButton(
-            key: const Key('billing.change.decline'),
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Keep my plan'),
-          ),
-          FilledButton(
-            key: const Key('billing.change.confirm'),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Change plan'),
-          ),
-        ],
       ),
     );
   }
@@ -513,11 +444,6 @@ Widget _fact(String keyName, String label, String value) => Padding(
   ),
 );
 
-String _planName(PlanId plan) => switch (plan) {
-  PlanId.sync => 'Sync',
-  PlanId.syncOpenFinance => 'Sync + Open Finance',
-};
-
 String _stateText(SubscriptionStatus status) => switch (status.state) {
   SubscriptionStateKind.pastDue =>
     'Your payment is late. Moneta is retrying it.',
@@ -556,47 +482,10 @@ String _endedText(SubscriptionStatus status, String Function(DateTime) date) {
 
 String _scheduledText(ScheduledChange change, String Function(DateTime) date) {
   final what = [
-    if (change.plan != null) _planName(change.plan!),
+    if (change.plan != null) change.plan!.label,
     if (change.period != null)
       change.period == BillingPeriod.yearly ? 'yearly' : 'monthly',
   ].join(', ');
   final at = change.at;
   return at == null ? what : '$what, on ${date(at)}';
-}
-
-/// FR-BL-09, as the API decides it (period first): now when the period is
-/// longer, or the same and the plan bigger; otherwise at the end of the
-/// period paid. No period counts as monthly.
-bool _appliesNow(
-  SubscriptionStatus current,
-  PlanId plan,
-  BillingPeriod period,
-) {
-  final currentPeriod = current.period ?? BillingPeriod.monthly;
-  if (period.index != currentPeriod.index) {
-    return period.index > currentPeriod.index;
-  }
-  return plan.index > (current.plan ?? PlanId.sync).index;
-}
-
-String _changedText(
-  PlanId plan,
-  BillingPeriod period,
-  PlanChange change,
-  String Function(DateTime) date,
-) {
-  final target =
-      '${_planName(plan)}, ${period == BillingPeriod.yearly ? 'yearly' : 'monthly'}';
-  final at = change.at;
-  final removes = plan == PlanId.sync
-      ? ' Any bank connections are removed when it applies; what they '
-            'imported stays.'
-      : '';
-  if (change.appliesNow) {
-    return 'Your plan is now $target.$removes';
-  }
-  return at == null
-      ? 'Your plan changes to $target at the end of the period you have '
-            'paid.$removes'
-      : 'Your plan changes to $target on ${date(at)}.$removes';
 }

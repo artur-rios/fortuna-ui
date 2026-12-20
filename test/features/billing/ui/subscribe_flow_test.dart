@@ -68,9 +68,16 @@ class _Repository implements BillingRepository {
   Future<Result<Uri>> startCheckout(PlanId plan, BillingPeriod period) async =>
       checkout;
 
+  final List<(PlanId, BillingPeriod)> changes = [];
+
   @override
-  Future<Result<PlanChange>> changePlan(PlanId plan, BillingPeriod period) =>
-      throw UnimplementedError();
+  Future<Result<PlanChange>> changePlan(
+    PlanId plan,
+    BillingPeriod period,
+  ) async {
+    changes.add((plan, period));
+    return const Success(PlanChange(appliesNow: true));
+  }
 
   @override
   Future<Result<DateTime>> cancel() => throw UnimplementedError();
@@ -111,6 +118,10 @@ class _Scheduler implements PollScheduler {
 }
 
 class _Rig {
+  _Rig(Result<SubscriptionStatus>? status) {
+    if (status != null) repository.status = status;
+  }
+
   final repository = _Repository();
   final opener = FakeExternalPageOpener();
   final scheduler = _Scheduler();
@@ -126,17 +137,21 @@ Future<_Rig> _pump(
     mode: AppMode.connected,
     subjectReference: 's',
   ),
+  Result<SubscriptionStatus>? status,
 }) async {
   tester.view.physicalSize = const Size(1200, 4000);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
-  final rig = _Rig();
+  final rig = _Rig(status);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         sessionProvider.overrideWith(() => _Session(session)),
         plansRepositoryProvider.overrideWithValue(rig.repository),
         billingRepositoryProvider.overrideWithValue(rig.repository),
+        offerProvider.overrideWith(
+          (ref) async => (await rig.repository.offer()).valueOrNull,
+        ),
         externalPageOpenerProvider.overrideWithValue(rig.opener),
         clockProvider.overrideWithValue(() => rig.clock),
         pollSchedulerProvider.overrideWithValue(rig.scheduler),
@@ -184,6 +199,79 @@ void main() {
       await tester.tap(find.byKey(const Key('billing.subscribe.signIn')));
       await tester.pumpAndSettle();
       expect((rig.signIns, rig.signUps), (1, 0));
+    });
+
+    testWidgets('GivenSubscriber_WhenChangeTappedOnPlans_ThenConfirmedAnd'
+        'Sent (UC-49 AF-05, FR-BL-09)', (tester) async {
+      final rig = await _pump(
+        tester,
+        status: const Success(
+          SubscriptionStatus(
+            admitsServer: true,
+            holdsData: true,
+            cancelsAtPeriodEnd: false,
+            connections: 0,
+            attachmentBytes: 0,
+            plan: PlanId.sync,
+            period: BillingPeriod.monthly,
+            source: SubscriptionSource.paid,
+            state: SubscriptionStateKind.active,
+          ),
+        ),
+      );
+
+      await tester.tap(
+        find.byKey(const Key('billing.plans.change.sync.yearly')),
+      );
+      await tester.pumpAndSettle();
+
+      // FR-BL-09's confirmation, as Settings → Billing shows it.
+      expect(
+        tester.widget<Text>(find.byKey(const Key('billing.change.when'))).data,
+        'The change applies now.',
+      );
+      expect(rig.repository.changes, isEmpty);
+
+      await tester.tap(find.byKey(const Key('billing.change.confirm')));
+      await tester.pumpAndSettle();
+
+      expect(rig.repository.changes, [(PlanId.sync, BillingPeriod.yearly)]);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('billing.plans.changed')))
+            .data,
+        startsWith('Your plan is now Sync, yearly.'),
+      );
+    });
+
+    testWidgets('GivenChangeDialogOnPlans_WhenDeclined_ThenNothingSent', (
+      tester,
+    ) async {
+      final rig = await _pump(
+        tester,
+        status: const Success(
+          SubscriptionStatus(
+            admitsServer: true,
+            holdsData: true,
+            cancelsAtPeriodEnd: false,
+            connections: 0,
+            attachmentBytes: 0,
+            plan: PlanId.sync,
+            period: BillingPeriod.monthly,
+            source: SubscriptionSource.paid,
+            state: SubscriptionStateKind.active,
+          ),
+        ),
+      );
+
+      await tester.tap(
+        find.byKey(const Key('billing.plans.change.sync.yearly')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('billing.change.decline')));
+      await tester.pumpAndSettle();
+
+      expect(rig.repository.changes, isEmpty);
     });
 
     testWidgets('GivenExplanation_WhenSignUpChosen_ThenSignUpOpened (AF-01)', (

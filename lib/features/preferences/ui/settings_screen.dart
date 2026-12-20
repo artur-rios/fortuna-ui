@@ -44,20 +44,26 @@ class SettingsScreen extends ConsumerWidget {
           _ => false,
         };
 
+    // Plans and Billing are an account owner's: an administrator holds no
+    // subscription (the API refuses their checkout, and `/settings/billing`
+    // sends them home).
+    final session = ref.watch(sessionProvider);
+    final owner = session is SignedIn && session.role == Role.accountOwner;
+    final paymentsEnabled =
+        ref.watch(offerProvider).value?.paymentsEnabled ?? false;
+
     // FR-BL-02: nothing about plans unless the instance takes payments, and
-    // no entry for someone whose subscription already admits the server.
+    // no entry for someone whose subscription already admits the server. In
+    // local mode too: the plans of the build's instance (FR-BL-01).
     final offersPlans =
-        (ref.watch(offerProvider).value?.paymentsEnabled ?? false) &&
+        owner &&
+        paymentsEnabled &&
         !(ref.watch(ownSubscriptionProvider).value?.admitsServer ?? false);
 
-    // FR-BL-08: Billing for a user signed in through Heimdall (not in local
+    // FR-BL-08: Billing for an owner signed in through Heimdall (not in local
     // mode, where there is no subscription) on an instance that takes payments.
     final showsBilling =
-        (ref.watch(offerProvider).value?.paymentsEnabled ?? false) &&
-        switch (ref.watch(sessionProvider)) {
-          SignedIn(:final mode) => mode != AppMode.local,
-          _ => false,
-        };
+        owner && paymentsEnabled && session.mode != AppMode.local;
 
     return Scaffold(
       appBar: AppBar(

@@ -107,6 +107,15 @@ class _SignedIn extends SessionController {
   );
 }
 
+class _Session extends SessionController {
+  _Session(this.session);
+
+  final SessionState session;
+
+  @override
+  SessionState build() => session;
+}
+
 Future<(_Repository, FakeExternalPageOpener)> _pump(
   WidgetTester tester, {
   Result<ServerOffer>? offer,
@@ -115,6 +124,7 @@ Future<(_Repository, FakeExternalPageOpener)> _pump(
   bool hasInstance = true,
   void Function(PlanId, BillingPeriod)? onSubscribe,
   void Function(PlanId, BillingPeriod)? onChange,
+  SessionState? session,
 }) async {
   tester.view.physicalSize = const Size(1200, 4000);
   tester.view.devicePixelRatio = 1.0;
@@ -131,7 +141,10 @@ Future<(_Repository, FakeExternalPageOpener)> _pump(
         billingRepositoryProvider.overrideWithValue(repository),
         platformLocalesProvider.overrideWithValue([locale]),
         externalPageOpenerProvider.overrideWithValue(opener),
-        if (status != null) sessionProvider.overrideWith(_SignedIn.new),
+        if (session != null)
+          sessionProvider.overrideWith(() => _Session(session))
+        else if (status != null)
+          sessionProvider.overrideWith(_SignedIn.new),
       ],
       child: MaterialApp(
         home: PlansScreen(onSubscribe: onSubscribe, onChange: onChange),
@@ -402,7 +415,31 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(opener.events, ['begin', 'open refused', 'abandon']);
+      expect(find.text('The page could not be opened.'), findsOneWidget);
     });
+
+    testWidgets(
+      'GivenAdministrator_WhenPlansShown_ThenNoSubscribe (FR-BL-04)',
+      (tester) async {
+        await _pump(
+          tester,
+          session: const SignedIn(
+            role: Role.instanceAdministrator,
+            mode: AppMode.connected,
+            subjectReference: 'admin',
+          ),
+        );
+
+        expect(
+          find.byKey(const Key('billing.plans.price.sync.monthly')),
+          findsOne,
+        );
+        expect(
+          find.byKey(const Key('billing.plans.subscribe.sync.monthly')),
+          findsNothing,
+        );
+      },
+    );
 
     testWidgets('GivenPlans_WhenEachLinkTapped_ThenItsPageIsOpened', (
       tester,

@@ -2,12 +2,20 @@
 /// local mode or signed out, the waiting view, and what went wrong.
 library;
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/format/supported_locales.dart';
+import '../../preferences/state/preferences_controller.dart';
+import '../state/billing_controller.dart';
 import '../state/data_move_controller.dart';
+import '../state/plans_controller.dart';
 import '../state/subscribe_controller.dart';
 import 'data_move_screens.dart';
+import 'plan_change.dart';
 import 'plans_screen.dart';
 
 class SubscribeFlow extends ConsumerStatefulWidget {
@@ -76,8 +84,45 @@ class _SubscribeFlowState extends ConsumerState<SubscribeFlow> {
         // Called synchronously from the tap: the controller begins the
         // checkout tab before anything is awaited.
         onSubscribe: controller.subscribe,
-        notice: _notice(state),
+        // A subscriber's Change (UC-49 AF-05): FR-BL-09's confirmation, as
+        // Settings → Billing asks it.
+        onChange: (plan, period) => unawaited(
+          changePlanConfirmed(
+            context,
+            ref,
+            opened: switch (ref.read(plansProvider).value) {
+              PlansShown(:final subscription) => subscription,
+              _ => null,
+            },
+            plan: plan,
+            period: period,
+          ),
+        ),
+        notice:
+            _changeNotice(ref.watch(billingControllerProvider)) ??
+            _notice(state),
       ),
+    };
+  }
+
+  /// What a plan change from here did, while it is the latest thing said.
+  Widget? _changeNotice(BillingActionState action) {
+    final tag = SupportedLocales.tagOf(ref.watch(preferencesProvider).locale);
+    String date(DateTime at) => DateFormat.yMMMd(tag).format(at.toLocal());
+    return switch (action) {
+      BillingWorking() => const LinearProgressIndicator(
+        key: Key('billing.plans.changing'),
+      ),
+      BillingChanged(:final plan, :final period, :final change) => Text(
+        planChangedText(plan, period, change, date),
+        key: const Key('billing.plans.changed'),
+      ),
+      BillingRefused(:final message) => Text(
+        message,
+        key: const Key('billing.plans.changeError'),
+        style: TextStyle(color: Theme.of(context).colorScheme.error),
+      ),
+      _ => null,
     };
   }
 

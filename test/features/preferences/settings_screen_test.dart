@@ -61,6 +61,27 @@ class _SignedInConnected extends SessionController {
   );
 }
 
+class _Session extends SessionController {
+  _Session(this.session);
+
+  final SessionState session;
+
+  @override
+  SessionState build() => session;
+}
+
+const _localOwner = SignedIn(
+  role: Role.accountOwner,
+  mode: AppMode.local,
+  subjectReference: 'local',
+);
+
+const _administrator = SignedIn(
+  role: Role.instanceAdministrator,
+  mode: AppMode.connected,
+  subjectReference: 'admin',
+);
+
 Future<ProviderContainer> pumpSettings(
   WidgetTester tester, {
   PreferencesStore? store,
@@ -68,6 +89,7 @@ Future<ProviderContainer> pumpSettings(
   bool Function()? paymentsNow,
   bool subscribed = false,
   bool signedInThroughHeimdall = false,
+  SessionState? session,
   List<Override> overrides = const [],
   Result<List<SupportedCurrency>> currencies = const Success([
     SupportedCurrency(code: 'USD', name: 'US Dollar', minorUnitDigits: 2),
@@ -103,7 +125,9 @@ Future<ProviderContainer> pumpSettings(
               )
             : null,
       ),
-      if (signedInThroughHeimdall)
+      if (session != null)
+        sessionProvider.overrideWith(() => _Session(session))
+      else if (signedInThroughHeimdall)
         sessionProvider.overrideWith(_SignedInConnected.new),
       currencyRepositoryProvider.overrideWithValue(_Currencies(currencies)),
       ...overrides,
@@ -196,9 +220,23 @@ void main() {
     testWidgets('Given payments are on and no subscription '
         'When settings is shown '
         'Then Plans is offered (UC-49)', (tester) async {
-      await pumpSettings(tester, paymentsEnabled: true);
+      await pumpSettings(tester, paymentsEnabled: true, session: _localOwner);
 
+      // In local mode too: the plans of the build's instance (FR-BL-01).
       expect(find.byKey(const Key('settings.plans')), findsOneWidget);
+      expect(find.byKey(const Key('settings.billing')), findsNothing);
+    });
+
+    testWidgets('GivenAdministrator_WhenPaymentsOn_ThenNeitherPlansNorBilling '
+        '(FR-BL-08)', (tester) async {
+      await pumpSettings(
+        tester,
+        paymentsEnabled: true,
+        session: _administrator,
+      );
+
+      expect(find.byKey(const Key('settings.plans')), findsNothing);
+      expect(find.byKey(const Key('settings.billing')), findsNothing);
     });
 
     testWidgets('Given payments are off '
