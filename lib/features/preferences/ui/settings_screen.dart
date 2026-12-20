@@ -14,6 +14,8 @@ import '../../../core/format/supported_locales.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
 import '../../../shared/widgets/money_text.dart';
+import '../../billing/data/billing_repository.dart';
+import '../../billing/state/plans_controller.dart';
 import '../../session/ui/sign_out_action.dart';
 import '../state/currency_providers.dart';
 import '../state/preferences_controller.dart';
@@ -41,6 +43,12 @@ class SettingsScreen extends ConsumerWidget {
           SignedIn(role: Role.accountOwner) => true,
           _ => false,
         };
+
+    // FR-BL-02: nothing about plans unless the instance takes payments, and
+    // no entry for someone whose subscription already admits the server.
+    final offersPlans =
+        (ref.watch(offerProvider).value?.paymentsEnabled ?? false) &&
+        !(ref.watch(ownSubscriptionProvider).value?.admitsServer ?? false);
 
     return Scaffold(
       appBar: AppBar(
@@ -162,6 +170,18 @@ class SettingsScreen extends ConsumerWidget {
               subtitle: const Text('A second step when you sign in'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => context.push<void>(Routes.twoFactorSettings),
+            ),
+          ],
+
+          if (offersPlans) ...[
+            const Divider(),
+            ListTile(
+              key: const Key('settings.plans'),
+              leading: const Icon(Icons.workspace_premium_outlined),
+              title: const Text('Plans'),
+              subtitle: const Text('What the paid plans add, and their prices'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push<void>(Routes.plans),
             ),
           ],
 

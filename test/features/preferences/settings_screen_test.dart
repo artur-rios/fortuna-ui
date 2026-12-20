@@ -5,6 +5,10 @@ import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
+import 'package:fortuna_ui/features/billing/data/billing_repository.dart';
+import 'package:fortuna_ui/features/billing/domain/plans.dart';
+import 'package:fortuna_ui/features/billing/domain/subscription.dart';
+import 'package:fortuna_ui/features/billing/state/plans_controller.dart';
 import 'package:fortuna_ui/features/preferences/data/currency_repository.dart';
 import 'package:fortuna_ui/features/preferences/state/preferences_controller.dart';
 import 'package:fortuna_ui/features/preferences/ui/settings_screen.dart';
@@ -35,6 +39,8 @@ class _UnwritableStore implements PreferencesStore {
 Future<ProviderContainer> pumpSettings(
   WidgetTester tester, {
   PreferencesStore? store,
+  bool paymentsEnabled = false,
+  bool subscribed = false,
   Result<List<SupportedCurrency>> currencies = const Success([
     SupportedCurrency(code: 'USD', name: 'US Dollar', minorUnitDigits: 2),
     SupportedCurrency(code: 'BRL', name: 'Brazilian Real', minorUnitDigits: 2),
@@ -52,6 +58,20 @@ Future<ProviderContainer> pumpSettings(
         store ?? InMemoryPreferencesStore(),
       ),
       tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+      offerProvider.overrideWith(
+        (ref) => ServerOffer(paymentsEnabled: paymentsEnabled, plans: const []),
+      ),
+      ownSubscriptionProvider.overrideWith(
+        (ref) => subscribed
+            ? const SubscriptionStatus(
+                admitsServer: true,
+                holdsData: true,
+                cancelsAtPeriodEnd: false,
+                connections: 0,
+                attachmentBytes: 0,
+              )
+            : null,
+      ),
       currencyRepositoryProvider.overrideWithValue(_Currencies(currencies)),
     ],
   );
@@ -137,6 +157,30 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('could not be saved'), findsOneWidget);
+    });
+
+    testWidgets('Given payments are on and no subscription '
+        'When settings is shown '
+        'Then Plans is offered (UC-49)', (tester) async {
+      await pumpSettings(tester, paymentsEnabled: true);
+
+      expect(find.byKey(const Key('settings.plans')), findsOneWidget);
+    });
+
+    testWidgets('Given payments are off '
+        'When settings is shown '
+        'Then there is no Plans entry (FR-BL-02)', (tester) async {
+      await pumpSettings(tester);
+
+      expect(find.byKey(const Key('settings.plans')), findsNothing);
+    });
+
+    testWidgets('Given a subscription that admits the server '
+        'When settings is shown '
+        'Then there is no Plans entry', (tester) async {
+      await pumpSettings(tester, paymentsEnabled: true, subscribed: true);
+
+      expect(find.byKey(const Key('settings.plans')), findsNothing);
     });
   });
 }

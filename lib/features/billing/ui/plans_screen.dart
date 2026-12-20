@@ -1,0 +1,336 @@
+/// The plans and their prices (UC-49, FR-BL-03).
+library;
+
+import 'dart:async';
+
+import 'package:decimal/decimal.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../core/format/money.dart';
+import '../../../core/format/money_formatter.dart';
+import '../../../core/format/supported_locales.dart';
+import '../../../core/navigation/external_page_opener.dart';
+import '../../../core/session/session.dart';
+import '../../../core/session/session_controller.dart';
+import '../../preferences/state/preferences_controller.dart';
+import '../../session/ui/sign_out_action.dart';
+import '../domain/plans.dart';
+import '../domain/public_pages.dart';
+import '../domain/subscription.dart';
+import '../state/plans_controller.dart';
+
+/// What a plan's button does for a plan and a period.
+typedef PlanChoice = void Function(PlanId plan, BillingPeriod period);
+
+const _priceAtCheckout = 'Price at checkout';
+
+class PlansScreen extends ConsumerWidget {
+  /// [onSubscribe] is wired by UC-50 (Task 6) and [onChange] by UC-51
+  /// (Task 8); until then the buttons do nothing.
+  const PlansScreen({this.onSubscribe, this.onChange, super.key});
+
+  final PlanChoice? onSubscribe;
+  final PlanChoice? onChange;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(plansProvider);
+    // Plans is read signed in or not (FR-BL-03), so the session's actions
+    // are offered only where there is a session.
+    final signedIn = ref.watch(sessionProvider) is SignedIn;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Plans'),
+        actions: signedIn ? const [SignOutAction()] : null,
+      ),
+      body: state.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        // The provider folds every failure into a state; this is a bug
+        // guard, not a path.
+        error: (error, _) => _Unreachable(
+          message: 'The plans could not be loaded.',
+          onRetry: () => ref.invalidate(plansProvider),
+        ),
+        data: (state) => switch (state) {
+          PlansNone() => const _NoPlans(),
+          PlansUnreachable(:final message) => _Unreachable(
+            message: message,
+            onRetry: () => ref.invalidate(plansProvider),
+          ),
+          PlansShown(:final offer, :final subscription) => _Plans(
+            offer: offer,
+            subscription: subscription,
+            onSubscribe: onSubscribe,
+            onChange: onChange,
+          ),
+        },
+      ),
+    );
+  }
+}
+
+class _NoPlans extends StatelessWidget {
+  const _NoPlans();
+
+  @override
+  Widget build(BuildContext context) => const Center(
+    child: Padding(
+      padding: EdgeInsets.all(24),
+      child: Text(
+        'This instance has no plans. Every feature is free.',
+        key: Key('billing.plans.none'),
+        textAlign: TextAlign.center,
+      ),
+    ),
+  );
+}
+
+class _Unreachable extends StatelessWidget {
+  const _Unreachable({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            message,
+            key: const Key('billing.plans.unreachable'),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 16),
+          FilledButton(
+            key: const Key('billing.plans.retry'),
+            onPressed: onRetry,
+            child: const Text('Try again'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _Plans extends ConsumerWidget {
+  const _Plans({
+    required this.offer,
+    required this.subscription,
+    required this.onSubscribe,
+    required this.onChange,
+  });
+
+  final ServerOffer offer;
+  final SubscriptionStatus? subscription;
+  final PlanChoice? onSubscribe;
+  final PlanChoice? onChange;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final locale = ref.watch(preferencesProvider).locale;
+    final theme = Theme.of(context);
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 640),
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Text(
+              'Everything else in Fortuna is free on this device.',
+              style: theme.textTheme.titleMedium,
+            ),
+            const SizedBox(height: 4),
+            const Text('There is no free trial.'),
+            const Text("An account on Fortuna's server needs an invitation."),
+            const SizedBox(height: 16),
+            for (final plan in offer.plans)
+              _PlanCard(
+                plan: plan,
+                locale: locale,
+                current: subscription?.plan == plan.plan,
+                currentPeriod: subscription?.period,
+                subscribed: subscription != null,
+                onSubscribe: onSubscribe,
+                onChange: onChange,
+              ),
+            const SizedBox(height: 8),
+            const _Links(),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PlanCard extends StatelessWidget {
+  const _PlanCard({
+    required this.plan,
+    required this.locale,
+    required this.current,
+    required this.currentPeriod,
+    required this.subscribed,
+    required this.onSubscribe,
+    required this.onChange,
+  });
+
+  final PlanOffer plan;
+  final Locale locale;
+  final bool current;
+  final BillingPeriod? currentPeriod;
+  final bool subscribed;
+  final PlanChoice? onSubscribe;
+  final PlanChoice? onChange;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final id = plan.plan.name;
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _name(plan.plan),
+                    style: theme.textTheme.titleLarge,
+                  ),
+                ),
+                if (current)
+                  Chip(
+                    key: Key('billing.plans.current.$id'),
+                    label: const Text('Your plan'),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(_allowance(plan)),
+            const SizedBox(height: 12),
+            for (final period in BillingPeriod.values)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${_periodName(period)}: '
+                        '${_price(plan.prices[period], locale)}',
+                        key: Key('billing.plans.price.$id.${period.name}'),
+                      ),
+                    ),
+                    if (subscribed)
+                      OutlinedButton(
+                        key: Key('billing.plans.change.$id.${period.name}'),
+                        // The plan and period already held change nothing.
+                        onPressed: current && currentPeriod == period
+                            ? null
+                            : () => onChange?.call(plan.plan, period),
+                        child: const Text('Change'),
+                      )
+                    else
+                      FilledButton(
+                        key: Key('billing.plans.subscribe.$id.${period.name}'),
+                        onPressed: () => onSubscribe?.call(plan.plan, period),
+                        child: const Text('Subscribe'),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Links extends ConsumerWidget {
+  const _Links();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    void open(String page) {
+      // Begun in the click handler, as a browser requires.
+      final pending = ref.read(externalPageOpenerProvider).begin();
+      unawaited(pending.open(Uri.parse(page)));
+    }
+
+    Widget link(String name, String label, String page) => TextButton(
+      key: Key('billing.plans.link.$name'),
+      onPressed: () => open(page),
+      child: Text(label),
+    );
+
+    return Wrap(
+      alignment: WrapAlignment.center,
+      children: [
+        link('features', 'Features', PublicPages.features),
+        link('plans', 'Prices', PublicPages.plans),
+        link('terms', 'Terms', PublicPages.terms),
+        link('refund', 'Refund policy', PublicPages.refundPolicy),
+        link('privacy', 'Privacy', PublicPages.privacy),
+      ],
+    );
+  }
+}
+
+String _name(PlanId plan) => switch (plan) {
+  PlanId.sync => 'Sync',
+  PlanId.syncOpenFinance => 'Sync + Open Finance',
+};
+
+String _periodName(BillingPeriod period) => switch (period) {
+  BillingPeriod.monthly => 'Monthly',
+  BillingPeriod.yearly => 'Yearly',
+};
+
+String _allowance(PlanOffer plan) {
+  final base =
+      'Your data on the server, synced between your devices, with '
+      '${_bytes(plan.attachmentBytes)} of attachments.';
+  return plan.plan == PlanId.syncOpenFinance
+      ? '$base Open Finance, with up to ${plan.connections} bank '
+            'connections.'
+      : base;
+}
+
+String _bytes(int bytes) {
+  const gb = 1024 * 1024 * 1024;
+  const mb = 1024 * 1024;
+  if (bytes >= gb && bytes % gb == 0) return '${bytes ~/ gb} GB';
+  return '${(bytes / mb).round()} MB';
+}
+
+/// The price in the locale's currency (BRL for Portuguese, otherwise USD),
+/// the other currency when it is the only one listed, or "Price at
+/// checkout". Amounts are minor units, shown through the money formatter.
+String _price(List<PlanPrice>? prices, Locale locale) {
+  if (prices == null || prices.isEmpty) return _priceAtCheckout;
+  final wanted = locale.languageCode == 'pt' ? 'BRL' : 'USD';
+  final price = prices.firstWhere(
+    (price) => price.currencyCode == wanted,
+    orElse: () => prices.first,
+  );
+  final digits =
+      NumberFormat.simpleCurrency(
+        locale: SupportedLocales.tagOf(locale),
+        name: price.currencyCode,
+      ).decimalDigits ??
+      2;
+  final money = Money(
+    amount: Decimal.fromBigInt(BigInt.from(price.minorUnits)).shift(-digits),
+    currencyCode: price.currencyCode,
+  );
+  return MoneyFormatter(SupportedLocales.tagOf(locale)).format(money);
+}

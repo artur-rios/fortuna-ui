@@ -7,6 +7,8 @@ import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/web/storage_safety.dart';
+import 'package:fortuna_ui/features/billing/data/billing_repository.dart';
+import 'package:fortuna_ui/features/billing/domain/plans.dart';
 import 'package:fortuna_ui/features/setup/data/instance_probe.dart';
 import 'package:fortuna_ui/features/setup/ui/setup_screen.dart';
 import 'package:material_ui/material_ui.dart';
@@ -58,13 +60,15 @@ Future<void> pumpSetup(
   CoreLibraryAvailability core = CoreLibraryAvailability.unsupportedPlatform,
   PreferencesStore? preferences,
   bool isWeb = false,
+  String apiBaseUrl = '',
+  bool paymentsEnabled = false,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         appConfigProvider.overrideWithValue(
-          const AppConfig(
-            apiBaseUrl: '',
+          AppConfig(
+            apiBaseUrl: apiBaseUrl,
             googleClientId: '',
             transport: Transport.http,
             databasePath: '',
@@ -76,6 +80,10 @@ Future<void> pumpSetup(
         coreLibraryProbeProvider.overrideWithValue(FixedCoreLibraryProbe(core)),
         instanceProbeProvider.overrideWithValue(probe),
         isWebProvider.overrideWithValue(isWeb),
+        offerProvider.overrideWith(
+          (ref) =>
+              ServerOffer(paymentsEnabled: paymentsEnabled, plans: const []),
+        ),
       ],
       child: const MaterialApp(home: SetupScreen()),
     ),
@@ -85,6 +93,44 @@ Future<void> pumpSetup(
 
 void main() {
   group('SetupScreen', () {
+    testWidgets('Given a default instance that takes payments '
+        'When setup is shown '
+        'Then See plans is offered (UC-49)', (tester) async {
+      await pumpSetup(
+        tester,
+        probe: FakeProbe((_) => reachable()),
+        apiBaseUrl: 'https://fortuna.example',
+        paymentsEnabled: true,
+      );
+
+      expect(find.byKey(const Key('setup.plans')), findsOneWidget);
+      expect(find.text('See plans'), findsOneWidget);
+    });
+
+    testWidgets('Given a default instance with payments off '
+        'When setup is shown '
+        'Then See plans is not offered (FR-BL-02)', (tester) async {
+      await pumpSetup(
+        tester,
+        probe: FakeProbe((_) => reachable()),
+        apiBaseUrl: 'https://fortuna.example',
+      );
+
+      expect(find.byKey(const Key('setup.plans')), findsNothing);
+    });
+
+    testWidgets('Given a build with no default instance '
+        'When setup is shown '
+        'Then See plans is not offered (UC-49 AF-04)', (tester) async {
+      await pumpSetup(
+        tester,
+        probe: FakeProbe((_) => reachable()),
+        paymentsEnabled: true,
+      );
+
+      expect(find.byKey(const Key('setup.plans')), findsNothing);
+    });
+
     testWidgets('Given the screen is shown '
         'When it settles '
         'Then the address field and the connect action are offered', (
