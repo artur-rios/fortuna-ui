@@ -195,6 +195,11 @@ const coreRoutes = <CoreRoute>[
   ),
   CoreRoute(
     'GET',
+    '/api/me/data-import/{jobId}',
+    'fortuna_api_me_data_import_by_job_id_get',
+  ),
+  CoreRoute(
+    'GET',
     '/api/projections/cash-flow',
     'fortuna_api_projections_cash_flow_get',
   ),
@@ -330,6 +335,7 @@ const coreRoutes = <CoreRoute>[
     'fortuna_api_local_accounts_recovery_codes_regenerate_post',
   ),
   CoreRoute('POST', '/api/me/data-export', 'fortuna_api_me_data_export_post'),
+  CoreRoute('POST', '/api/me/data-import', 'fortuna_api_me_data_import_post'),
   CoreRoute('POST', '/api/me/erasure', 'fortuna_api_me_erasure_post'),
   CoreRoute(
     'POST',

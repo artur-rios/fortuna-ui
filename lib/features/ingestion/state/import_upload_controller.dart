@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
 
 import '../../../core/result/result.dart';
+import '../../billing/state/billing_refusals.dart';
 import '../data/file_picker_service.dart';
 import '../data/import_upload_repository.dart';
 import 'import_job_providers.dart';
@@ -143,14 +144,19 @@ class ImportUploadController extends Notifier<ImportState> {
         ref.invalidate(importJobsProvider);
         state = ImportStarted(value);
 
-      case Failure<String>(:final message, :final kind):
+      case final Failure<String> failure:
+        // UC-52 AF-05: full attachment storage is told by its code, with the
+        // bytes; the same file would be refused the same way.
+        final refusal = await ref.read(billingRefusalProvider)(failure);
+        if (!ref.mounted) return;
         // AF-04, AF-05. No partial import is claimed, and the file is kept so
         // the same one can be sent again — unless nothing could ever take it.
         state = ImportFailed(
           upload: upload,
           request: request,
-          reason: message,
-          canRetry: kind != FailureKind.unavailableOffline,
+          reason: refusal?.text ?? failure.message,
+          canRetry:
+              refusal == null && failure.kind != FailureKind.unavailableOffline,
         );
     }
   }

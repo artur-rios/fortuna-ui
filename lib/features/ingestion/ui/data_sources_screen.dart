@@ -16,6 +16,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../billing/ui/refusal_action.dart';
 import '../../privacy/data/consent_repository.dart';
 import '../../privacy/state/consent_controller.dart';
 import '../data/data_source_repository.dart';
@@ -502,6 +503,11 @@ class _ConnectDialogState extends ConsumerState<_ConnectDialog> {
                 style: TextStyle(color: theme.colorScheme.error),
               ),
               // AF-05: retry where retrying could plausibly help.
+              if (failed.action case final action?)
+                RefusalActionButton(
+                  action: action,
+                  beforeSeePlans: () => Navigator.of(context).pop(),
+                ),
               if (failed.isRetryable) ...[
                 const SizedBox(height: 8),
                 OutlinedButton(

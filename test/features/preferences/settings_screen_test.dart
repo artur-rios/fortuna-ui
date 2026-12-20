@@ -1,10 +1,17 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/result/result.dart';
+import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
+import 'package:fortuna_ui/features/billing/data/billing_repository.dart';
+import 'package:fortuna_ui/features/billing/domain/plans.dart';
+import 'package:fortuna_ui/features/billing/domain/subscription.dart';
+import 'package:fortuna_ui/features/billing/state/plans_controller.dart';
+import 'package:fortuna_ui/features/billing/state/subscription_watch.dart';
 import 'package:fortuna_ui/features/preferences/data/currency_repository.dart';
 import 'package:fortuna_ui/features/preferences/state/preferences_controller.dart';
 import 'package:fortuna_ui/features/preferences/ui/settings_screen.dart';
@@ -32,9 +39,58 @@ class _UnwritableStore implements PreferencesStore {
       throw StateError('unavailable');
 }
 
+class _Subscriptions extends Fake implements BillingRepository {
+  @override
+  Future<Result<SubscriptionStatus>> subscription() async => const Success(
+    SubscriptionStatus(
+      admitsServer: true,
+      holdsData: true,
+      cancelsAtPeriodEnd: false,
+      connections: 0,
+      attachmentBytes: 0,
+    ),
+  );
+}
+
+class _SignedInConnected extends SessionController {
+  @override
+  SessionState build() => const SignedIn(
+    role: Role.accountOwner,
+    mode: AppMode.connected,
+    subjectReference: 'subject',
+  );
+}
+
+class _Session extends SessionController {
+  _Session(this.session);
+
+  final SessionState session;
+
+  @override
+  SessionState build() => session;
+}
+
+const _localOwner = SignedIn(
+  role: Role.accountOwner,
+  mode: AppMode.local,
+  subjectReference: 'local',
+);
+
+const _administrator = SignedIn(
+  role: Role.instanceAdministrator,
+  mode: AppMode.connected,
+  subjectReference: 'admin',
+);
+
 Future<ProviderContainer> pumpSettings(
   WidgetTester tester, {
   PreferencesStore? store,
+  bool paymentsEnabled = false,
+  bool Function()? paymentsNow,
+  bool subscribed = false,
+  bool signedInThroughHeimdall = false,
+  SessionState? session,
+  List<Override> overrides = const [],
   Result<List<SupportedCurrency>> currencies = const Success([
     SupportedCurrency(code: 'USD', name: 'US Dollar', minorUnitDigits: 2),
     SupportedCurrency(code: 'BRL', name: 'Brazilian Real', minorUnitDigits: 2),
@@ -52,7 +108,29 @@ Future<ProviderContainer> pumpSettings(
         store ?? InMemoryPreferencesStore(),
       ),
       tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+      offerProvider.overrideWith(
+        (ref) => ServerOffer(
+          paymentsEnabled: paymentsNow?.call() ?? paymentsEnabled,
+          plans: const [],
+        ),
+      ),
+      ownSubscriptionProvider.overrideWith(
+        (ref) => subscribed
+            ? const SubscriptionStatus(
+                admitsServer: true,
+                holdsData: true,
+                cancelsAtPeriodEnd: false,
+                connections: 0,
+                attachmentBytes: 0,
+              )
+            : null,
+      ),
+      if (session != null)
+        sessionProvider.overrideWith(() => _Session(session))
+      else if (signedInThroughHeimdall)
+        sessionProvider.overrideWith(_SignedInConnected.new),
       currencyRepositoryProvider.overrideWithValue(_Currencies(currencies)),
+      ...overrides,
     ],
   );
   addTearDown(container.dispose);
@@ -138,5 +216,95 @@ void main() {
 
       expect(find.textContaining('could not be saved'), findsOneWidget);
     });
+
+    testWidgets('Given payments are on and no subscription '
+        'When settings is shown '
+        'Then Plans is offered (UC-49)', (tester) async {
+      await pumpSettings(tester, paymentsEnabled: true, session: _localOwner);
+
+      // In local mode too: the plans of the build's instance (FR-BL-01).
+      expect(find.byKey(const Key('settings.plans')), findsOneWidget);
+      expect(find.byKey(const Key('settings.billing')), findsNothing);
+    });
+
+    testWidgets('GivenAdministrator_WhenPaymentsOn_ThenNeitherPlansNorBilling '
+        '(FR-BL-08)', (tester) async {
+      await pumpSettings(
+        tester,
+        paymentsEnabled: true,
+        session: _administrator,
+      );
+
+      expect(find.byKey(const Key('settings.plans')), findsNothing);
+      expect(find.byKey(const Key('settings.billing')), findsNothing);
+    });
+
+    testWidgets('Given payments are off '
+        'When settings is shown '
+        'Then there is no Plans entry (FR-BL-02)', (tester) async {
+      await pumpSettings(tester);
+
+      expect(find.byKey(const Key('settings.plans')), findsNothing);
+    });
+
+    testWidgets('Given a subscription that admits the server '
+        'When settings is shown '
+        'Then there is no Plans entry', (tester) async {
+      await pumpSettings(tester, paymentsEnabled: true, subscribed: true);
+
+      expect(find.byKey(const Key('settings.plans')), findsNothing);
+    });
+
+    testWidgets('GivenPaymentsTurnedOffWhileOpen_WhenWatchReadsAgain_Then'
+        'PlansEntryAndBillingSectionGone (Review Focus 5)', (tester) async {
+      var paymentsOn = true;
+      final container = await pumpSettings(
+        tester,
+        paymentsEnabled: true,
+        signedInThroughHeimdall: true,
+        paymentsNow: () => paymentsOn,
+        overrides: [
+          billingRepositoryProvider.overrideWithValue(_Subscriptions()),
+        ],
+      );
+      container.listen(subscriptionWatchProvider, (_, _) {});
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('settings.plans')), findsOneWidget);
+      expect(find.byKey(const Key('settings.billing')), findsOneWidget);
+
+      paymentsOn = false;
+      container.invalidate(subscriptionWatchProvider);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('settings.plans')), findsNothing);
+      expect(find.byKey(const Key('settings.billing')), findsNothing);
+    });
+
+    testWidgets('GivenSignedInThroughHeimdallWithPaymentsOn_WhenShown_'
+        'ThenBillingSection (UC-51)', (tester) async {
+      await pumpSettings(
+        tester,
+        paymentsEnabled: true,
+        subscribed: true,
+        signedInThroughHeimdall: true,
+      );
+
+      expect(find.byKey(const Key('settings.billing')), findsOneWidget);
+    });
+
+    testWidgets(
+      'GivenPaymentsOffOrNotSignedIn_WhenShown_ThenNoBillingSection',
+      (tester) async {
+        await pumpSettings(
+          tester,
+          paymentsEnabled: false,
+          signedInThroughHeimdall: true,
+        );
+        expect(find.byKey(const Key('settings.billing')), findsNothing);
+
+        await pumpSettings(tester, paymentsEnabled: true);
+        expect(find.byKey(const Key('settings.billing')), findsNothing);
+      },
+    );
   });
 }

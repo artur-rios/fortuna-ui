@@ -195,6 +195,42 @@ const _signedIn = SignedIn(
 );
 
 void main() {
+  group('A 402 and the subscription (UC-52)', () {
+    Future<List<void>> signalsFor(String path, int status) async {
+      final signals = <void>[];
+      final dio =
+          ApiClientFactory(
+              baseUrl: 'https://fortuna.example',
+              tokenStore: InMemoryTokenStore(),
+              onPaymentRequired: () => signals.add(null),
+            ).create()
+            ..httpClientAdapter = CapturingHttpAdapter(
+              refusal('Refused.'),
+              status: status,
+            );
+      await failureOf(() => dio.get<Object?>(path));
+      return signals;
+    }
+
+    test(
+      'GivenA402_WhenAnythingIsRead_ThenTheSubscriptionIsToldToRead',
+      () async {
+        expect(await signalsFor('/api/transactions', 402), hasLength(1));
+      },
+    );
+
+    test(
+      'GivenA402OnTheSubscriptionRead_WhenAnswered_ThenNotToldToReadAgain',
+      () async {
+        expect(await signalsFor('/api/subscription', 402), isEmpty);
+      },
+    );
+
+    test('GivenAnotherRefusal_WhenAnswered_ThenNotTold', () async {
+      expect(await signalsFor('/api/transactions', 409), isEmpty);
+    });
+  });
+
   group('A 401 and the session (FR-SE-19)', () {
     test('Given the sign-up reads the mode and checks a code '
         'When their routes are looked up '
@@ -266,6 +302,29 @@ void main() {
   });
 
   group('failureFromDioException', () {
+    test(
+      'Given the core answers 413 with a code '
+      'When the failure is read '
+      'Then it is tooLarge with the code and details, as over HTTP',
+      () async {
+        final body = jsonEncode({
+          'data': {'code': 'attachment-quota', 'storedBytes': 1073741000},
+          'messages': <String>[],
+          'errors': ['The storage is full.'],
+          'success': false,
+        });
+        final overFfi = ffiDio(
+          CapturingDispatcher(CoreResponse(status: 413, body: body)),
+        );
+
+        final failure = await failureOf(() => overFfi.get<void>('/api/tags'));
+
+        expect(failure.kind, FailureKind.tooLarge);
+        expect(failure.code, 'attachment-quota');
+        expect(failure.details['storedBytes'], 1073741000);
+      },
+    );
+
     test('Given the API refuses with its reason in errors '
         'When the failure is read '
         "Then the API's own reason is what the user sees (FR-DA-14, "

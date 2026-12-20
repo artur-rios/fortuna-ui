@@ -7,6 +7,7 @@ library;
 
 import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/app/entry_location.dart';
 import 'package:fortuna_ui/app/navigation_shell.dart';
@@ -32,8 +33,16 @@ import 'package:fortuna_ui/features/auth/ui/local_recovery_screen.dart';
 import 'package:fortuna_ui/features/auth/ui/local_sign_in_screen.dart';
 import 'package:fortuna_ui/features/auth/ui/sign_in_screen.dart';
 import 'package:fortuna_ui/features/auth/ui/two_factor_screen.dart';
+import 'package:fortuna_ui/features/billing/data/billing_repository.dart';
+import 'package:fortuna_ui/features/billing/data/data_import_repository.dart';
+import 'package:fortuna_ui/features/billing/data/local_core_session.dart';
+import 'package:fortuna_ui/features/billing/domain/plans.dart';
+import 'package:fortuna_ui/features/billing/domain/subscription.dart';
+import 'package:fortuna_ui/features/billing/state/data_move_controller.dart';
+import 'package:fortuna_ui/features/billing/ui/plans_screen.dart';
 import 'package:fortuna_ui/features/insight/ui/projections_screen.dart';
 import 'package:fortuna_ui/features/preferences/data/currency_repository.dart';
+import 'package:fortuna_ui/features/preferences/ui/settings_screen.dart';
 import 'package:fortuna_ui/features/recurring/ui/recurring_screen.dart';
 import 'package:fortuna_ui/features/setup/data/instance_probe.dart';
 import 'package:fortuna_ui/features/setup/ui/setup_screen.dart';
@@ -47,6 +56,8 @@ import '../features/auth/sign_in_controller_test.dart'
     show FakeCredentials, tokenFor;
 import '../features/auth/sign_up_controller_test.dart' show inMode;
 import '../features/auth/two_factor_test.dart' show FakeTwoFactor;
+import '../features/billing/support/data_move_rig.dart'
+    show FakeBilling, FakeCore, FakeServerImports, serverSubject;
 import '../support/fake_document_navigator.dart';
 
 class _Health implements HealthRepository {
@@ -100,9 +111,11 @@ Future<(ProviderContainer, GoRouter)> pumpApp(
   InstanceProbe? instanceProbe,
   PreferencesStore? preferences,
   CoreLibraryAvailability? core,
+  List<Override> extra = const [],
 }) async {
   final container = ProviderContainer(
     overrides: [
+      ...extra,
       if (openedAt != null)
         entryLocationProvider.overrideWithValue(EntryLocation.opened(openedAt)),
       appConfigProvider.overrideWithValue(
@@ -434,6 +447,26 @@ void main() {
 
       expect(locationOf(router), Routes.signUp);
       expect(history.entries, [Routes.signUp]);
+    });
+
+    testWidgets('Given sign-up opened from Plans '
+        'When its Sign in link is chosen '
+        'Then sign-in carries the destination back to Plans (UC-50 AF-01)', (
+      tester,
+    ) async {
+      final (_, router) = await pumpApp(
+        tester,
+        at: '${Routes.signUp}?${Routes.destinationParameter}=${Routes.plans}',
+      );
+
+      await tester.ensureVisible(find.byKey(const Key('signUp.signIn')));
+      await tester.tap(find.byKey(const Key('signUp.signIn')));
+      await tester.pumpAndSettle();
+
+      expect(
+        locationOf(router),
+        '${Routes.signIn}?${Routes.destinationParameter}=%2Fplans',
+      );
     });
 
     testWidgets('Given a signed-in owner '
@@ -1205,4 +1238,112 @@ void main() {
       expect(find.byType(RecurringScreen), findsOneWidget);
     });
   });
+
+  group("Moneta's return pages (FR-BL-07)", () {
+    testWidgets('Given a signed-in browser whose account is offered the move '
+        'up When Moneta returns it to /billing/subscribed Then the return '
+        'page shows and the core is not opened', (tester) async {
+      final billing = FakeBilling()
+        ..status = const Success(
+          SubscriptionStatus(
+            admitsServer: true,
+            holdsData: false,
+            cancelsAtPeriodEnd: false,
+            connections: 0,
+            attachmentBytes: 0,
+          ),
+        );
+      final core = FakeCore([]);
+
+      final (_, router) = await pumpApp(
+        tester,
+        session: const SignedIn(
+          role: Role.accountOwner,
+          mode: AppMode.connected,
+          subjectReference: serverSubject,
+        ),
+        at: Routes.billingSubscribed,
+        core: CoreLibraryAvailability.available,
+        extra: [
+          billingRepositoryProvider.overrideWithValue(billing),
+          localCoreSessionOpenerProvider.overrideWithValue(core.open),
+        ],
+      );
+
+      expect(locationOf(router), Routes.billingSubscribed);
+      expect(
+        tester.widget<Text>(find.byKey(const Key('billing.return.text'))).data,
+        'Payment received. Go back to Fortuna to continue.',
+      );
+      expect(find.byKey(const Key('billing.move.offer')), findsNothing);
+      expect(core.opens, 0, reason: 'the first tab keeps the core');
+      expect(billing.reads, 0, reason: 'a return page reads nothing');
+
+      // The tab that subscribed is offered the move up as before.
+      router.go(Routes.home);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('billing.move.moveUp')), findsOneWidget);
+    });
+  });
+
+  group('A move up whose end is unknown (FR-BL-14)', () {
+    testWidgets('Given a pending import whose job cannot be read '
+        'When Settings and then Plans are opened '
+        'Then both show, under the notice', (tester) async {
+      final preferences = InMemoryPreferencesStore();
+      await rememberPendingDataImport(
+        preferences,
+        'https://fortuna.example',
+        serverSubject,
+        'job-1',
+      );
+      final billing = _EndedBilling()
+        ..status = const Failure(
+          message: 'Your plan does not include the server.',
+          kind: FailureKind.paymentRequired,
+        );
+      final imports = FakeServerImports([])
+        ..job = const Failure(
+          message: 'Your plan does not include the server.',
+          kind: FailureKind.paymentRequired,
+        );
+
+      final (_, router) = await pumpApp(
+        tester,
+        session: const SignedIn(
+          role: Role.accountOwner,
+          mode: AppMode.connected,
+          subjectReference: serverSubject,
+        ),
+        at: Routes.settings,
+        preferences: preferences,
+        core: CoreLibraryAvailability.available,
+        extra: [
+          billingRepositoryProvider.overrideWithValue(billing),
+          dataImportRepositoryProvider.overrideWithValue(imports),
+        ],
+      );
+
+      expect(find.byKey(const Key('billing.move.pendingNotice')), findsOne);
+      expect(locationOf(router), Routes.settings);
+      expect(find.byType(SettingsScreen), findsOneWidget);
+
+      router.go(Routes.plans);
+      await tester.pumpAndSettle();
+
+      expect(locationOf(router), Routes.plans);
+      expect(find.byType(PlansScreen), findsOneWidget);
+      expect(find.byKey(const Key('billing.move.pendingNotice')), findsOne);
+      expect(find.byKey(const Key('billing.move.offer')), findsNothing);
+    });
+  });
+}
+
+/// A subscription that has ended: the offer cannot be read either here.
+class _EndedBilling extends FakeBilling {
+  @override
+  Future<Result<ServerOffer>> offer() async => const Failure(
+    message: 'The server could not be reached.',
+    kind: FailureKind.unreachable,
+  );
 }

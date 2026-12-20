@@ -600,5 +600,118 @@ void main() {
         Routes.transactions,
       );
     });
+
+    group('billing routes', () {
+      test('Given a signed-out visitor '
+          'When Plans is opened '
+          'Then it is admitted', () {
+        expect(
+          redirect(
+            instance: _configured,
+            session: const SignedOut(),
+            location: Routes.plans,
+          ),
+          isNull,
+        );
+      });
+
+      test('Given a signed-in owner '
+          'When Plans is opened '
+          'Then it is admitted and not sent home', () {
+        expect(
+          redirect(
+            instance: _configured,
+            session: _owner,
+            location: Routes.plans,
+          ),
+          isNull,
+        );
+      });
+
+      test('Given no instance is resolved '
+          'When Plans is opened '
+          'Then setup comes first', () {
+        expect(
+          redirect(
+            instance: _unconfigured,
+            session: const SignedOut(),
+            location: Routes.plans,
+          ),
+          Routes.setup,
+        );
+      });
+
+      test('Given no instance is resolved '
+          'When a return page is opened '
+          'Then it is admitted', () {
+        for (final location in [
+          Routes.billingSubscribed,
+          Routes.billingCheckoutClosed,
+          Routes.billingDone,
+        ]) {
+          expect(
+            redirect(
+              instance: _unconfigured,
+              session: const SignedOut(),
+              location: location,
+            ),
+            isNull,
+            reason: location,
+          );
+        }
+      });
+
+      test('Given an administrator '
+          'When Settings billing is opened '
+          'Then they are sent home', () {
+        expect(
+          redirect(
+            instance: _configured,
+            session: _admin,
+            location: Routes.settingsBilling,
+          ),
+          Routes.admin,
+        );
+      });
+
+      test('Given an owner '
+          'When Settings billing is opened '
+          'Then it is admitted', () {
+        expect(
+          redirect(
+            instance: _configured,
+            session: _owner,
+            location: Routes.settingsBilling,
+          ),
+          isNull,
+        );
+      });
+
+      test('Given an owner '
+          'When the administrators Users page is opened '
+          'Then they are sent home', () {
+        expect(
+          redirect(
+            instance: _configured,
+            session: _owner,
+            location: Routes.adminUsers,
+          ),
+          Routes.home,
+        );
+      });
+
+      test('Given an administrator '
+          'When the Users page is opened '
+          'Then it is admitted', () {
+        expect(
+          redirect(
+            instance: _configured,
+            session: _admin,
+            location: Routes.adminUsers,
+          ),
+          isNull,
+        );
+      });
+    });
   });
 }

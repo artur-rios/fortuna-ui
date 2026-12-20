@@ -308,6 +308,25 @@ void main() {
       expect(port.terminated, isTrue);
     });
 
+    test(
+      'GivenARunningWorker_WhenAbandoned_ThenTerminatedWithoutTheCoreShutdown',
+      () async {
+        final ports = FakePorts([ok]);
+        final dispatcher = WorkerCoreDispatcher(ports.open);
+        await dispatcher.call('fortuna_api_tags_get', '{}');
+
+        await dispatcher.abandon();
+
+        final port = ports.opened.single;
+        expect(port.symbols, isNot(contains('fortuna_shutdown')));
+        expect(port.terminated, isTrue);
+        await expectLater(
+          dispatcher.call('fortuna_api_tags_get', '{}'),
+          throwsKind(CoreUnavailableKind.unavailable),
+        );
+      },
+    );
+
     test('GivenAReplayThatFails_WhenCalled_ThenItThrowsUnavailable_AndTheNextCallTriesANewPort', () async {
       final ports = FakePorts([
         // The first worker initializes, then dies.

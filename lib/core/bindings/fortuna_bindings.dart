@@ -2076,6 +2076,59 @@ class FortunaBindings {
             )
           >();
 
+  int fortuna_api_me_data_import_by_job_id_get(
+    ffi.Pointer<ffi.Char> request_json,
+    ffi.Pointer<ffi.Pointer<ffi.Char>> response_json,
+  ) {
+    return _fortuna_api_me_data_import_by_job_id_get(
+      request_json,
+      response_json,
+    );
+  }
+
+  late final _fortuna_api_me_data_import_by_job_id_getPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+          )
+        >
+      >('fortuna_api_me_data_import_by_job_id_get');
+  late final _fortuna_api_me_data_import_by_job_id_get =
+      _fortuna_api_me_data_import_by_job_id_getPtr
+          .asFunction<
+            int Function(
+              ffi.Pointer<ffi.Char>,
+              ffi.Pointer<ffi.Pointer<ffi.Char>>,
+            )
+          >();
+
+  int fortuna_api_me_data_import_post(
+    ffi.Pointer<ffi.Char> request_json,
+    ffi.Pointer<ffi.Pointer<ffi.Char>> response_json,
+  ) {
+    return _fortuna_api_me_data_import_post(request_json, response_json);
+  }
+
+  late final _fortuna_api_me_data_import_postPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+          )
+        >
+      >('fortuna_api_me_data_import_post');
+  late final _fortuna_api_me_data_import_post =
+      _fortuna_api_me_data_import_postPtr
+          .asFunction<
+            int Function(
+              ffi.Pointer<ffi.Char>,
+              ffi.Pointer<ffi.Pointer<ffi.Char>>,
+            )
+          >();
+
   int fortuna_api_me_erasure_post(
     ffi.Pointer<ffi.Char> request_json,
     ffi.Pointer<ffi.Pointer<ffi.Char>> response_json,
@@ -3173,5 +3226,7 @@ const int FORTUNA_STATUS_NOT_IMPLEMENTED = 501;
 const int FORTUNA_STATUS_NOT_INITIALIZED = 503;
 
 const int FORTUNA_STATUS_OK = 200;
+
+const int FORTUNA_STATUS_PAYLOAD_TOO_LARGE = 413;
 
 const int FORTUNA_STATUS_UNAUTHORIZED = 401;

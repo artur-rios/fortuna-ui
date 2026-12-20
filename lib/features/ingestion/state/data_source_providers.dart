@@ -6,6 +6,8 @@ import 'package:meta/meta.dart';
 
 import '../../../core/result/result.dart';
 import '../../../core/session/session_teardown.dart';
+import '../../billing/domain/billing_refusal.dart';
+import '../../billing/state/billing_refusals.dart';
 import '../data/connection_repository.dart';
 import '../data/data_source_repository.dart';
 import 'connection_providers.dart';
@@ -81,9 +83,12 @@ final class ConsentMissing extends ConnectOutcome {
 /// `AF-05`, and every other refusal, in the API's own words.
 @immutable
 final class ConnectFailed extends ConnectOutcome {
-  const ConnectFailed(this.reason, {this.isRetryable = false});
+  const ConnectFailed(this.reason, {this.isRetryable = false, this.action});
 
   final String reason;
+
+  /// What a billing refusal offers (UC-52): *See plans*, for one.
+  final BillingRefusalAction? action;
 
   /// Whether trying again could plausibly help. An unreachable aggregator
   /// could; a malformed request could not.
@@ -116,7 +121,15 @@ class ConnectActions {
         _ref.invalidate(connectionsProvider);
         return Connected(value);
 
-      case Failure<Connection>(:final message, :final kind):
+      case final Failure<Connection> failure:
+        final message = failure.message;
+        final kind = failure.kind;
+        // UC-52: a billing refusal is told by its code, in fixed words.
+        final refusal = await _ref.read(billingRefusalProvider)(failure);
+        if (refusal != null) {
+          return ConnectFailed(refusal.text, action: refusal.action);
+        }
+
         // AF-03: a refusal that names a consent is answered with the
         // disclosure, not with an error the user cannot act on.
         if (kind == FailureKind.forbidden ||

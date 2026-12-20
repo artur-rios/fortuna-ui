@@ -501,4 +501,66 @@ void main() {
       expect(config.isOffline, isTrue);
     });
   });
+
+  group('InstanceConfigController.useDefaultInstance', () {
+    test('Given local mode and a build instance '
+        'When the default instance is used '
+        'Then only the two instance preferences change', () async {
+      final store = _OrderedStore();
+      final container = ProviderContainer(
+        overrides: [
+          appConfigProvider.overrideWithValue(
+            const AppConfig(
+              apiBaseUrl: 'https://build.example',
+              googleClientId: '',
+              transport: Transport.http,
+              databasePath: '',
+            ),
+          ),
+          preferencesStoreProvider.overrideWithValue(store),
+          coreLibraryProbeProvider.overrideWithValue(
+            const FixedCoreLibraryProbe(CoreLibraryAvailability.available),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final instances = container.read(instanceConfigProvider.notifier);
+      await instances.useLocalMode();
+      store.calls.clear();
+
+      await instances.useDefaultInstance();
+
+      expect(store.calls, ['remove instanceMode', 'remove instanceAddress']);
+      final config = container.read(instanceConfigProvider);
+      expect(config.mode, AppMode.connected);
+      expect(config.address, 'https://build.example');
+    });
+
+    test('Given a build with no default instance '
+        'When the default instance is used '
+        'Then it is refused and local mode stays', () async {
+      final container = ProviderContainer(
+        overrides: [
+          appConfigProvider.overrideWithValue(
+            const AppConfig(
+              apiBaseUrl: '',
+              googleClientId: '',
+              transport: Transport.http,
+              databasePath: '',
+            ),
+          ),
+          preferencesStoreProvider.overrideWithValue(_OrderedStore()),
+          coreLibraryProbeProvider.overrideWithValue(
+            const FixedCoreLibraryProbe(CoreLibraryAvailability.available),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final instances = container.read(instanceConfigProvider.notifier);
+      await instances.useLocalMode();
+
+      await expectLater(instances.useDefaultInstance(), throwsStateError);
+      expect(container.read(instanceConfigProvider).mode, AppMode.local);
+    });
+  });
 }

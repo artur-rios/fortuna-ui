@@ -15,10 +15,13 @@ library;
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/routes.dart';
 import '../../../core/config/instance_config.dart';
 import '../../../core/web/storage_safety.dart';
+import '../../billing/data/billing_repository.dart';
 import '../../data_safety/ui/web_risk_statement.dart';
 import '../state/setup_controller.dart';
 
@@ -66,6 +69,11 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
     final state = ref.watch(setupControllerProvider);
     final instance = ref.watch(instanceConfigProvider);
     final isWeb = ref.watch(isWebProvider);
+    // FR-BL-01: the build's own instance, when it names one and takes
+    // payments. A build that names none has no plans to show here.
+    final offersPlans =
+        ref.watch(appConfigProvider).hasDefaultInstance &&
+        (ref.watch(offerProvider).value?.paymentsEnabled ?? false);
     final theme = Theme.of(context);
 
     return Scaffold(
@@ -163,6 +171,13 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                         )
                       : const Text('Connect'),
                 ),
+
+                if (offersPlans)
+                  TextButton(
+                    key: const Key('setup.plans'),
+                    onPressed: () => context.push<void>(Routes.plans),
+                    child: const Text('See plans'),
+                  ),
 
                 if (state is SetupIncompatible) ...[
                   const SizedBox(height: 16),

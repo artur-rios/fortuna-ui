@@ -45,12 +45,28 @@ const anonymousAuthPaths = <String>{
   '/api/auth/invitations/check',
 };
 
+/// The subscription's own read, which a `402` does not ask to read again.
+const subscriptionPath = '/api/subscription';
+
+/// Counts the `402` answers the API gave (UC-52), for whatever shows the
+/// subscription to watch: one anywhere means it may have changed.
+final paymentRequiredSignalProvider =
+    NotifierProvider<PaymentRequiredSignal, int>(PaymentRequiredSignal.new);
+
+class PaymentRequiredSignal extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void signal() => state++;
+}
+
 /// Builds the application's `dio` instance.
 class ApiClientFactory {
   const ApiClientFactory({
     required this.baseUrl,
     required this.tokenStore,
     this.onUnauthenticated,
+    this.onPaymentRequired,
     this.offlineDispatcher,
   });
 
@@ -67,6 +83,11 @@ class ApiClientFactory {
   /// the session: the network layer reports the fact, and does not decide what
   /// to do about it.
   final void Function()? onUnauthenticated;
+
+  /// Invoked when the API answers `402` to a request: the subscription may
+  /// have changed, so whoever shows it reads it again (UC-52). The read of
+  /// the subscription itself is left out, so that it cannot ask for itself.
+  final void Function()? onPaymentRequired;
 
   Dio create() {
     final dio = Dio(
@@ -112,6 +133,10 @@ class ApiClientFactory {
           );
           if (error.response?.statusCode == 401 && !anonymous) {
             onUnauthenticated?.call();
+          }
+          if (error.response?.statusCode == 402 &&
+              error.requestOptions.path != subscriptionPath) {
+            onPaymentRequired?.call();
           }
           handler.next(error);
         },
@@ -161,8 +186,11 @@ Failure<T> failureFromDioException<T>(DioException exception) {
     400 || 422 => FailureKind.invalidInput,
     401 => FailureKind.unauthenticated,
     403 => FailureKind.forbidden,
+    402 => FailureKind.paymentRequired,
     404 => FailureKind.notFound,
     409 => FailureKind.conflict,
+    // The API's and the offline core's FORTUNA_STATUS_PAYLOAD_TOO_LARGE.
+    413 => FailureKind.tooLarge,
     // The offline core's FORTUNA_STATUS_NOT_IMPLEMENTED, and the adapter's own
     // refusal of a route the core does not export. The API itself never
     // answers 501, so over HTTP this changes nothing. Ahead of the 5xx below,
@@ -193,7 +221,22 @@ Failure<T> failureFromDioException<T>(DioException exception) {
         _ => 'The request could not be completed.',
       };
 
-  return Failure<T>(message: message, kind: kind);
+  final data = _dataOf(exception.response?.data);
+  final code = data?['code'];
+  return Failure<T>(
+    message: message,
+    kind: kind,
+    code: code is String ? code : null,
+    details: code is String ? Map<String, Object?>.of(data!) : const {},
+  );
+}
+
+/// The envelope's `data` when it is an object, or `null`.
+Map<String, Object?>? _dataOf(Object? body) {
+  final envelope = _decodedBody(body);
+  if (envelope is! Map) return null;
+  final data = envelope['data'];
+  return data is Map ? data.cast<String, Object?>() : null;
 }
 
 /// Translates an answer the generated client could not read into a
@@ -295,20 +338,25 @@ final coreDispatcherProvider = Provider<CoreDispatcher?>((ref) {
   final config = ref.watch(appConfigProvider);
   final dispatcher = InitializingCoreDispatcher(
     createCoreDispatcher(libraryPath: path),
-    configurationJson: jsonEncode({
-      // An empty FORTUNA_DB_PATH means fortuna.db beside the executable, which
-      // is what makes the portable package portable; the core needs the path
-      // itself, so it is resolved here (#113).
-      'databasePath': ref.watch(databasePathResolverProvider)(
-        config.databasePath,
-      ),
-      'localAuthEnabled': true,
-      'tokenLifetimeSeconds': 3600,
-    }),
+    configurationJson: coreConfigurationJson(
+      ref.watch(databasePathResolverProvider)(config.databasePath),
+    ),
   );
 
   ref.onDispose(() => unawaited(dispatcher.dispose()));
   return dispatcher;
+});
+
+/// The configuration the core is initialized from, on the database at
+/// [databasePath]: the same for the main dispatcher and for a short-lived
+/// session that moves this device's data (billing's `LocalCoreSession`).
+String coreConfigurationJson(String databasePath) => jsonEncode({
+  // An empty FORTUNA_DB_PATH means fortuna.db beside the executable, which
+  // is what makes the portable package portable; the core needs the path
+  // itself, so it is resolved by the caller (#113).
+  'databasePath': databasePath,
+  'localAuthEnabled': true,
+  'tokenLifetimeSeconds': 3600,
 });
 
 /// The local core's problems as they happen — another tab holds the web core,
@@ -344,5 +392,12 @@ final dioProvider = Provider<Dio>((ref) {
     // replay of whatever was interrupted (FR-SE-20).
     onUnauthenticated: () =>
         unawaited(ref.read(sessionProvider.notifier).rejectedByApi()),
+    // UC-52: a 402 anywhere has the subscription read again.
+    // Not once this client has been replaced and its ref disposed.
+    onPaymentRequired: () {
+      if (ref.mounted) {
+        ref.read(paymentRequiredSignalProvider.notifier).signal();
+      }
+    },
   ).create();
 });

@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/result/result.dart';
 import '../../../core/session/session_teardown.dart';
+import '../../billing/domain/billing_refusal.dart';
+import '../../billing/state/billing_refusals.dart';
 import '../data/connection_repository.dart';
 import '../data/import_job_repository.dart';
 import 'import_job_providers.dart';
@@ -73,9 +75,12 @@ final class SyncNotAttempted extends SyncOutcome {
 }
 
 final class SyncFailed extends SyncOutcome {
-  const SyncFailed(this.reason);
+  const SyncFailed(this.reason, {this.action});
 
   final String reason;
+
+  /// What a billing refusal offers (UC-52): *Pay now*, for one.
+  final BillingRefusalAction? action;
 }
 
 class ConnectionActions {
@@ -112,16 +117,20 @@ class ConnectionActions {
 
     final result = await _repository.synchronize(connection.id);
 
-    return switch (result) {
-      Success<String?>(:final value) => () {
+    switch (result) {
+      case Success<String?>(:final value):
         _ref
           ..invalidate(importJobsProvider)
           ..invalidate(unfinishedJobsProvider)
           ..invalidate(connectionsProvider);
         return SyncStarted(value);
-      }(),
-      Failure<String?>(:final message) => SyncFailed(message),
-    };
+      case final Failure<String?> failure:
+        // UC-52 AF-04: a billing refusal is told by its code, in fixed words.
+        final refusal = await _ref.read(billingRefusalProvider)(failure);
+        return refusal == null
+            ? SyncFailed(failure.message)
+            : SyncFailed(refusal.text, action: refusal.action);
+    }
   }
 
   Future<Failure<void>?> reauthenticate(String id) =>

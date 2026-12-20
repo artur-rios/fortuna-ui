@@ -54,6 +54,8 @@ const explicitNullRequestFields = <String, Set<String>>{
     'ownerId',
     'tags',
   },
+  // The billing grant: no `until` is a grant with no end.
+  '/api/users/{id}/grant': {'until'},
 };
 
 final _routes = [

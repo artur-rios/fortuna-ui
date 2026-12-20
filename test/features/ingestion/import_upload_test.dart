@@ -3,6 +3,8 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/result/result.dart';
+import 'package:fortuna_ui/features/billing/data/billing_repository.dart';
+import 'package:fortuna_ui/features/billing/domain/plans.dart';
 import 'package:fortuna_ui/features/ingestion/data/file_picker_service.dart';
 import 'package:fortuna_ui/features/ingestion/data/import_upload_repository.dart';
 import 'package:fortuna_ui/features/ingestion/state/import_upload_controller.dart';
@@ -59,6 +61,9 @@ harness({
     overrides: [
       filePickerServiceProvider.overrideWithValue(picker),
       importUploadRepositoryProvider.overrideWithValue(uploads),
+      offerProvider.overrideWith(
+        (ref) => const ServerOffer(paymentsEnabled: true, plans: []),
+      ),
     ],
   );
   addTearDown(container.dispose);
@@ -206,6 +211,30 @@ void main() {
         expect(failed.upload.fileName, 'statement.xlsx');
       },
     );
+
+    test('GivenAttachmentQuota_WhenImporting_ThenFixedCopyWithBytesAndNoRetry '
+        '(UC-52 AF-05)', () async {
+      final h = harness(
+        uploadResult: () => const Failure(
+          message: 'Some other words of the API.',
+          kind: FailureKind.tooLarge,
+          code: 'attachment-quota',
+          details: {'storedBytes': 1610612736, 'allowedBytes': 1073741824},
+        ),
+      );
+      final controller = h.container.read(importUploadProvider.notifier);
+
+      await controller.choose(ImportSource.excel);
+      await controller.upload(workbookRequest);
+
+      final failed = h.container.read(importUploadProvider) as ImportFailed;
+      expect(
+        failed.reason,
+        'Your attachments use 1.5 GB of the 1 GB your plan stores. '
+        'Deleting attachments frees space.',
+      );
+      expect(failed.canRetry, isFalse);
+    });
 
     test(
       'Given a failed upload '

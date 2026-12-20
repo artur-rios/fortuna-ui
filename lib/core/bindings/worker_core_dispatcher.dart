@@ -101,7 +101,8 @@ typedef CoreWorkerPortFactory = CoreWorkerPort Function();
 ///
 /// A new worker is initialized before anything else reaches it, with the
 /// request [initialize] was last given; `409` counts as initialized.
-class WorkerCoreDispatcher implements CoreDispatcher, CoreProblemSource {
+class WorkerCoreDispatcher
+    implements CoreDispatcher, CoreProblemSource, AbandonableCoreDispatcher {
   WorkerCoreDispatcher(this._startWorker);
 
   final CoreWorkerPortFactory _startWorker;
@@ -179,6 +180,15 @@ class WorkerCoreDispatcher implements CoreDispatcher, CoreProblemSource {
       }
     }
 
+    _stop(const CoreUnavailable(_disposedMessage));
+    await _problems.close();
+  }
+
+  /// Terminates the worker without the core's shutdown.
+  @override
+  Future<void> abandon() async {
+    if (_disposed) return;
+    _disposed = true;
     _stop(const CoreUnavailable(_disposedMessage));
     await _problems.close();
   }

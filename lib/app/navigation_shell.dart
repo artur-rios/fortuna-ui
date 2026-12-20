@@ -16,6 +16,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/session/session.dart';
 import '../core/session/session_controller.dart';
+import '../features/billing/data/billing_repository.dart';
 import 'routes.dart';
 
 /// One place the navigation leads to.
@@ -56,10 +57,23 @@ const administratorDestinations = <Destination>[
   Destination('Privacy', Icons.privacy_tip_outlined, Routes.privacy),
 ];
 
-/// The destinations [role] may open.
-List<Destination> destinationsFor(Role role) =>
+/// What an administrator can open where the instance takes payments (FR-BL-18).
+const administratorUsersDestination = Destination(
+  'Users',
+  Icons.group_outlined,
+  Routes.adminUsers,
+);
+
+/// The destinations [role] may open. [paymentsEnabled] adds the
+/// administrator's Users, which an instance without payments does not offer
+/// (FR-BL-02, UC-54 AF-03).
+List<Destination> destinationsFor(Role role, {bool paymentsEnabled = false}) =>
     role == Role.instanceAdministrator
-    ? administratorDestinations
+    ? [
+        ...administratorDestinations.take(1),
+        if (paymentsEnabled) administratorUsersDestination,
+        ...administratorDestinations.skip(1),
+      ]
     : ownerDestinations;
 
 /// The index in [destinations] of the one [location] is in, or null.
@@ -113,7 +127,10 @@ class NavigationShell extends ConsumerWidget {
     // built; this is only the moment between the two.
     if (session is! SignedIn) return child;
 
-    final destinations = destinationsFor(session.role);
+    final destinations = destinationsFor(
+      session.role,
+      paymentsEnabled: ref.watch(offerProvider).value?.paymentsEnabled ?? false,
+    );
     final selected = selectedIndexOf(destinations, location);
     void open(int index) => context.go(destinations[index].route);
 

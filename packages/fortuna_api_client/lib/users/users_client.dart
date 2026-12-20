@@ -9,15 +9,25 @@ import 'package:retrofit/retrofit.dart'
         RestApi,
         Extras,
         CancelRequest,
+        GET,
         DELETE,
+        PUT,
         ParseErrorLogger,
         Body,
         Headers,
-        Path;
+        Path,
+        Query;
 
 import '../me/models/erase_user_command.dart' show EraseUserCommand;
 import '../me/models/erase_user_command_output_data_output_response.dart'
     show EraseUserCommandOutputDataOutput$Response;
+import 'models/grant_plan_command.dart' show GrantPlanCommand;
+import 'models/grant_plan_command_output_data_output_response.dart'
+    show GrantPlanCommandOutputDataOutput$Response;
+import 'models/remove_grant_command_output_data_output_response.dart'
+    show RemoveGrantCommandOutputDataOutput$Response;
+import 'models/user_summary_output_paginated_output_response.dart'
+    show UserSummaryOutputPaginatedOutput$Response;
 
 part 'users_client.g.dart';
 
@@ -29,6 +39,48 @@ abstract class UsersClient {
 
   final Dio _transport;
 
+  Future<UserSummaryOutputPaginatedOutput$Response> _getApiUsersWithOptions({
+    Map<String, Object?> extra = const {
+      "openapi.security": [{}],
+      "openapi.securitySchemes": {},
+    },
+    CancelToken? cancelToken,
+    Options? options,
+    int? pageNumber,
+    int? pageSize,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/users",
+      options: _options,
+      queryParameters: <String, Object?>{
+        if (pageNumber != null) "PageNumber": pageNumber,
+        if (pageSize != null) "PageSize": pageSize,
+      },
+      cancelToken: cancelToken,
+    );
+    return UserSummaryOutputPaginatedOutput$Response.fromJson(
+      response.data as Map<String, Object?>,
+    );
+  }
+
+  @GET('/api/users')
+  Future<UserSummaryOutputPaginatedOutput$Response> getApiUsers({
+    @Extras()
+    Map<String, Object?> extra = const {
+      "openapi.security": [{}],
+      "openapi.securitySchemes": {},
+    },
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Query('PageNumber') int? pageNumber,
+    @Query('PageSize') int? pageSize,
+  });
   Future<EraseUserCommandOutputDataOutput$Response>
   _deleteApiUsersByIdWithOptions({
     Map<String, Object?> extra = const {
@@ -76,10 +128,122 @@ abstract class UsersClient {
     @Path('id') required String id,
     @Body() required EraseUserCommand body,
   });
+  Future<GrantPlanCommandOutputDataOutput$Response>
+  _putApiUsersByIdGrantWithOptions({
+    Map<String, Object?> extra = const {
+      "openapi.security": [{}],
+      "openapi.securitySchemes": {},
+    },
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    required GrantPlanCommand body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry
+            in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/users/" + id.toString() + "/grant",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return GrantPlanCommandOutputDataOutput$Response.fromJson(
+      response.data as Map<String, Object?>,
+    );
+  }
+
+  @PUT('/api/users/{id}/grant')
+  @Headers({'Content-Type': 'application/json'})
+  Future<GrantPlanCommandOutputDataOutput$Response> putApiUsersByIdGrant({
+    @Extras()
+    Map<String, Object?> extra = const {
+      "openapi.security": [{}],
+      "openapi.securitySchemes": {},
+    },
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('id') required String id,
+    @Body() required GrantPlanCommand body,
+  });
+  Future<RemoveGrantCommandOutputDataOutput$Response>
+  _deleteApiUsersByIdGrantWithOptions({
+    Map<String, Object?> extra = const {
+      "openapi.security": [{}],
+      "openapi.securitySchemes": {},
+    },
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "DELETE",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/users/" + id.toString() + "/grant",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return RemoveGrantCommandOutputDataOutput$Response.fromJson(
+      response.data as Map<String, Object?>,
+    );
+  }
+
+  @DELETE('/api/users/{id}/grant')
+  Future<RemoveGrantCommandOutputDataOutput$Response> deleteApiUsersByIdGrant({
+    @Extras()
+    Map<String, Object?> extra = const {
+      "openapi.security": [{}],
+      "openapi.securitySchemes": {},
+    },
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('id') required String id,
+  });
 }
 
 class _UsersClientWithOptions extends _UsersClient {
   _UsersClientWithOptions(Dio dio) : super._(dio, dio);
+
+  @override
+  Future<UserSummaryOutputPaginatedOutput$Response> getApiUsers({
+    Map<String, Object?> extra = const {
+      "openapi.security": [{}],
+      "openapi.securitySchemes": {},
+    },
+    CancelToken? cancelToken,
+    Options? options,
+    int? pageNumber,
+    int? pageSize,
+  }) {
+    return options == null
+        ? super.getApiUsers(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            pageNumber: pageNumber,
+            pageSize: pageSize,
+          )
+        : _getApiUsersWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            pageNumber: pageNumber,
+            pageSize: pageSize,
+          );
+  }
 
   @override
   Future<EraseUserCommandOutputDataOutput$Response> deleteApiUsersById({
@@ -106,6 +270,59 @@ class _UsersClientWithOptions extends _UsersClient {
             options: options,
             id: id,
             body: body,
+          );
+  }
+
+  @override
+  Future<GrantPlanCommandOutputDataOutput$Response> putApiUsersByIdGrant({
+    Map<String, Object?> extra = const {
+      "openapi.security": [{}],
+      "openapi.securitySchemes": {},
+    },
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    required GrantPlanCommand body,
+  }) {
+    return options == null
+        ? super.putApiUsersByIdGrant(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+            body: body,
+          )
+        : _putApiUsersByIdGrantWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+            body: body,
+          );
+  }
+
+  @override
+  Future<RemoveGrantCommandOutputDataOutput$Response> deleteApiUsersByIdGrant({
+    Map<String, Object?> extra = const {
+      "openapi.security": [{}],
+      "openapi.securitySchemes": {},
+    },
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+  }) {
+    return options == null
+        ? super.deleteApiUsersByIdGrant(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+          )
+        : _deleteApiUsersByIdGrantWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
           );
   }
 }

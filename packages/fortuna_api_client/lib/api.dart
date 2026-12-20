@@ -9,6 +9,7 @@ import 'exports.dart'
         AttachmentsClient,
         AuditEntriesClient,
         AuthClient,
+        BillingWebhookClient,
         BudgetsClient,
         CategoriesClient,
         ConnectionSynchronizationClient,
@@ -31,7 +32,9 @@ import 'exports.dart'
         ProjectionsClient,
         RecurringTransactionsClient,
         ReportsClient,
+        ServerClient,
         StatementsClient,
+        SubscriptionClient,
         TagsClient,
         TransactionsClient,
         TransfersClient,
@@ -59,6 +62,8 @@ final class Api {
   late final clients.AuditEntriesClient auditEntries =
       clients.AuditEntriesClient(_client);
   late final clients.AuthClient auth = clients.AuthClient(_client);
+  late final clients.BillingWebhookClient billingWebhook =
+      clients.BillingWebhookClient(_client);
   late final clients.BudgetsClient budgets = clients.BudgetsClient(_client);
   late final clients.CategoriesClient categories = clients.CategoriesClient(
     _client,
@@ -106,9 +111,12 @@ final class Api {
   late final clients.RecurringTransactionsClient recurringTransactions =
       clients.RecurringTransactionsClient(_client);
   late final clients.ReportsClient reports = clients.ReportsClient(_client);
+  late final clients.ServerClient server = clients.ServerClient(_client);
   late final clients.StatementsClient statements = clients.StatementsClient(
     _client,
   );
+  late final clients.SubscriptionClient subscription =
+      clients.SubscriptionClient(_client);
   late final clients.TagsClient tags = clients.TagsClient(_client);
   late final clients.TransactionsClient transactions =
       clients.TransactionsClient(_client);

@@ -21,6 +21,7 @@ import '../core/config/instance_config.dart';
 import '../core/navigation/document_navigator.dart';
 import '../core/session/session_controller.dart';
 import '../features/administration/ui/instance_health_screen.dart';
+import '../features/administration/ui/users_screen.dart';
 import '../features/audit/ui/audit_trail_screen.dart';
 import '../features/auth/state/local_account_status.dart';
 import '../features/auth/ui/create_local_account_screen.dart';
@@ -31,6 +32,11 @@ import '../features/auth/ui/sign_in_screen.dart';
 import '../features/auth/ui/sign_up_screen.dart';
 import '../features/auth/ui/two_factor_challenge_screen.dart';
 import '../features/auth/ui/two_factor_screen.dart';
+import '../features/billing/ui/billing_settings_screen.dart';
+import '../features/billing/ui/data_move_screens.dart';
+import '../features/billing/ui/return_page.dart';
+import '../features/billing/ui/subscribe_flow.dart';
+import '../features/billing/ui/subscription_notice.dart';
 import '../features/categories/ui/categories_screen.dart';
 import '../features/holdings/ui/accounts_screen.dart';
 import '../features/holdings/ui/card_statements_screen.dart';
@@ -159,13 +165,32 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) {
           final code =
               state.uri.queryParameters[Routes.invitationCodeParameter];
+          // Sign-up reached from Plans (UC-50 AF-01) goes on to sign-in, and
+          // from there back to Plans.
+          final destination =
+              state.uri.queryParameters[Routes.destinationParameter];
+          final withDestination = destination == null || destination.isEmpty
+              ? null
+              : {Routes.destinationParameter: destination};
           return SignUpScreen(
-            onSignIn: () => context.go(Routes.signIn),
+            onSignIn: () => context.go(
+              Uri(
+                path: Routes.signIn,
+                queryParameters: withDestination,
+              ).toString(),
+            ),
             initialInvitationCode: code,
             onInvitationCodeTaken: code == null
                 ? null
-                : () =>
-                      Router.neglect(context, () => context.go(Routes.signUp)),
+                : () => Router.neglect(
+                    context,
+                    () => context.go(
+                      Uri(
+                        path: Routes.signUp,
+                        queryParameters: withDestination,
+                      ).toString(),
+                    ),
+                  ),
           );
         },
       ),
@@ -197,9 +222,20 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       // Every signed-in screen, inside the navigation for the signed-in role
       // (#111). The guard above still decides who may open each one.
+      //
+      // A server account whose copy holds data is not used until this
+      // device's own data is saved, or the user goes back to local mode
+      // (FR-BL-15): the question stands in for the screens until then.
       ShellRoute(
-        builder: (context, state, child) =>
-            NavigationShell(location: state.uri.path, child: child),
+        builder: (context, state, child) => LocalDataGate(
+          // What the subscription allows (UC-52): the gate in place of the
+          // owner's screens, or a banner over them, under this device's own
+          // data question and its pending-import notice.
+          child: SubscriptionNotice(
+            location: state.uri.path,
+            child: NavigationShell(location: state.uri.path, child: child),
+          ),
+        ),
         routes: [
           // The overview is the net position, projections and obligations (UC-38).
           GoRoute(
@@ -332,7 +368,54 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: Routes.admin,
             builder: (context, state) => const InstanceHealthScreen(),
           ),
+          // Billing. NavigationShell draws nothing around a signed-out
+          // request, so Plans needs no second registration outside it.
+          GoRoute(
+            path: Routes.plans,
+            builder: (context, state) => SubscribeFlow(
+              onSignIn: () => context.go(
+                Uri(
+                  path: Routes.signIn,
+                  queryParameters: {Routes.destinationParameter: Routes.plans},
+                ).toString(),
+              ),
+              onSignUp: () => context.go(
+                Uri(
+                  path: Routes.signUp,
+                  queryParameters: {Routes.destinationParameter: Routes.plans},
+                ).toString(),
+              ),
+            ),
+          ),
+          GoRoute(
+            path: Routes.settingsBilling,
+            builder: (context, state) => const BillingSettingsScreen(),
+          ),
+          GoRoute(
+            path: Routes.adminUsers,
+            builder: (context, state) => const UsersScreen(),
+          ),
         ],
+      ),
+      // Moneta's return pages (FR-BL-07), outside the shell: they need no
+      // session, read nothing and send nothing. On the web a return tab is a
+      // second copy of the app with the session restored; inside the shell
+      // it would run this device's data question, open the core the tab that
+      // subscribed is using, and show a move in place of what happened.
+      GoRoute(
+        path: Routes.billingSubscribed,
+        builder: (context, state) =>
+            const BillingReturnPage(BillingReturnKind.subscribed),
+      ),
+      GoRoute(
+        path: Routes.billingCheckoutClosed,
+        builder: (context, state) =>
+            const BillingReturnPage(BillingReturnKind.checkoutClosed),
+      ),
+      GoRoute(
+        path: Routes.billingDone,
+        builder: (context, state) =>
+            const BillingReturnPage(BillingReturnKind.done),
       ),
     ],
   );

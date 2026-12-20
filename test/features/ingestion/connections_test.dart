@@ -9,6 +9,8 @@ import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/core/session/session_teardown.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
+import 'package:fortuna_ui/features/billing/data/billing_repository.dart';
+import 'package:fortuna_ui/features/billing/domain/plans.dart';
 import 'package:fortuna_ui/features/ingestion/data/connection_repository.dart';
 import 'package:fortuna_ui/features/ingestion/data/import_job_repository.dart';
 import 'package:fortuna_ui/features/ingestion/state/connection_providers.dart';
@@ -106,6 +108,8 @@ Connection connection({
   externalReference: 'item-abc',
 );
 
+const _paymentsOn = ServerOffer(paymentsEnabled: true, plans: []);
+
 ImportJob runningJobFor(String connectionId) => ImportJob(
   id: 'job-running',
   state: JobState.running,
@@ -146,6 +150,7 @@ Future<void> awaitJobs(ProviderContainer container) {
       preferencesStoreProvider.overrideWithValue(InMemoryPreferencesStore()),
       connectionRepositoryProvider.overrideWithValue(repo),
       importJobRepositoryProvider.overrideWithValue(FakeJobs(jobs)),
+      offerProvider.overrideWith((ref) => _paymentsOn),
     ],
   );
   addTearDown(container.dispose);
@@ -567,6 +572,53 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('The aggregator is not responding.'), findsOneWidget);
+    });
+
+    testWidgets('GivenPaymentOverdue_WhenSynchronizing_ThenFixedCopyAndPayNow '
+        '(UC-52 AF-04)', (tester) async {
+      final repo = await pump(tester, connections: [connection()]);
+      repo.syncResult = const Failure(
+        message: 'Some other words of the API.',
+        kind: FailureKind.paymentRequired,
+        code: 'payment-overdue',
+      );
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Synchronize now'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          'Your payment is overdue, so bank synchronizations are paused.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Pay now'), findsOneWidget);
+    });
+
+    testWidgets('GivenOpenFinanceRequired_WhenReauthenticating_ThenSeePlans '
+        '(UC-52 AF-02)', (tester) async {
+      final repo = await pump(
+        tester,
+        connections: [
+          connection(state: BankConnectionState.requiresReauthentication),
+        ],
+      );
+      repo.writeFailure = const Failure(
+        message: 'Some other words of the API.',
+        kind: FailureKind.paymentRequired,
+        code: 'open-finance-required',
+      );
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Reauthenticate'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Bank connections come with Sync + Open Finance.'),
+        findsOneWidget,
+      );
+      expect(find.text('See plans'), findsOneWidget);
     });
 
     testWidgets('Given a synchronization already running for a connection '
