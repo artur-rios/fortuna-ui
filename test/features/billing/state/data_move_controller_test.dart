@@ -28,6 +28,13 @@ DataMoveRig _rig({SessionState session = serverSession}) {
   return rig;
 }
 
+/// On the web: a save says nothing of whether the file was kept.
+DataMoveRig _webRig() {
+  final rig = DataMoveRig(saveUnconfirmed: true);
+  addTearDown(rig.container.dispose);
+  return rig;
+}
+
 void main() {
   group('Moving data up (FR-BL-14, UC-50 step 5)', () {
     test('GivenEmptyServerAndLocalAccount_WhenMoveUp_ThenExportedAndImported'
@@ -67,6 +74,8 @@ void main() {
       expect(rig.serverImports.received, isEmpty);
       expect(await rig.settledFor, isNull);
       expect(rig.core.data, localBytes);
+      expect(rig.mode, AppMode.connected, reason: 'a retry, not a return');
+      expect(rig.session, serverSession);
 
       await rig.controller.submit(name: 'Ana', password: 'correct horse');
 
@@ -74,8 +83,8 @@ void main() {
       expect(rig.serverImports.received.single.$1, localBytes);
     });
 
-    test('GivenServerRefusesQuota_WhenMoveUp_ThenStillLocalWithData '
-        '(Review Focus 3, AF-06)', () async {
+    test('GivenServerRefusesQuota_WhenMoveUp_ThenBackInLocalModeWithData '
+        'On Its Own (Review Focus 3, AF-06)', () async {
       final rig = _rig();
       rig.serverImports.result = const Failure(
         message: _quotaMessage,
@@ -86,22 +95,60 @@ void main() {
 
       await rig.controller.moveUp(name: 'Ana', password: 'correct horse');
 
-      final failed = rig.state;
-      expect(failed, isA<DataMoveFailed>());
-      expect((failed as DataMoveFailed).reason, _quotaMessage);
+      final back = rig.state;
+      expect(back, isA<DataMoveReturnedToLocal>(), reason: 'no Go back tap');
+      back as DataMoveReturnedToLocal;
+      expect(back.reason, _quotaMessage);
+      expect(back.storedBytes, 2);
+      expect(back.allowedBytes, 1);
+      expect(rig.mode, AppMode.local);
+      expect(rig.session, isA<SignedOut>(), reason: 'local sign-in follows');
+      expect(await rig.tokens.read(), isNull, reason: 'no server token');
       expect(rig.core.imports, isEmpty, reason: 'nothing written locally');
       expect(rig.core.data, localBytes);
       expect(rig.core.openSessions, 0);
       expect(await rig.settledFor, isNull, reason: 'not switched');
+      expect(rig.events.skipWhile((event) => event != 'server.import:empty'), [
+        'server.import:empty',
+        'signedOut',
+        'mode:local',
+      ], reason: 'the core is closed, then the server left, then local mode');
+    });
 
-      // The user goes back: the device is in local mode with its data.
-      expect(await rig.controller.goBackToLocalMode(), isTrue);
+    test('GivenCoreExportFails_WhenMoveUp_ThenBackInLocalMode', () async {
+      final rig = _rig();
+      rig.core.openRefusal = const Failure(
+        message: 'The Fortuna core could not be started (500).',
+        kind: FailureKind.serverError,
+      );
 
+      await rig.controller.moveUp(name: 'Ana', password: 'correct horse');
+
+      expect(rig.state, isA<DataMoveReturnedToLocal>());
       expect(rig.mode, AppMode.local);
-      expect(rig.session, isA<SignedOut>(), reason: 'local sign-in follows');
-      expect(await rig.tokens.read(), isNull, reason: 'no server token');
-      expect(rig.core.data, localBytes);
-      expect(rig.state, isA<DataMoveIdle>());
+      expect(rig.serverImports.received, isEmpty);
+    });
+
+    test('GivenServerAccountNotEmpty_WhenMoveUp_ThenJoinQuestionAsked '
+        '(no futile retry)', () async {
+      final rig = _rig();
+      rig.serverImports.result = const Failure(
+        message: 'The account already holds data.',
+        kind: FailureKind.conflict,
+        code: 'account-not-empty',
+      );
+      final readsBefore = rig.billing.reads;
+
+      await rig.controller.moveUp(name: 'Ana', password: 'correct horse');
+
+      expect(rig.state, isA<DataMoveNothingChanged>());
+      expect(rig.state.kind, DataMoveKind.join);
+      expect(rig.mode, AppMode.connected, reason: 'stays on the server');
+      expect(
+        (await rig.container.read(localDataDecisionProvider.future)).kind,
+        LocalDataDecisionKind.join,
+      );
+      expect(rig.billing.reads, greaterThan(readsBefore), reason: 're-read');
     });
 
     test(
@@ -136,18 +183,19 @@ void main() {
   });
 
   group('After subscribing (UC-50 step 5, AF-03)', () {
-    test(
-      'GivenNoServerDataAndLocalAccount_WhenConfirmed_ThenMoveUpOffered',
-      () async {
-        final rig = _rig();
+    test('GivenNoServerDataAndLocalAccount_WhenConfirmed_ThenMoveUpOffered'
+        'FromStoredState', () async {
+      final rig = _rig();
+      rig.billing.status = const Success(_status);
 
-        await rig.controller.offerAfterSubscribing(_status);
+      await rig.controller.offerAfterSubscribing(_status);
 
-        expect(rig.state, isA<DataMoveOffered>());
-        expect(rig.state.kind, DataMoveKind.moveUp);
-        expect(rig.core.openSessions, 0);
-      },
-    );
+      expect(
+        (await rig.container.read(localDataDecisionProvider.future)).kind,
+        LocalDataDecisionKind.moveUp,
+      );
+      expect(rig.core.openSessions, 0);
+    });
 
     test('GivenServerDataAndLocalAccount_WhenConfirmed_ThenThisDeviceOffered '
         '(AF-03)', () async {
@@ -164,24 +212,130 @@ void main() {
       );
 
       expect(rig.state.kind, DataMoveKind.replaceServer);
+      expect(rig.core.openSessions, 0);
     });
 
     test('GivenNoLocalAccount_WhenConfirmed_ThenNothingOffered', () async {
       final rig = _rig();
       rig.core.accountExists = false;
+      rig.billing.status = const Success(_status);
 
       await rig.controller.offerAfterSubscribing(_status);
 
       expect(rig.state, isA<DataMoveIdle>());
+      expect(
+        (await rig.container.read(localDataDecisionProvider.future)).kind,
+        LocalDataDecisionKind.none,
+      );
     });
 
     test('GivenOffered_WhenSessionChanges_ThenOfferWithdrawn', () async {
       final rig = _rig();
-      await rig.controller.offerAfterSubscribing(_status);
+      await rig.controller.offerAfterSubscribing(
+        const SubscriptionStatus(
+          admitsServer: true,
+          holdsData: true,
+          cancelsAtPeriodEnd: false,
+          connections: 0,
+          attachmentBytes: 0,
+        ),
+      );
 
       await rig.container.read(sessionProvider.notifier).signOut();
 
       expect(rig.state, isA<DataMoveIdle>());
+    });
+  });
+
+  group('The move-up offer, from what is stored (FR-BL-14)', () {
+    test('GivenRestart_WhenServerAdmitsAndHoldsNothing_ThenMoveUpOffered '
+        'Again', () async {
+      // A new container: nothing of the subscribe flow survives.
+      final rig = _rig();
+      rig.billing.status = const Success(_status);
+
+      final decision = await rig.container.read(
+        localDataDecisionProvider.future,
+      );
+
+      expect(decision.kind, LocalDataDecisionKind.moveUp);
+      expect(rig.core.openSessions, 0);
+    });
+
+    test('GivenSettled_WhenRestarted_ThenNoOffer', () async {
+      final rig = _rig();
+      rig.billing.status = const Success(_status);
+      await rig.preferences.write(
+        PreferenceKey.localDataSettledFor,
+        serverSubject,
+      );
+
+      expect(
+        (await rig.container.read(localDataDecisionProvider.future)).kind,
+        LocalDataDecisionKind.none,
+      );
+    });
+
+    test('GivenServerNotAdmitted_WhenSignedIn_ThenNoOffer', () async {
+      final rig = _rig();
+      rig.billing.status = const Success(
+        SubscriptionStatus(
+          admitsServer: false,
+          holdsData: false,
+          cancelsAtPeriodEnd: false,
+          connections: 0,
+          attachmentBytes: 0,
+        ),
+      );
+
+      expect(
+        (await rig.container.read(localDataDecisionProvider.future)).kind,
+        LocalDataDecisionKind.none,
+      );
+      expect(rig.core.opens, 0);
+    });
+
+    test('GivenPaymentsOff_WhenSignedIn_ThenNothingAsked', () async {
+      final rig = _rig();
+      rig.billing.status = const Failure(
+        message: 'Not found.',
+        kind: FailureKind.notFound,
+      );
+
+      expect(
+        (await rig.container.read(localDataDecisionProvider.future)).kind,
+        LocalDataDecisionKind.none,
+      );
+    });
+
+    test('GivenSubscriptionUnreadable_WhenSignedIn_ThenUndecided '
+        '(fails closed)', () async {
+      final rig = _rig();
+      rig.billing.status = const Failure(
+        message: 'The server could not be reached.',
+        kind: FailureKind.unreachable,
+      );
+
+      final decision = await rig.container.read(
+        localDataDecisionProvider.future,
+      );
+
+      expect(decision.kind, LocalDataDecisionKind.unknown);
+      expect(decision.reason, 'The server could not be reached.');
+    });
+
+    test('GivenCoreCannotOpen_WhenSignedIn_ThenUndecided', () async {
+      final rig = _rig();
+      rig.core.openRefusal = const Failure(
+        message: 'Another copy of Fortuna has this database open.',
+        kind: FailureKind.conflict,
+        code: openElsewhereCode,
+      );
+
+      expect(
+        (await rig.container.read(localDataDecisionProvider.future)).kind,
+        LocalDataDecisionKind.unknown,
+      );
     });
   });
 
@@ -191,8 +345,8 @@ void main() {
       final rig = _rig();
 
       expect(
-        await rig.container.read(localDataQuestionProvider.future),
-        isTrue,
+        (await rig.container.read(localDataDecisionProvider.future)).kind,
+        LocalDataDecisionKind.join,
       );
 
       await rig.controller.saveLocalBeforeJoining(
@@ -207,8 +361,8 @@ void main() {
       expect(rig.serverImports.received, isEmpty);
       expect(rig.core.openSessions, 0);
       expect(
-        await rig.container.read(localDataQuestionProvider.future),
-        isFalse,
+        (await rig.container.read(localDataDecisionProvider.future)).kind,
+        LocalDataDecisionKind.none,
         reason: 'asked once',
       );
     });
@@ -225,8 +379,8 @@ void main() {
       expect(rig.state, isA<DataMoveNothingChanged>());
       expect(await rig.settledFor, isNull);
       expect(
-        await rig.container.read(localDataQuestionProvider.future),
-        isTrue,
+        (await rig.container.read(localDataDecisionProvider.future)).kind,
+        LocalDataDecisionKind.join,
       );
     });
 
@@ -238,8 +392,8 @@ void main() {
       );
 
       expect(
-        await rig.container.read(localDataQuestionProvider.future),
-        isFalse,
+        (await rig.container.read(localDataDecisionProvider.future)).kind,
+        LocalDataDecisionKind.none,
       );
       expect(rig.core.opens, 0, reason: 'the core is not even opened');
     });
@@ -252,18 +406,18 @@ void main() {
       );
 
       expect(
-        await rig.container.read(localDataQuestionProvider.future),
-        isTrue,
+        (await rig.container.read(localDataDecisionProvider.future)).kind,
+        LocalDataDecisionKind.join,
       );
     });
 
-    test('GivenServerHoldsNoData_WhenSignedIn_ThenNotAsked', () async {
+    test('GivenServerHoldsNoData_WhenSignedIn_ThenNotAskedToJoin', () async {
       final rig = _rig();
       rig.billing.status = const Success(_status);
 
       expect(
-        await rig.container.read(localDataQuestionProvider.future),
-        isFalse,
+        (await rig.container.read(localDataDecisionProvider.future)).kind,
+        isNot(LocalDataDecisionKind.join),
       );
     });
 
@@ -272,8 +426,8 @@ void main() {
       rig.core.accountExists = false;
 
       expect(
-        await rig.container.read(localDataQuestionProvider.future),
-        isFalse,
+        (await rig.container.read(localDataDecisionProvider.future)).kind,
+        LocalDataDecisionKind.none,
       );
       expect(rig.core.openSessions, 0);
     });
@@ -306,15 +460,16 @@ void main() {
       final prompt = rig.state as DataMoveNeedsCredentials;
       expect(prompt.createsAccount, isTrue);
 
-      await rig.controller.submit(name: 'Bia', password: 'new secret');
+      final moving = rig.controller.submit(name: 'Bia', password: 'new secret');
+      await rig.until((state) => state is DataMoveCodesShown);
 
-      final codes = rig.state;
-      expect(codes, isA<DataMoveCodesShown>(), reason: 'UC-06 step 5');
-      expect((codes as DataMoveCodesShown).account.recoveryCodes, isNotEmpty);
+      final codes = rig.state as DataMoveCodesShown;
+      expect(codes.account.recoveryCodes, isNotEmpty, reason: 'UC-06 step 5');
       expect(rig.core.imports, isEmpty, reason: 'codes before anything');
       expect(rig.mode, AppMode.connected);
 
-      await rig.controller.confirmCodesKept();
+      rig.controller.confirmCodesKept();
+      await moving;
 
       expect(rig.state, isA<DataMoveDone>());
       expect(rig.core.imports, [ArchiveImportMode.empty]);
@@ -332,7 +487,7 @@ void main() {
         'session:Authenticating',
         'localSignIn',
         'signedIn:local',
-      ], reason: 'the lock is released before local mode takes it');
+      ], reason: "the session's core stops before local mode's starts");
       expect(
         rig.events.indexOf('server.download'),
         lessThan(rig.events.indexOf('core.create')),
@@ -517,6 +672,336 @@ void main() {
     });
   });
 
+  group('A save on the web, confirmed by the user (Review Focus 4)', () {
+    test(
+      'GivenWebSave_WhenTakeDown_ThenNothingReplacedUntilConfirmed',
+      () async {
+        final rig = _webRig();
+
+        final moving = rig.controller.takeDown(
+          name: 'Ana',
+          password: 'correct horse',
+        );
+        await rig.until((state) => state is DataMoveConfirmSave);
+
+        final asked = rig.state as DataMoveConfirmSave;
+        expect(asked.fileName, 'fortuna-this-device-data-2026-12-20.zip');
+        expect(rig.saver.saved.single.bytes, localBytes);
+        expect(rig.core.imports, isEmpty, reason: 'the download said nothing');
+        expect(rig.mode, AppMode.connected);
+
+        rig.controller.confirmSaved();
+        await moving;
+
+        expect(rig.state, isA<DataMoveDone>());
+        expect(rig.core.imports, [ArchiveImportMode.replace]);
+        expect(rig.mode, AppMode.local);
+      },
+    );
+
+    test('GivenWebSave_WhenDeclined_ThenNothingChanges', () async {
+      final rig = _webRig();
+
+      final moving = rig.controller.takeDown(
+        name: 'Ana',
+        password: 'correct horse',
+      );
+      await rig.until((state) => state is DataMoveConfirmSave);
+      rig.controller.declineSaved();
+      await moving;
+
+      expect(rig.state, isA<DataMoveNothingChanged>());
+      expect(rig.core.imports, isEmpty);
+      expect(rig.core.data, localBytes);
+      expect(rig.core.openSessions, 0);
+      expect(rig.mode, AppMode.connected);
+      expect(rig.session, serverSession);
+    });
+
+    test('GivenWebSaveOfServerArchive_WhenLeft_ThenNothingUploaded', () async {
+      final rig = _webRig();
+
+      final moving = rig.controller.replaceServerWithThisDevice(
+        name: 'Ana',
+        password: 'correct horse',
+      );
+      await rig.until((state) => state is DataMoveConfirmSave);
+      expect(
+        (rig.state as DataMoveConfirmSave).fileName,
+        'fortuna-server-data-2026-12-20.zip',
+      );
+      rig.controller.leaveIfWaiting();
+      await moving;
+
+      expect(rig.state, isA<DataMoveNothingChanged>());
+      expect(rig.serverImports.received, isEmpty);
+      expect(rig.core.opens, 0);
+      expect(await rig.settledFor, isNull);
+    });
+
+    test('GivenWebSave_WhenJoiningAndDismissed_ThenStillAsked', () async {
+      final rig = _webRig();
+
+      final moving = rig.controller.saveLocalBeforeJoining(
+        name: 'Ana',
+        password: 'correct horse',
+      );
+      await rig.until((state) => state is DataMoveConfirmSave);
+      expect(await rig.settledFor, isNull);
+      rig.controller.dismiss();
+      await moving;
+
+      expect(rig.state, isA<DataMoveNothingChanged>());
+      expect(await rig.settledFor, isNull);
+    });
+
+    test('GivenWebSave_WhenJoiningConfirmed_ThenSettled', () async {
+      final rig = _webRig();
+
+      final moving = rig.controller.saveLocalBeforeJoining(
+        name: 'Ana',
+        password: 'correct horse',
+      );
+      await rig.until((state) => state is DataMoveConfirmSave);
+      rig.controller.confirmSaved();
+      await moving;
+
+      expect(rig.state, isA<DataMoveDone>());
+      expect(await rig.settledFor, serverSubject);
+    });
+  });
+
+  group('The account checked again before replacing anything', () {
+    const otherSession = SignedIn(
+      role: Role.accountOwner,
+      mode: AppMode.connected,
+      subjectReference: 'subject-2',
+    );
+
+    test(
+      'GivenSignOutAndSignInDuringSave_WhenTakeDown_ThenNothingReplaced',
+      () async {
+        final rig = _rig();
+        final dialog = Gate();
+        rig.saver.hold = dialog.future;
+
+        final moving = rig.controller.takeDown(
+          name: 'Ana',
+          password: 'correct horse',
+        );
+        await rig.until((_) => rig.events.contains('save:1'));
+        rig
+          ..becomeSession(const SignedOut())
+          ..becomeSession(otherSession);
+        dialog.open();
+        await moving;
+
+        expect(rig.state, isA<DataMoveNothingChanged>());
+        expect(rig.core.imports, isEmpty);
+        expect(rig.core.data, localBytes);
+        expect(rig.core.openSessions, 0);
+        expect(rig.mode, AppMode.connected);
+      },
+    );
+
+    test('GivenAnotherAccountDuringSave_WhenReplacingServer_ThenNothing'
+        'Uploaded', () async {
+      final rig = _rig();
+      final dialog = Gate();
+      rig.saver.hold = dialog.future;
+
+      final moving = rig.controller.replaceServerWithThisDevice(
+        name: 'Ana',
+        password: 'correct horse',
+      );
+      await rig.until((_) => rig.events.contains('save:2'));
+      rig
+        ..becomeSession(const SignedOut())
+        ..becomeSession(otherSession);
+      dialog.open();
+      await moving;
+
+      expect(rig.state, isA<DataMoveNothingChanged>());
+      expect(rig.serverImports.received, isEmpty);
+      expect(await rig.settledFor, isNull);
+    });
+
+    test('GivenAnotherAccountDuringSave_WhenJoining_ThenNotSettled', () async {
+      final rig = _rig();
+      final dialog = Gate();
+      rig.saver.hold = dialog.future;
+
+      final moving = rig.controller.saveLocalBeforeJoining(
+        name: 'Ana',
+        password: 'correct horse',
+      );
+      await rig.until((_) => rig.events.contains('save:1'));
+      rig.becomeSession(otherSession);
+      dialog.open();
+      await moving;
+
+      expect(rig.state, isA<DataMoveNothingChanged>());
+      expect(await rig.settledFor, isNull);
+    });
+
+    test(
+      'GivenAnotherAccountDuringUpload_WhenMoveUp_ThenNotSettledForEither',
+      () async {
+        final rig = _rig();
+        final upload = Gate();
+        rig.serverImports.hold = upload.future;
+
+        final moving = rig.controller.moveUp(
+          name: 'Ana',
+          password: 'correct horse',
+        );
+        await rig.until((_) => rig.events.contains('server.import:empty'));
+        rig.becomeSession(otherSession);
+        upload.open();
+        await moving;
+
+        expect(await rig.settledFor, isNull);
+        expect(rig.state, isA<DataMoveDone>());
+        expect((rig.state as DataMoveDone).message, isNotNull);
+      },
+    );
+  });
+
+  group('What a failure says', () {
+    test(
+      'GivenSwitchFails_WhenTakeDownReplaced_ThenReplacedNotSwitched',
+      () async {
+        final rig = _rig();
+        rig.signOutRefusal = const SignOutFailed(
+          'Your session could not be ended on this device.',
+        );
+
+        await rig.controller.takeDown(name: 'Ana', password: 'correct horse');
+
+        final outcome = rig.state;
+        expect(outcome, isA<DataMoveReplacedNotSwitched>());
+        expect(
+          (outcome as DataMoveReplacedNotSwitched).reason,
+          'Your session could not be ended on this device.',
+        );
+        expect(rig.core.imports, [ArchiveImportMode.replace]);
+        expect(rig.saver.saved.single.bytes, localBytes);
+      },
+    );
+
+    test(
+      'GivenServerImportOutcomeUnknown_WhenReplacingServer_ThenUnknown',
+      () async {
+        final rig = _rig();
+        rig.serverImports.result = importOutcomeUnknown(
+          'The server could not be reached.',
+        );
+
+        await rig.controller.replaceServerWithThisDevice(
+          name: 'Ana',
+          password: 'correct horse',
+        );
+
+        final failed = rig.state as DataMoveFailed;
+        expect(failed.outcomeUnknown, isTrue);
+        expect(failed.reason, contains('Keep the archive'));
+        expect(await rig.settledFor, isNull);
+      },
+    );
+
+    test(
+      'GivenCoreImportOutcomeUnknown_WhenTakeDown_ThenUnknownAndOnServer',
+      () async {
+        final rig = _rig();
+        rig.core.importResult = importOutcomeUnknown(
+          'The core did not answer.',
+        );
+
+        await rig.controller.takeDown(name: 'Ana', password: 'correct horse');
+
+        expect((rig.state as DataMoveFailed).outcomeUnknown, isTrue);
+        expect(rig.mode, AppMode.connected);
+      },
+    );
+
+    test('GivenUnknownOutcome_WhenSessionChanges_ThenItStays', () async {
+      final rig = _rig();
+      rig.serverImports.result = importOutcomeUnknown('No answer.');
+      await rig.controller.replaceServerWithThisDevice(
+        name: 'Ana',
+        password: 'correct horse',
+      );
+
+      await rig.container.read(sessionProvider.notifier).signOut();
+
+      expect(rig.state, isA<DataMoveFailed>(), reason: 'still to be read');
+    });
+  });
+
+  group('Leaving the recovery codes', () {
+    test(
+      'GivenCodesShown_WhenLeft_ThenNothingImportedAndSessionClosed',
+      () async {
+        final rig = _rig();
+        rig.core.accountExists = false;
+
+        final moving = rig.controller.takeDown(
+          name: 'Bia',
+          password: 'new secret',
+        );
+        await rig.until((state) => state is DataMoveCodesShown);
+        expect(rig.core.openSessions, 1);
+
+        rig.controller.leaveCodes();
+        await moving;
+
+        expect(rig.core.openSessions, 0, reason: 'the session is closed');
+        expect(rig.core.imports, isEmpty);
+        expect(rig.state, isA<DataMoveFailed>());
+        expect(rig.mode, AppMode.connected);
+        rig.controller.confirmCodesKept();
+        expect(rig.core.imports, isEmpty, reason: 'the password is gone');
+      },
+    );
+  });
+
+  group('Bounded waits', () {
+    test(
+      'GivenServerArchiveNeverMade_WhenTakeDown_ThenStopsRetryable',
+      () async {
+        final rig = _rig();
+        rig.serverExports.neverFinishes = true;
+
+        await rig.controller.takeDown(name: 'Ana', password: 'correct horse');
+
+        expect(rig.state, isA<DataMoveFailed>());
+        expect((rig.state as DataMoveFailed).outcomeUnknown, isFalse);
+        expect(rig.serverExports.reads, 2400, reason: 'two hours, every 3 s');
+        expect(rig.core.opens, 0);
+      },
+    );
+  });
+
+  group('Signing in locally after the switch', () {
+    test(
+      'GivenWorkerStillHoldsLock_WhenSwitched_ThenSignInTriedAgain',
+      () async {
+        final rig = _rig();
+        rig.localAccounts.unavailableTimes = 1;
+
+        await rig.controller.takeDown(name: 'Ana', password: 'correct horse');
+
+        expect(rig.state, isA<DataMoveDone>());
+        expect((rig.state as DataMoveDone).message, isNull);
+        expect(
+          rig.events.where((event) => event == 'localSignIn'),
+          hasLength(2),
+        );
+        expect(rig.session, isA<SignedIn>());
+      },
+    );
+  });
+
   group('The core session', () {
     test('GivenLocalMode_WhenSessionOpened_ThenRefusedOpenElsewhere', () async {
       var built = 0;
@@ -536,7 +1021,7 @@ void main() {
 
       expect(opened, isA<Failure<LocalCoreSession>>());
       expect((opened as Failure).code, openElsewhereCode);
-      expect(built, 0, reason: 'the main dispatcher holds the lock');
+      expect(built, 0, reason: 'refused before a core is started');
     });
   });
 }

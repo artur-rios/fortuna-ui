@@ -440,15 +440,19 @@ void main() {
       await rig.scheduler.tick();
       await Future<void>.delayed(Duration.zero);
 
-      final move = rig.container.read(dataMoveControllerProvider);
-      expect(move, isA<DataMoveOffered>());
-      expect(move.kind, DataMoveKind.moveUp);
+      // The offer is derived from what is stored, so it outlives the
+      // subscribe flow's state (and a restart).
+      final offer = await rig.container.read(localDataDecisionProvider.future);
+      expect(offer.kind, LocalDataDecisionKind.moveUp);
       expect(rig.localCore.openSessions, 0);
 
       rig.controller.dismiss();
 
       expect(rig.state, isA<SubscribeIdle>());
-      expect(rig.container.read(dataMoveControllerProvider).kind, move.kind);
+      expect(
+        (await rig.container.read(localDataDecisionProvider.future)).kind,
+        LocalDataDecisionKind.moveUp,
+      );
     });
 
     test('GivenWaiting_WhenAReadFails_ThenWaitingGoesOn', () async {

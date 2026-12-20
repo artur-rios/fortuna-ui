@@ -1,23 +1,32 @@
 /// The screens of a data move (FR-BL-14 … FR-BL-17, UC-50, UC-53): the offer,
 /// the local account's password prompt, the progress, the recovery codes of
-/// a new local account, and the outcomes. And [LocalDataGate], which asks the
-/// FR-BL-15 question in place of the signed-in screens.
+/// a new local account, the web save's confirmation and the outcomes. And
+/// [LocalDataGate], which asks FR-BL-15's question and makes FR-BL-14's offer
+/// in place of the signed-in screens, and [DataMoveOutcomeNotice], which
+/// tells what a move ended in once the device has left the server.
 library;
 
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/config/instance_config.dart';
+import '../../../core/format/supported_locales.dart';
+import '../../../core/session/session.dart';
+import '../../../core/session/session_controller.dart';
 import '../../auth/ui/create_local_account_screen.dart' show LocalRecoveryCodes;
 import '../state/data_move_controller.dart';
 
-/// Shows [child] (the signed-in screens) unless this device's own data must
-/// be saved first (FR-BL-15, UC-50 AF-02): then the question, with saving the
-/// data or going back to local mode as the ways on.
+/// Shows [child] (the signed-in screens) unless this device's own data asks
+/// something of the server account first ([localDataDecisionProvider]): the
+/// join question (FR-BL-15) or the move-up offer (FR-BL-14).
 ///
-/// Until the question is known — and whenever it cannot be — the screens
-/// show: it never holds up a sign-in it cannot decide about.
+/// It fails closed: while the decision is being made it shows progress, and
+/// a decision that could not be made shows *Try again* and *Go back to local
+/// mode*, never the screens. Where nothing can be asked — signed out, local
+/// mode, no core on this device — the screens show at once.
 class LocalDataGate extends ConsumerWidget {
   const LocalDataGate({required this.child, super.key});
 
@@ -25,14 +34,214 @@ class LocalDataGate extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final asked = ref.watch(localDataQuestionProvider).value ?? false;
-    final joining =
-        ref.watch(dataMoveControllerProvider).kind == DataMoveKind.join;
-    if (asked || joining) {
-      return const DataMoveScreen(kind: DataMoveKind.join);
+    final session = ref.watch(sessionProvider);
+    final instance = ref.watch(instanceConfigProvider);
+    final applies =
+        session is SignedIn &&
+        session.mode != AppMode.local &&
+        instance.mode != AppMode.local &&
+        instance.offlineAvailable;
+    if (!applies) return child;
+
+    // A move under way shows itself, whatever the decision now says.
+    final move = ref.watch(dataMoveControllerProvider);
+    if (move is! DataMoveIdle &&
+        (move.kind == DataMoveKind.join || move.kind == DataMoveKind.moveUp)) {
+      return DataMoveScreen(kind: move.kind!);
     }
-    return child;
+
+    // A first decision, or one for another account or instance, is waited
+    // for. One read again for the same account (after a subscription, a move,
+    // or *Try again*) keeps what was decided meanwhile: the screens are not
+    // torn down for it.
+    final decision = ref.watch(localDataDecisionProvider);
+    if (decision.isReloading || (decision.isLoading && !decision.hasValue)) {
+      return const _Deciding();
+    }
+    final value = decision.hasError || !decision.hasValue
+        ? LocalDataDecision(
+            LocalDataDecisionKind.unknown,
+            reason: decision.error?.toString(),
+          )
+        : decision.requireValue;
+    return switch (value.kind) {
+      LocalDataDecisionKind.none => child,
+      LocalDataDecisionKind.join => const DataMoveScreen(
+        kind: DataMoveKind.join,
+      ),
+      LocalDataDecisionKind.moveUp => const DataMoveScreen(
+        kind: DataMoveKind.moveUp,
+      ),
+      LocalDataDecisionKind.unknown => _Undecided(reason: value.reason),
+    };
   }
+}
+
+class _Deciding extends StatelessWidget {
+  const _Deciding();
+
+  @override
+  Widget build(BuildContext context) => const Scaffold(
+    body: Center(
+      child: CircularProgressIndicator(key: Key('billing.move.deciding')),
+    ),
+  );
+}
+
+/// The decision could not be made: the screens wait for it.
+class _Undecided extends ConsumerWidget {
+  const _Undecided({required this.reason});
+
+  final String? reason;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Scaffold(
+    appBar: AppBar(
+      title: Text(_title(DataMoveKind.join)),
+      automaticallyImplyLeading: false,
+    ),
+    body: Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Column(
+            key: const Key('billing.move.undecided'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                "Fortuna could not check whether this device's own data must "
+                'be saved before you use your account on the server.',
+              ),
+              if (reason case final reason?) ...[
+                const SizedBox(height: 8),
+                _Notice(text: reason),
+              ],
+              const SizedBox(height: 24),
+              FilledButton(
+                key: const Key('billing.move.decideAgain'),
+                onPressed: () => ref.invalidate(localDataDecisionProvider),
+                child: const Text('Try again'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                key: const Key('billing.move.backToLocal'),
+                onPressed: () => unawaited(
+                  ref
+                      .read(dataMoveControllerProvider.notifier)
+                      .goBackToLocalMode(),
+                ),
+                child: const Text('Go back to local mode'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Above the sign-in screens: what a move ended in once the device has left
+/// the server — a refused move up returned to local mode (Review Focus 3), or
+/// a take-down whose switch to local mode failed.
+class DataMoveOutcomeNotice extends ConsumerWidget {
+  const DataMoveOutcomeNotice({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(dataMoveControllerProvider);
+    // On a server the move's own screen says it.
+    final session = ref.watch(sessionProvider);
+    if (session is SignedIn && session.mode != AppMode.local) return child;
+    final text = switch (state) {
+      DataMoveReturnedToLocal() => _returnedText(context, state),
+      DataMoveReplacedNotSwitched(:final reason) => _notSwitchedText(reason),
+      _ => null,
+    };
+    if (text == null) return child;
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      children: [
+        Material(
+          color: scheme.secondaryContainer,
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Semantics(
+                      container: true,
+                      liveRegion: true,
+                      child: Text(
+                        text,
+                        key: const Key('billing.move.outcomeNotice'),
+                        style: TextStyle(color: scheme.onSecondaryContainer),
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    key: const Key('billing.move.outcomeDismiss'),
+                    onPressed: ref
+                        .read(dataMoveControllerProvider.notifier)
+                        .dismiss,
+                    child: const Text('OK'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: MediaQuery.removePadding(
+            context: context,
+            removeTop: true,
+            child: child,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+String _returnedText(BuildContext context, DataMoveReturnedToLocal state) {
+  final quota = _quotaText(
+    context,
+    stored: state.storedBytes,
+    allowed: state.allowedBytes,
+  );
+  return 'Your data was not moved to the server: ${state.reason}'
+      '${quota == null ? '' : ' $quota'} This device is back in local mode, '
+      'with its data as it was. Sign in to it to go on.';
+}
+
+String _notSwitchedText(String reason) =>
+    'Your data from the server is now on this device, but the device could '
+    'not switch to local mode: $reason Keep the archive you saved of its '
+    'earlier data.';
+
+/// UC-52 AF-05: the bytes an `attachment-quota` refusal stored and allowed,
+/// for the locale.
+String? _quotaText(BuildContext context, {int? stored, int? allowed}) {
+  if (stored == null || allowed == null) return null;
+  final locale = SupportedLocales.tagOf(Localizations.localeOf(context));
+  return 'The archive holds ${formatBytes(stored, locale)} of attachments, '
+      'and your plan stores ${formatBytes(allowed, locale)}. Deleting '
+      'attachments on this device frees space.';
+}
+
+/// [bytes] as MB or GB with at most one decimal, for [localeTag].
+String formatBytes(int bytes, String localeTag) {
+  const mb = 1024 * 1024;
+  const gb = 1024 * mb;
+  final number = NumberFormat('#,##0.#', localeTag);
+  return bytes >= gb
+      ? '${number.format(bytes / gb)} GB'
+      : '${number.format(bytes / mb)} MB';
 }
 
 /// One move, from its offer to its outcome.
@@ -51,17 +260,30 @@ class DataMoveScreen extends ConsumerStatefulWidget {
 class _DataMoveScreenState extends ConsumerState<DataMoveScreen> {
   final _name = TextEditingController();
   final _password = TextEditingController();
+  late final DataMoveController _controller = ref.read(
+    dataMoveControllerProvider.notifier,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    // Read here, so that leaving can still reach it in dispose.
+    _controller;
+  }
 
   @override
   void dispose() {
+    // Leaving while the move waits on the user (the recovery codes, a web
+    // save) is declining: nothing is imported, the session closes and the
+    // password is forgotten. After the frame: providers are not changed
+    // while the tree is torn down.
+    final controller = _controller;
+    scheduleMicrotask(controller.leaveIfWaiting);
     _password.clear();
     _name.dispose();
     _password.dispose();
     super.dispose();
   }
-
-  DataMoveController get _controller =>
-      ref.read(dataMoveControllerProvider.notifier);
 
   void _finish() {
     _controller.dismiss();
@@ -86,58 +308,153 @@ class _DataMoveScreenState extends ConsumerState<DataMoveScreen> {
       if (next is! DataMoveNeedsCredentials) _password.clear();
     });
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(_title(widget.kind)),
-        automaticallyImplyLeading: false,
-      ),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: switch (state) {
-              DataMoveIdle() || DataMoveOffered() => _Offer(
-                kind: widget.kind,
-                onFinished: _finish,
-              ),
-              DataMoveNeedsCredentials() => _Prompt(
-                state: state,
-                name: _name,
-                password: _password,
-                onSubmit: _submit,
-                onCancel: _finish,
-              ),
-              DataMoveWorking(:final step) => _Progress(step: step),
-              DataMoveCodesShown(:final account) => LocalRecoveryCodes(
-                account: account,
-                onConfirmed: () => unawaited(_controller.confirmCodesKept()),
-                continueLabel: 'Continue',
-              ),
-              DataMoveDone() => _Done(state: state, onContinue: _finish),
-              DataMoveNothingChanged(:final reason) => Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _Notice(
-                    key: const Key('billing.move.nothingChanged'),
-                    text: '$reason Nothing has changed.',
-                  ),
-                  const SizedBox(height: 24),
-                  _Offer(kind: widget.kind, onFinished: _finish),
-                ],
-              ),
-              DataMoveFailed() => _Failed(
-                state: state,
-                kind: widget.kind,
-                onFinished: _finish,
-              ),
-            },
+    final waiting = state is DataMoveCodesShown || state is DataMoveConfirmSave;
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop && waiting) _controller.leaveIfWaiting();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(_title(widget.kind)),
+          automaticallyImplyLeading: false,
+        ),
+        body: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: switch (state) {
+                DataMoveIdle() || DataMoveOffered() => _Offer(
+                  kind: widget.kind,
+                  onFinished: _finish,
+                ),
+                DataMoveNeedsCredentials() => _Prompt(
+                  state: state,
+                  name: _name,
+                  password: _password,
+                  onSubmit: _submit,
+                  onCancel: _finish,
+                ),
+                DataMoveWorking(:final step) => _Progress(step: step),
+                DataMoveCodesShown(:final account) => LocalRecoveryCodes(
+                  account: account,
+                  onConfirmed: _controller.confirmCodesKept,
+                  continueLabel: 'Continue',
+                ),
+                DataMoveConfirmSave(:final fileName) => _ConfirmSave(
+                  fileName: fileName,
+                  onSaved: _controller.confirmSaved,
+                  onNotSaved: _controller.declineSaved,
+                ),
+                DataMoveDone() => _Done(state: state, onContinue: _finish),
+                DataMoveNothingChanged(:final reason) => Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _Notice(
+                      key: const Key('billing.move.nothingChanged'),
+                      text: '$reason Nothing has changed.',
+                    ),
+                    const SizedBox(height: 24),
+                    _Offer(kind: widget.kind, onFinished: _finish),
+                  ],
+                ),
+                DataMoveFailed() => _Failed(
+                  state: state,
+                  kind: widget.kind,
+                  onFinished: _finish,
+                ),
+                DataMoveReturnedToLocal() => _Outcome(
+                  text: _returnedText(context, state),
+                  onContinue: _finish,
+                ),
+                DataMoveReplacedNotSwitched(:final reason) => _Outcome(
+                  text: _notSwitchedText(reason),
+                  onContinue: _finish,
+                  onLocalMode: () => unawaited(_controller.goBackToLocalMode()),
+                ),
+              },
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+/// On the web: the browser said nothing about the download.
+class _ConfirmSave extends StatelessWidget {
+  const _ConfirmSave({
+    required this.fileName,
+    required this.onSaved,
+    required this.onNotSaved,
+  });
+
+  final String fileName;
+  final VoidCallback onSaved;
+  final VoidCallback onNotSaved;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    key: const Key('billing.move.confirmSave'),
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(
+        'Your browser was asked to download $fileName. Check that it is in '
+        'your downloads before going on: it is what you keep of the data '
+        'about to be replaced.',
+      ),
+      const SizedBox(height: 24),
+      FilledButton(
+        key: const Key('billing.move.savedConfirm'),
+        onPressed: onSaved,
+        child: Text('I have saved $fileName'),
+      ),
+      const SizedBox(height: 8),
+      OutlinedButton(
+        key: const Key('billing.move.savedDecline'),
+        onPressed: onNotSaved,
+        child: const Text('It was not saved'),
+      ),
+    ],
+  );
+}
+
+class _Outcome extends StatelessWidget {
+  const _Outcome({
+    required this.text,
+    required this.onContinue,
+    this.onLocalMode,
+  });
+
+  final String text;
+  final VoidCallback onContinue;
+  final VoidCallback? onLocalMode;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    key: const Key('billing.move.outcome'),
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _Notice(text: text),
+      const SizedBox(height: 24),
+      if (onLocalMode != null) ...[
+        FilledButton(
+          key: const Key('billing.move.backToLocal'),
+          onPressed: onLocalMode,
+          child: const Text('Go to local mode'),
+        ),
+        const SizedBox(height: 8),
+      ],
+      OutlinedButton(
+        key: const Key('billing.move.continue'),
+        onPressed: onContinue,
+        child: const Text('OK'),
+      ),
+    ],
+  );
 }
 
 String _title(DataMoveKind kind) => switch (kind) {
@@ -394,13 +711,24 @@ class _Failed extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final controller = ref.read(dataMoveControllerProvider.notifier);
-    final where = switch (kind) {
-      DataMoveKind.moveUp ||
-      DataMoveKind.join => 'Your data is still on this device, as it was.',
-      DataMoveKind.takeDown =>
-        'Nothing was replaced. This device stays on the server.',
-      DataMoveKind.replaceServer => "The server's copy is as it was.",
-    };
+    // Never "as it was" where a replace was sent and its end is unknown.
+    final where = state.outcomeUnknown
+        ? switch (kind) {
+            DataMoveKind.takeDown =>
+              'It is not known whether this device now holds the server\'s '
+                  'data. This device stays on the server. Keep the archive '
+                  'you saved of its earlier data.',
+            _ =>
+              'It is not known whether the server now holds this device\'s '
+                  "data. Keep the archive you saved of the server's data.",
+          }
+        : switch (kind) {
+            DataMoveKind.moveUp || DataMoveKind.join =>
+              'Your data is still on this device, as it was.',
+            DataMoveKind.takeDown =>
+              'Nothing was replaced. This device stays on the server.',
+            DataMoveKind.replaceServer => "The server's copy is as it was.",
+          };
     return Column(
       key: const Key('billing.move.failed'),
       mainAxisSize: MainAxisSize.min,
@@ -408,7 +736,7 @@ class _Failed extends ConsumerWidget {
       children: [
         _Notice(text: state.reason),
         const SizedBox(height: 8),
-        Text(where),
+        Text(where, key: const Key('billing.move.failedWhere')),
         const SizedBox(height: 24),
         FilledButton(
           key: const Key('billing.move.retry'),
@@ -422,17 +750,7 @@ class _Failed extends ConsumerWidget {
             onPressed: () => unawaited(controller.goBackToLocalMode()),
             child: const Text('Go back to local mode'),
           ),
-        ],
-        if (kind == DataMoveKind.moveUp)
-          TextButton(
-            key: const Key('billing.move.startEmpty'),
-            onPressed: () async {
-              await controller.startEmpty();
-              onFinished();
-            },
-            child: const Text('Start with an empty server'),
-          )
-        else if (kind != DataMoveKind.join)
+        ] else
           TextButton(
             key: const Key('billing.move.close'),
             onPressed: onFinished,

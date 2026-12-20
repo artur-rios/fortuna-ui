@@ -57,11 +57,12 @@ class _SubscribeFlowState extends ConsumerState<SubscribeFlow> {
     final state = ref.watch(subscribeControllerProvider);
     final controller = ref.read(subscribeControllerProvider.notifier);
 
-    // After the subscription is confirmed: the move-up offer, or this
-    // device's copy (UC-50 step 5, AF-03), for as long as it lasts.
-    final move = ref.watch(dataMoveControllerProvider).kind;
-    if (move == DataMoveKind.moveUp || move == DataMoveKind.replaceServer) {
-      return DataMoveScreen(kind: move!);
+    // After the subscription is confirmed again: this device's copy (UC-50
+    // AF-03), for as long as it lasts. The move-up offer (step 5) is the
+    // gate's, from what is stored.
+    if (ref.watch(dataMoveControllerProvider).kind ==
+        DataMoveKind.replaceServer) {
+      return const DataMoveScreen(kind: DataMoveKind.replaceServer);
     }
 
     return switch (state) {

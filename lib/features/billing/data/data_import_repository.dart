@@ -34,6 +34,27 @@ class ImportOutcome {
 /// and could not be restored. [Failure.message] is the job's reason.
 const importFailedCode = 'import-failed';
 
+/// The [Failure.code] of an import that was accepted and whose end could not
+/// be learnt: its job could not be read, or did not finish in time. The
+/// archive may have been restored; whatever was saved before it is what the
+/// user keeps.
+const importOutcomeUnknownCode = 'import-outcome-unknown';
+
+/// The failure of an import whose end could not be learnt, with [why].
+Failure<T> importOutcomeUnknown<T>(String why) => Failure<T>(
+  message:
+      '$why It is not known whether the import finished. Keep the archive '
+      'you saved.',
+  kind: FailureKind.unreachable,
+  code: importOutcomeUnknownCode,
+);
+
+/// An import handed over: its job, or why it was refused.
+typedef ImportQueued = ({String? jobId, Failure<ImportOutcome>? refused});
+
+/// How long the server's import is read before its end is given up on.
+const serverImportTimeout = Duration(hours: 2);
+
 /// Waits between two reads of a job. A provider so a test does not wait.
 final dataMoveWaitProvider = Provider<Future<void> Function(Duration)>(
   (ref) =>
@@ -66,8 +87,16 @@ class HttpDataImportRepository implements DataImportRepository {
   Future<Result<ImportOutcome>> importArchive(
     Uint8List zip,
     ArchiveImportMode mode,
-  ) async {
-    final String jobId;
+  ) =>
+      // Not `async`: only [_queue] holds the archive, and it lets it go once
+      // the server has it — the job is read for up to two hours after.
+      _queue(zip, mode).then(
+        (queued) => queued.refused == null
+            ? _follow(queued.jobId!)
+            : Future.value(queued.refused),
+      );
+
+  Future<ImportQueued> _queue(Uint8List zip, ArchiveImportMode mode) async {
     try {
       final output = (await _client.postApiMeDataImport(
         archive: MultipartFile.fromBytes(
@@ -79,29 +108,51 @@ class HttpDataImportRepository implements DataImportRepository {
       )).data;
       final id = output?.jobId;
       if (id == null || id.isEmpty) {
-        return const Failure(
-          message: 'The server did not start the import.',
-          kind: FailureKind.serverError,
+        return (
+          jobId: null,
+          refused: const Failure<ImportOutcome>(
+            message: 'The server did not start the import.',
+            kind: FailureKind.serverError,
+          ),
         );
       }
-      jobId = id;
+      return (jobId: id, refused: null);
     } on DioException catch (exception) {
       // `409` account-not-empty, `413` too large or attachment-quota (with
       // the bytes), the `402` codes: the API's reason and code, untouched.
-      return failureFromDioException<ImportOutcome>(exception);
+      return (
+        jobId: null,
+        refused: failureFromDioException<ImportOutcome>(exception),
+      );
     } on Object catch (error, stackTrace) {
-      return failureFromUnreadableAnswer<ImportOutcome>(error, stackTrace);
+      return (
+        jobId: null,
+        refused: failureFromUnreadableAnswer<ImportOutcome>(error, stackTrace),
+      );
     }
+  }
 
+  Future<Result<ImportOutcome>> _follow(String jobId) async {
+    var waited = Duration.zero;
     while (true) {
+      if (waited >= serverImportTimeout) {
+        return importOutcomeUnknown(
+          'The server took more than two hours to import your data.',
+        );
+      }
       await _wait(pollInterval);
+      waited += pollInterval;
       final PersonalDataImportQueryOutput? job;
       try {
         job = (await _client.getApiMeDataImportByJobId(jobId: jobId)).data;
       } on DioException catch (exception) {
-        return failureFromDioException<ImportOutcome>(exception);
+        return importOutcomeUnknown(
+          failureFromDioException<ImportOutcome>(exception).message,
+        );
       } on Object catch (error, stackTrace) {
-        return failureFromUnreadableAnswer<ImportOutcome>(error, stackTrace);
+        return importOutcomeUnknown(
+          failureFromUnreadableAnswer<ImportOutcome>(error, stackTrace).message,
+        );
       }
 
       switch (job?.status) {

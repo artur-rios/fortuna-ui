@@ -150,5 +150,70 @@ void main() {
       expect((result as Failure<ImportOutcome>).code, 'account-not-empty');
       expect(result.message, 'Your account on the server already holds data.');
     });
+
+    test(
+      'GivenJobReadFails_WhenImported_ThenOutcomeUnknownKeepArchive',
+      () async {
+        final stub = ApiStub(
+          (request) => request.method == 'POST'
+              ? json(
+                  202,
+                  envelope({'jobId': 'job-1', 'mode': 'replace', 'status': 1}),
+                )
+              : json(503, {
+                  'success': false,
+                  'data': null,
+                  'messages': const <String>[],
+                  'errors': ['The server is unavailable.'],
+                }),
+        );
+        final repository = HttpDataImportRepository.fromDio(
+          stub.dio,
+          wait: (_) async {},
+        );
+
+        final result = await repository.importArchive(
+          _zip,
+          ArchiveImportMode.replace,
+        );
+
+        final failure = result as Failure<ImportOutcome>;
+        expect(failure.code, importOutcomeUnknownCode);
+        expect(failure.message, contains('Keep the archive'));
+        expect(failure.message, isNot(contains('as it was')));
+      },
+    );
+
+    test(
+      'GivenJobNeverFinishes_WhenImported_ThenOutcomeUnknownAfterTwoHours',
+      () async {
+        var reads = 0;
+        final stub = ApiStub((request) {
+          if (request.method == 'POST') {
+            return json(
+              202,
+              envelope({'jobId': 'job-1', 'mode': 'empty', 'status': 1}),
+            );
+          }
+          reads++;
+          return json(200, envelope({'jobId': 'job-1', 'status': 2}));
+        });
+        final repository = HttpDataImportRepository.fromDio(
+          stub.dio,
+          wait: (_) async {},
+        );
+
+        final result = await repository.importArchive(
+          _zip,
+          ArchiveImportMode.empty,
+        );
+
+        expect(
+          (result as Failure<ImportOutcome>).code,
+          importOutcomeUnknownCode,
+        );
+        expect(reads, 3600, reason: 'two hours, read every 2 s');
+      },
+    );
   });
 }

@@ -4,6 +4,7 @@
 /// order of the steps.
 library;
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -216,16 +217,25 @@ class FakeServerExports implements PersonalExportRepository {
     return requested;
   }
 
+  /// Whether the archive is never made: every read says it is running.
+  bool neverFinishes = false;
+  int reads = 0;
+
   @override
-  Future<Result<PersonalExport>> read(String jobId) async => Success(
-    PersonalExport(
-      jobId: jobId,
-      status: PersonalExportStatus.completed,
-      progress: 100,
-      fileName: 'fortuna-personal-data.zip',
-      contentType: 'application/zip',
-    ),
-  );
+  Future<Result<PersonalExport>> read(String jobId) async {
+    reads++;
+    return Success(
+      PersonalExport(
+        jobId: jobId,
+        status: neverFinishes
+            ? PersonalExportStatus.running
+            : PersonalExportStatus.completed,
+        progress: 100,
+        fileName: 'fortuna-personal-data.zip',
+        contentType: 'application/zip',
+      ),
+    );
+  }
 
   @override
   Future<Result<PersonalArchive>> download(PersonalExport export) async {
@@ -250,9 +260,13 @@ class FakeSaver implements ArchiveSaver {
   bool closes = false;
   final List<PersonalArchive> saved = [];
 
+  /// Set to hold the dialog open until it completes.
+  Future<void>? hold;
+
   @override
   Future<Result<String>> save(PersonalArchive archive) async {
     events.add('save:${archive.bytes.first}');
+    await hold;
     if (closes) {
       return const Failure(
         message: 'Nothing was saved.',
@@ -272,12 +286,23 @@ class FakeLocalAccounts implements LocalAccountRepository {
   final List<String> events;
   final FakeCore core;
 
+  /// How many sign-ins find the core still held (the web worker letting its
+  /// lock go).
+  int unavailableTimes = 0;
+
   @override
   Future<Result<String>> authenticate({
     required String name,
     required String secret,
   }) async {
     events.add('localSignIn');
+    if (unavailableTimes > 0) {
+      unavailableTimes--;
+      return const Failure(
+        message: 'Fortuna is open in another tab.',
+        kind: FailureKind.unavailableOffline,
+      );
+    }
     return name == core.name && secret == core.secret
         ? const Success('core-token')
         : const Failure(
@@ -320,9 +345,13 @@ class FakeBilling implements BillingRepository {
     ),
   );
 
+  /// Set to hold the subscription's read until it completes.
+  Future<void>? hold;
+
   @override
   Future<Result<SubscriptionStatus>> subscription() async {
     reads++;
+    await hold;
     return status;
   }
 
@@ -357,12 +386,22 @@ class FakeBilling implements BillingRepository {
 }
 
 class _Session extends SessionController {
-  _Session(this.initial);
+  _Session(this.initial, this.rig);
 
   final SessionState initial;
+  final DataMoveRig rig;
 
   @override
   SessionState build() => initial;
+
+  @override
+  Future<SignOutOutcome> signOut() async {
+    final refusal = rig.signOutRefusal;
+    if (refusal != null) return refusal;
+    return super.signOut();
+  }
+
+  void become(SessionState next) => state = next;
 }
 
 /// The main dispatcher, which only local mode builds. Never called here: the
@@ -387,6 +426,7 @@ class DataMoveRig {
     bool realCoreSession = false,
     String? libraryPath,
     CoreDispatcher Function(String libraryPath)? dispatcherFactory,
+    bool saveUnconfirmed = false,
   }) {
     core = FakeCore(events);
     serverImports = FakeServerImports(events);
@@ -394,7 +434,8 @@ class DataMoveRig {
     saver = FakeSaver(events);
     localAccounts = FakeLocalAccounts(events, core);
     overrides = [
-      sessionProvider.overrideWith(() => _Session(session)),
+      sessionProvider.overrideWith(() => _Session(session, this)),
+      archiveSaveUnconfirmedProvider.overrideWithValue(saveUnconfirmed),
       tokenStoreProvider.overrideWithValue(tokens),
       preferencesStoreProvider.overrideWithValue(preferences),
       billingRepositoryProvider.overrideWithValue(billing),
@@ -457,6 +498,14 @@ class DataMoveRig {
   late final List<Override> overrides;
   late final ProviderContainer container;
 
+  /// Set to make signing out fail.
+  SignOutFailed? signOutRefusal;
+
+  /// Another session, as a sign-out and a sign-in elsewhere in the app leave
+  /// it.
+  void becomeSession(SessionState next) =>
+      (container.read(sessionProvider.notifier) as _Session).become(next);
+
   DataMoveController get controller =>
       container.read(dataMoveControllerProvider.notifier);
 
@@ -468,4 +517,23 @@ class DataMoveRig {
 
   Future<String?> get settledFor =>
       preferences.read(PreferenceKey.localDataSettledFor);
+
+  /// Lets the move run until [reached] holds, or fails the test.
+  Future<void> until(bool Function(DataMoveState state) reached) async {
+    for (var turn = 0; turn < 200 && !reached(state); turn++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    if (!reached(state)) {
+      throw StateError('The move stopped at $state, in $events.');
+    }
+  }
+}
+
+/// A gate a fake holds shut until the test opens it.
+class Gate {
+  final _opened = Completer<void>();
+
+  Future<void> get future => _opened.future;
+
+  void open() => _opened.complete();
 }

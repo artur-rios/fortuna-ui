@@ -10,8 +10,17 @@
 /// local account with a token held in memory only. It is opened for one move
 /// and closed again, which shuts the core down and releases the database.
 ///
-/// Only one may be open, and never in local mode: there the main dispatcher
-/// holds the database's lock, so opening fails as [openElsewhereCode].
+/// Only one may be open, and never in local mode, where the main dispatcher
+/// has this device's core: opening there is refused as [openElsewhereCode]
+/// without trying. Were it tried anyway:
+///
+/// - natively, the lock file keeps *other copies* of Fortuna out, but it is
+///   shared within this process (see `acquireDatabaseFileLock`), so a session
+///   and the main dispatcher would both get it. The core library is one per
+///   process, though, and answers `409` to a second `initialize`: a session
+///   that meets it is refused as [openElsewhereCode] too;
+/// - on the web, each runs in a worker of its own, and the workers share the
+///   Web Lock as two tabs do: the second is refused as [openElsewhereCode].
 library;
 
 import 'dart:convert';
@@ -38,6 +47,10 @@ const openElsewhereCode = 'open-elsewhere';
 
 /// How often the core's export and import jobs are read.
 const _coreJobPollInterval = Duration(milliseconds: 250);
+
+/// How long the core's export or import is read before it is given up on: a
+/// retryable failure for the export, an unknown end for the import.
+const coreJobTimeout = Duration(minutes: 15);
 
 abstract interface class LocalCoreSession {
   /// Opens a session on this device's core, or answers why it cannot.
@@ -147,46 +160,34 @@ class _CoreLocalSession implements LocalCoreSession {
     }
 
     guard.open = true;
-    final dispatcher = ref.read(localCoreDispatcherFactoryProvider)(
-      libraryPath,
-    );
-    final configuration = coreConfigurationJson(
-      ref.read(databasePathResolverProvider)(
-        ref.read(appConfigProvider).databasePath,
-      ),
-    );
-
-    Failure<LocalCoreSession>? refused;
+    CoreDispatcher? dispatcher;
     try {
-      final response = await dispatcher.initialize(configuration);
-      // 409 is "already initialized": a success, as for the main dispatcher.
-      if (response.status >= 400 && response.status != 409) {
-        refused = Failure(
-          message:
-              'The Fortuna core could not be started '
-              '(${response.status}).',
-          kind: FailureKind.serverError,
-        );
-      }
-    } on CoreUnavailable catch (error) {
-      refused = Failure(
-        message: coreUnavailableMessage(error),
-        kind: error.kind == CoreUnavailableKind.openElsewhere
-            ? FailureKind.conflict
-            : FailureKind.unavailableOffline,
-        code: error.kind == CoreUnavailableKind.openElsewhere
-            ? openElsewhereCode
-            : null,
+      dispatcher = ref.read(localCoreDispatcherFactoryProvider)(libraryPath);
+      final configuration = coreConfigurationJson(
+        ref.read(databasePathResolverProvider)(
+          ref.read(appConfigProvider).databasePath,
+        ),
       );
-    }
 
-    if (refused != null) {
-      try {
+      final refused = await _start(dispatcher, configuration);
+      if (refused != null) {
         await dispatcher.dispose();
-      } finally {
         guard.open = false;
+        return refused;
       }
-      return refused;
+    } on Object catch (error) {
+      // Whatever went wrong, the guard is let go: a session that never
+      // opened must not keep every later one out.
+      try {
+        await dispatcher?.dispose();
+      } on Object {
+        // Already failing; the dispatcher's own state is past saving.
+      }
+      guard.open = false;
+      return Failure(
+        message: 'The Fortuna core could not be started: $error',
+        kind: FailureKind.unavailableOffline,
+      );
     }
 
     final tokens = InMemoryTokenStore();
@@ -207,6 +208,44 @@ class _CoreLocalSession implements LocalCoreSession {
         ref.read(dataMoveWaitProvider),
       ),
     );
+  }
+
+  /// Initializes the core, answering why it could not, or `null`.
+  static Future<Failure<LocalCoreSession>?> _start(
+    CoreDispatcher dispatcher,
+    String configuration,
+  ) async {
+    try {
+      final response = await dispatcher.initialize(configuration);
+      // 409 is "already initialized": the core of this process is already
+      // started by someone else — local mode's own dispatcher, or a session
+      // left open — so this device's data is open elsewhere.
+      if (response.status == 409) {
+        return const Failure(
+          message:
+              "This device's data is already open in this app. Close what "
+              'uses it, then try again.',
+          kind: FailureKind.conflict,
+          code: openElsewhereCode,
+        );
+      }
+      if (response.status >= 400) {
+        return Failure(
+          message:
+              'The Fortuna core could not be started '
+              '(${response.status}).',
+          kind: FailureKind.serverError,
+        );
+      }
+      return null;
+    } on CoreUnavailable catch (error) {
+      final elsewhere = error.kind == CoreUnavailableKind.openElsewhere;
+      return Failure(
+        message: coreUnavailableMessage(error),
+        kind: elsewhere ? FailureKind.conflict : FailureKind.unavailableOffline,
+        code: elsewhere ? openElsewhereCode : null,
+      );
+    }
   }
 
   @override
@@ -250,8 +289,18 @@ class _CoreLocalSession implements LocalCoreSession {
         );
       }
 
+      var waited = Duration.zero;
       while (true) {
+        if (waited >= coreJobTimeout) {
+          return const Failure(
+            message:
+                "This device's archive took too long to make. Nothing was "
+                'changed; try again.',
+            kind: FailureKind.unreachable,
+          );
+        }
         await _wait(_coreJobPollInterval);
+        waited += _coreJobPollInterval;
         final read = await _dio.get<Object?>('/api/me/data-export/$jobId');
         final job = _dataOf(read.data);
         switch (job?['status']) {
@@ -307,61 +356,107 @@ class _CoreLocalSession implements LocalCoreSession {
   Future<Result<ImportOutcome>> importArchive(
     Uint8List zip,
     ArchiveImportMode mode,
+  ) =>
+      // Not `async`: only [_queueImport] holds the archive (and its base64
+      // copy), and it lets them go once the core has them.
+      _queueImport(zip, mode).then(
+        (queued) => queued.refused == null
+            ? _followImport(queued.jobId!)
+            : Future.value(queued.refused),
+      );
+
+  Future<ImportQueued> _queueImport(
+    Uint8List zip,
+    ArchiveImportMode mode,
   ) async {
     try {
       final queued = await _dio.post<Object?>(
         '/api/me/data-import',
         data: {'mode': mode.name, 'content': base64Encode(zip)},
       );
-      final jobId = _dataOf(queued.data)?['jobId'];
-      if (jobId is! String || jobId.isEmpty) {
-        return const Failure(
-          message: 'The core did not start the import.',
-          kind: FailureKind.serverError,
+      final id = _dataOf(queued.data)?['jobId'];
+      if (id is! String || id.isEmpty) {
+        return (
+          jobId: null,
+          refused: const Failure<ImportOutcome>(
+            message: 'The core did not start the import.',
+            kind: FailureKind.serverError,
+          ),
         );
       }
-
-      while (true) {
-        await _wait(_coreJobPollInterval);
-        final read = await _dio.get<Object?>('/api/me/data-import/$jobId');
-        final job = _dataOf(read.data);
-        switch (job?['status']) {
-          case 3:
-            final counts = job?['counts'];
-            return Success(
-              ImportOutcome(
-                counts: counts is Map
-                    ? {
-                        for (final entry in counts.entries)
-                          if (entry.value is int)
-                            '${entry.key}': entry.value as int,
-                      }
-                    : const {},
-              ),
-            );
-          case 4:
-            // Also an import the process stopping interrupted: the core
-            // fails it as "interrupted" and does not run it again.
-            return Failure(
-              message: (job?['reason'] as String?) ?? 'The import failed.',
-              kind: FailureKind.invalidInput,
-              code: importFailedCode,
-            );
-          case 1 || 2:
-            continue;
-          default:
-            return const Failure(
-              message:
-                  'The core reported the import in a state this app '
-                  'does not know.',
-              kind: FailureKind.serverError,
-            );
-        }
-      }
+      return (jobId: id, refused: null);
     } on DioException catch (exception) {
       // A 413 is FORTUNA_STATUS_PAYLOAD_TOO_LARGE: the archive is larger than
-      // this device's core accepts. Its message says the limit.
-      return failureFromDioException<ImportOutcome>(exception);
+      // this device's core accepts. Its message says the limit. Nothing was
+      // started.
+      return (
+        jobId: null,
+        refused: failureFromDioException<ImportOutcome>(exception),
+      );
+    } on FormatException {
+      return (
+        jobId: null,
+        refused: const Failure<ImportOutcome>(
+          message: "The core's answer to the import could not be read.",
+          kind: FailureKind.serverError,
+        ),
+      );
+    }
+  }
+
+  Future<Result<ImportOutcome>> _followImport(String jobId) async {
+    // Accepted: from here on, a job that cannot be read is an import whose
+    // end is unknown, never one that did not happen.
+    var waited = Duration.zero;
+    while (true) {
+      if (waited >= coreJobTimeout) {
+        return importOutcomeUnknown(
+          'This device took more than 15 minutes to import your data.',
+        );
+      }
+      await _wait(_coreJobPollInterval);
+      waited += _coreJobPollInterval;
+      final Map<String, Object?>? job;
+      try {
+        job = _dataOf(
+          (await _dio.get<Object?>('/api/me/data-import/$jobId')).data,
+        );
+      } on DioException catch (exception) {
+        return importOutcomeUnknown(
+          failureFromDioException<ImportOutcome>(exception).message,
+        );
+      } on FormatException {
+        return importOutcomeUnknown("The core's answer could not be read.");
+      }
+      switch (job?['status']) {
+        case 3:
+          final counts = job?['counts'];
+          return Success(
+            ImportOutcome(
+              counts: counts is Map
+                  ? {
+                      for (final entry in counts.entries)
+                        if (entry.value is int)
+                          '${entry.key}': entry.value as int,
+                    }
+                  : const {},
+            ),
+          );
+        case 4:
+          // Also an import the process stopping interrupted: the core fails
+          // it as "interrupted" and does not run it again.
+          return Failure(
+            message: (job?['reason'] as String?) ?? 'The import failed.',
+            kind: FailureKind.invalidInput,
+            code: importFailedCode,
+          );
+        case 1 || 2:
+          continue;
+        default:
+          return importOutcomeUnknown(
+            'The core reported the import in a state this app does not know.',
+          );
+      }
     }
   }
 

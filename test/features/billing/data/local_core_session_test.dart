@@ -22,7 +22,20 @@ class _ScriptedCore implements CoreDispatcher {
   final calls = <(String, Map<String, Object?>)>[];
   CoreUnavailable? refuseStart;
   CoreResponse? importAnswer;
+
+  /// What `initialize` answers; 200 by default.
+  int startStatus = 200;
+
+  /// Thrown by `initialize`, as an unexpected error would be.
+  Object? startError;
+
+  /// Whether the export or import job never finishes.
+  bool jobsNeverFinish = false;
+
+  /// What a read of the import job answers, instead of completing.
+  CoreResponse? importReadAnswer;
   int exportReads = 0;
+  int importReads = 0;
   bool disposed = false;
   String? configuration;
 
@@ -31,7 +44,9 @@ class _ScriptedCore implements CoreDispatcher {
     configuration = requestJson;
     final refusal = refuseStart;
     if (refusal != null) throw refusal;
-    return const CoreResponse(status: 200, body: '');
+    final error = startError;
+    if (error != null) throw error;
+    return CoreResponse(status: startStatus, body: '');
   }
 
   @override
@@ -60,7 +75,7 @@ class _ScriptedCore implements CoreDispatcher {
         return CoreResponse(
           status: 200,
           body: _envelope(
-            exportReads < 2
+            exportReads < 2 || jobsNeverFinish
                 ? {'jobId': 'e1', 'status': 2, 'progress': 50}
                 : {
                     'jobId': 'e1',
@@ -83,11 +98,14 @@ class _ScriptedCore implements CoreDispatcher {
               }),
             );
       case 'fortuna_api_me_data_import_by_job_id_get':
+        importReads++;
+        final answer = importReadAnswer;
+        if (answer != null) return answer;
         return CoreResponse(
           status: 200,
           body: _envelope({
             'jobId': 'i1',
-            'status': 3,
+            'status': jobsNeverFinish ? 2 : 3,
             'counts': {'transactions': 4},
           }),
         );
@@ -225,6 +243,122 @@ void main() {
 
         expect((imported as Failure<ImportOutcome>).kind, FailureKind.tooLarge);
         expect(imported.message, message);
+      },
+    );
+
+    test(
+      'GivenCoreAlreadyStarted_WhenOpened_ThenOpenElsewhere (409)',
+      () async {
+        final (rig, core) = _rig();
+        core.startStatus = 409;
+
+        final opened = await rig.container.read(
+          localCoreSessionOpenerProvider,
+        )();
+
+        expect(opened, isA<Failure<LocalCoreSession>>());
+        expect((opened as Failure<LocalCoreSession>).code, openElsewhereCode);
+        expect(opened.kind, FailureKind.conflict);
+        expect(core.disposed, isTrue);
+        core
+          ..startStatus = 200
+          ..disposed = false;
+        final next = await _open(rig);
+        await next.close();
+      },
+    );
+
+    test(
+      'GivenUnexpectedErrorAtStart_WhenOpened_ThenFailureAndGuardLetGo',
+      () async {
+        final (rig, core) = _rig();
+        core.startError = StateError('the isolate died');
+
+        final opened = await rig.container.read(
+          localCoreSessionOpenerProvider,
+        )();
+
+        expect(opened, isA<Failure<LocalCoreSession>>());
+        expect((opened as Failure).code, isNot(openElsewhereCode));
+        expect(core.disposed, isTrue);
+        core.startError = null;
+        final next = await _open(rig);
+        await next.close();
+      },
+    );
+
+    test(
+      'GivenExportNeverFinishes_WhenExported_ThenRetryableAfterBound',
+      () async {
+        final (rig, core) = _rig();
+        core.jobsNeverFinish = true;
+        final session = await _open(rig);
+        addTearDown(session.close);
+        await session.unlock(name: 'Ana', password: 'correct horse');
+
+        final exported = await session.exportArchive();
+
+        expect(exported, isA<Failure<PersonalArchive>>());
+        expect((exported as Failure).kind, FailureKind.unreachable);
+        // 15 minutes, read every 250 ms.
+        expect(core.exportReads, 3600);
+      },
+    );
+
+    test(
+      'GivenImportNeverFinishes_WhenImported_ThenOutcomeUnknownAfterBound',
+      () async {
+        final (rig, core) = _rig();
+        core.jobsNeverFinish = true;
+        final session = await _open(rig);
+        addTearDown(session.close);
+        await session.unlock(name: 'Ana', password: 'correct horse');
+
+        final imported = await session.importArchive(
+          serverBytes,
+          ArchiveImportMode.replace,
+        );
+
+        expect(
+          (imported as Failure<ImportOutcome>).code,
+          importOutcomeUnknownCode,
+        );
+        expect(imported.message, contains('Keep the archive'));
+        expect(core.importReads, 3600);
+      },
+    );
+
+    test('GivenImportJobUnreadable_WhenImported_ThenOutcomeUnknown', () async {
+      final (rig, core) = _rig();
+      core.importReadAnswer = const CoreResponse(status: 200, body: '{nope');
+      final session = await _open(rig);
+      addTearDown(session.close);
+      await session.unlock(name: 'Ana', password: 'correct horse');
+
+      final imported = await session.importArchive(
+        serverBytes,
+        ArchiveImportMode.replace,
+      );
+
+      expect((imported as Failure).code, importOutcomeUnknownCode);
+    });
+
+    test(
+      'GivenUnreadableAnswerToImport_WhenImported_ThenFailureNotThrow',
+      () async {
+        final (rig, core) = _rig();
+        core.importAnswer = const CoreResponse(status: 202, body: '{nope');
+        final session = await _open(rig);
+        addTearDown(session.close);
+        await session.unlock(name: 'Ana', password: 'correct horse');
+
+        final imported = await session.importArchive(
+          serverBytes,
+          ArchiveImportMode.empty,
+        );
+
+        expect(imported, isA<Failure<ImportOutcome>>());
+        expect((imported as Failure).code, isNot(importOutcomeUnknownCode));
       },
     );
 
