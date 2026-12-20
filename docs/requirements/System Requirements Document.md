@@ -355,6 +355,34 @@ The shape that matters: **features depend on repositories, never on a transport.
 | FR-AD-06 | The system shall guard every route centrally by session and role, and shall apply the same guard to a route reached by a typed URL, a deep link or a restored session. |
 | FR-AD-07 | The system shall not rely on a hidden control as a protection, and nothing concealed shall be reachable by manipulating client state. |
 
+### 3.17 Plans and Billing — `BL`
+
+Fortuna is free on the device. On a hosted instance that takes payments, keeping the data on the server and
+Open Finance are sold as two plans through Moneta (the API's FR-BL family). The application shows the plans,
+hands the user to Moneta's pages to pay, tells them what their subscription allows, and moves their data
+between the device and the server. Payment itself happens only on Moneta's pages.
+
+| ID | Requirement |
+| --- | --- |
+| FR-BL-01 | The system shall read whether payments are enabled, and the plans, from the instance a user would subscribe on: the configured instance in connected and self-hosted modes, and the build's default instance in local mode; a build without a default instance offers no plans in local mode. |
+| FR-BL-02 | The system shall show no plan, price, Billing section, subscription notice or billing refusal anywhere when the instance reports payments disabled. |
+| FR-BL-03 | The system shall show the plans on a Plans screen: what each adds to the free app (the data on the server, synced between devices, with 1 GB of attachments; Open Finance with up to 5 bank connections), and its monthly and yearly price in the currency of the user's locale where the instance lists one (BRL for Portuguese, otherwise USD), or "Price at checkout" where it lists none; the screen shall say that everything else is free on the device, that there is no trial, and that an account on Fortuna's server needs an invitation; it shall link to the features, prices, terms, refund policy and privacy notice on Fortuna's documentation site (fortuna-api FR-BL-24). |
+| FR-BL-04 | The system shall let a user subscribe only while signed in to the instance through Heimdall; from local mode, or signed out, subscribing leads to signing in or signing up by invitation (UC-03, UC-48), leaving the device's local data untouched. |
+| FR-BL-05 | The system shall open Moneta's checkout, and Moneta's customer area, at the address the API answers, outside the application: on the web in a new tab opened by the user's own click, elsewhere in the system browser; it shall open only an `https` address on a host name. |
+| FR-BL-06 | The system shall, after opening a checkout, say that it is waiting for Moneta to confirm the payment and read the subscription every 5 seconds, and when the application returns to the foreground, until it admits the server or an hour has passed, and let the user stop waiting. |
+| FR-BL-07 | The web build shall serve the pages Moneta returns the user to after a checkout and after the customer area, saying what happened and to go back to Fortuna; they need no session, read nothing and send nothing. |
+| FR-BL-08 | The system shall present a Billing section in Settings, to a user signed in through Heimdall on an instance that takes payments, with the subscription's source (paid or granted), plan, period, state, renewal or end date, cancellation, scheduled change, and the attachment storage and bank connections used against the plan's allowance. |
+| FR-BL-09 | The system shall let a subscriber change their plan or period, saying before they confirm when the change applies and its new price, from the plans and Moneta's timing (a bigger plan or a longer period at once, a smaller plan or a shorter period at the end of the period paid) without asking Moneta; a change to Sync shall say that the bank connections are removed when it applies and that what they imported stays. |
+| FR-BL-10 | The system shall let a subscriber cancel, confirmed, saying that the plan holds until the end of the period paid, that the server then stops serving their data and deletes it 30 days later unless they subscribe again, and that the bank connections are removed. |
+| FR-BL-11 | The system shall, when the API reports that the user's subscription does not admit the server, show in place of the owner's screens a notice with the plans, the way to subscribe, the way to take the server's data into the device while it is kept, and the way to sign out or return to local mode. |
+| FR-BL-12 | The system shall tell the API's billing refusals apart by the code they carry, never by their message, and state each in the place it occurs: a plan without Open Finance where bank connections are, the 5-connection limit, an overdue payment pausing bank synchronizations with the way to pay it, and full attachment storage with the bytes used and allowed. |
+| FR-BL-13 | The system shall tell a signed-in subscriber, across the application, that a payment is late while Moneta retries it, that it is overdue and bank synchronizations are paused while Moneta holds it suspended (with the way to pay it), and, once the subscription has ended, the date the server deletes their data with the way to take it into the device and the way to subscribe again. |
+| FR-BL-14 | The system shall, once a subscription admits the server and the server holds no data for the account, offer to bring this device's local data up: it unlocks the local account with its password for this transfer only, exports the core's archive, imports it into the server in `empty` mode, and switches the device to the server; or the user starts with an empty server. The device's local database is left in place, unused. |
+| FR-BL-15 | The system shall, before a device holding local data switches to an account whose server copy holds data, save that local data as a personal-data archive where the user chooses, and switch only once it is saved. |
+| FR-BL-16 | The system shall, while a subscription has ended and the server still keeps its data, offer to take that data into the device: it downloads the server's archive, saves the device's own local data first as an archive where the user chooses if it holds any, creates the device's local account if there is none (UC-06), imports the archive into the core (`empty` or `replace` mode) and switches the device to local mode. |
+| FR-BL-17 | The system shall, when a user subscribes again while the server still keeps their data, keep the server's copy unless the user chooses this device's: the server's copy is then saved as an archive where the user chooses before this device's data replaces it (`replace` mode). |
+| FR-BL-18 | The system shall present to an instance administrator, on an instance that takes payments, the users with their name, email address, creation date and subscription, and let the administrator grant a plan until a date or with no end, and remove a grant, confirmed, stating that the user's data is deleted 30 days later unless they subscribe. |
+
 ---
 
 ## 4. Data Model
@@ -478,6 +506,8 @@ every route passes the single central guard (`FR-AD-06`).
 | `/sign-in/local/recover` | Local account recovery | Anonymous, offline mode; it stays open once recovery has signed the user in, to show the new codes | FR-SE-07 |
 | `/password-recovery` | Password recovery and reset | Anonymous | FR-SE-10 |
 | `/verify-email` | Email verification, and confirmation of a sign-up (UC-47) | Anonymous | FR-SE-11, FR-SE-27 |
+| `/plans` | The plans and their prices (UC-49) | Anyone, in every mode, where the instance takes payments | FR-BL-03 |
+| `/billing/subscribed`, `/billing/checkout-closed`, `/billing/done` | The pages Moneta returns the user to — *web build* | Anonymous | FR-BL-07 |
 
 ### 5.2 The owner's application
 
@@ -505,12 +535,14 @@ every route passes the single central guard (`FR-AD-06`).
 | `/settings` | Theme, locale, display currency | Owner, administrator | FR-PS-01 |
 | `/settings/security` | Two-factor setup and recovery codes | Owner | FR-SE-12 |
 | `/settings/privacy` | Consents, complete export, erasure, controller and notice | Owner | FR-PR-03 |
+| `/settings/billing` | The subscription, its usage, change, cancellation and the customer area (UC-51) | Owner signed in through Heimdall, where the instance takes payments | FR-BL-08 |
 
 ### 5.3 The administrator's application
 
 | Route | Screen | Access | Requirement |
 | --- | --- | --- | --- |
 | `/admin` | Instance overview and health | Administrator | FR-AD-02 |
+| `/admin/users` | The users and their subscriptions; grants (UC-54) | Administrator, where the instance takes payments | FR-BL-18 |
 
 ---
 
@@ -564,6 +596,10 @@ every route passes the single central guard (`FR-AD-06`).
 | Choose theme, locale and display currency | ❌ | ✅ | ✅ |
 | Reach the administrative area | ❌ | ❌ | ✅ |
 | View instance health | ❌ | ❌ | ✅ |
+| View the plans | ⚠️ where the instance takes payments | ✅ | ✅ |
+| Subscribe, change plan, cancel, reach Moneta's customer area | ❌ | ⚠️ signed in through Heimdall | ❌ |
+| Move own data between the device and the server | ❌ | ✅ | ❌ |
+| List users and their subscriptions, grant a plan | ❌ | ❌ | ⚠️ where the instance takes payments |
 | See any user's financial figures | ❌ | ⚠️ their own only | ❌ |
 
 **Legend:** ✅ allowed · ⚠️ allowed under the stated condition · ❌ denied.
@@ -634,6 +670,7 @@ that the audit trail survives without identifying the user.
 | Lifecycle and audit | `LC` | FR-LC-01 … FR-LC-06 |
 | Privacy and data rights | `PR` | FR-PR-01 … FR-PR-12 |
 | Administration | `AD` | FR-AD-01 … FR-AD-07 |
+| Plans and billing | `BL` | FR-BL-01 … FR-BL-18 |
 
 ### 9.2 Feature to requirements
 
@@ -657,6 +694,7 @@ that the audit trail survives without identifying the user.
 | F-16 Data rights | FR-PR-01 through FR-PR-12 |
 | F-17 Administration | FR-AD-01 through FR-AD-07 |
 | F-18 Presentation | FR-PS-01 through FR-PS-13 |
+| F-19 Plans and billing | FR-BL-01 through FR-BL-18 |
 
 The `DA` area realizes no single feature: it is the layer every feature is built on, and it is
 traced by business rule below and exercised by the use cases that cross it.
@@ -707,3 +745,7 @@ traced by business rule below and exercised by the use cases that cross it.
 | BR-40 Consent precedes disclosure | FR-IN-02, FR-PR-01, FR-PR-02, FR-PR-04, FR-PR-05 |
 | BR-41 Export and erasure are reachable | FR-PR-06, FR-PR-07, NFR-12 |
 | BR-42 Erasure is presented as irreversible | FR-PR-08, FR-LC-03 |
+| BR-43 Only the server and Open Finance are paid | FR-BL-02, FR-BL-03, FR-BL-11 |
+| BR-44 Payment happens on Moneta's pages | FR-BL-05, FR-BL-06, FR-BL-07 |
+| BR-45 Prices are Moneta's | FR-BL-01, FR-BL-03, FR-BL-09 |
+| BR-46 Data moves whole, and the side replaced is saved first | FR-BL-14 … FR-BL-17 |
