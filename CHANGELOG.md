@@ -23,19 +23,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   server refuses returns the device to local mode, with its data as it was. Before an account whose server copy holds
   data is used, *Save this device's data* saves this device's own data as an archive (or *Go back to local mode*).
   On subscribing again while the server still keeps the data, *Use this device's data* saves the server's copy as an
-  archive and replaces it with this device's (or *Keep the server's copy*). *Take my data*, while the server keeps
-  the data, including after a subscription has ended, saves this device's own data as an archive first if it holds
-  any (or creates its local account if it has none), puts the server's data into this device and switches it to
-  local mode.
+  archive and replaces it with this device's (or *Keep the server's copy*). *Take my data*, offered once a
+  subscription has ended and while the server still keeps the data, saves this device's own data as an archive first
+  if it holds any (or creates its local account if it has none), puts the server's data into this device and
+  switches it to local mode.
 - On an instance that takes payments, the administrator's *Users* screen lists the users of the instance and grants
   a plan to a user, or takes the grant back, without a payment.
 - The subscription is told where it matters, on an instance that takes payments and only to an account owner signed in
   through Heimdall (never in local mode, and nothing where payments are off or cannot be read). A subscription the
   server does not admit, or none at all, shows a notice in place of the owner's screens, with the plans, *Take my data*
   while the server keeps it, Billing where there is a subscription to show, and sign-out, and leaves Plans, Settings
-  and Privacy open. A late payment, an overdue one (with *Pay
-  now*) and an ended subscription whose data is kept (with the deletion date, *Take my data* and *See plans*) show a
-  banner over the screens. The subscription is read when the session starts, when the app returns to the front, every
+  and Privacy open. A late payment, an overdue one (with *Pay now*) and an ended subscription whose data is kept
+  (with the deletion date, *Take my data* and *See plans*) show a banner over the screens. The subscription is read when the session starts, when the app returns to the front, every
   hour and whenever the API answers `402`. A bank connection refused for want of Open Finance or at the limit of five, a
   synchronization refused for an overdue payment, and an attachment or a file import refused for full storage (with
   the bytes used and allowed) say so in fixed words, told apart by the API's code and never by its message.
