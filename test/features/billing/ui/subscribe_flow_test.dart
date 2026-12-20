@@ -39,21 +39,24 @@ class _Repository implements BillingRepository {
     kind: FailureKind.unreachable,
   );
   int reads = 0;
+  bool offerFails = false;
 
   @override
-  Future<Result<ServerOffer>> offer() async => const Success(
-    ServerOffer(
-      paymentsEnabled: true,
-      plans: [
-        PlanOffer(
-          plan: PlanId.sync,
-          attachmentBytes: _gib,
-          connections: 0,
-          prices: {},
-        ),
-      ],
-    ),
-  );
+  Future<Result<ServerOffer>> offer() async => offerFails
+      ? const Failure(message: 'Down.', kind: FailureKind.unreachable)
+      : const Success(
+          ServerOffer(
+            paymentsEnabled: true,
+            plans: [
+              PlanOffer(
+                plan: PlanId.sync,
+                attachmentBytes: _gib,
+                connections: 0,
+                prices: {},
+              ),
+            ],
+          ),
+        );
 
   @override
   Future<Result<SubscriptionStatus>> subscription() async {
@@ -273,10 +276,15 @@ void main() {
         kind: FailureKind.conflict,
         code: 'subscription-exists',
       );
+      rig.repository.offerFails = true;
 
       await tester.tap(find.byKey(_subscribe));
       await tester.pumpAndSettle();
 
+      expect(
+        find.byKey(const Key('billing.plans.unreachable')),
+        findsOneWidget,
+      );
       expect(find.text('You already have a subscription.'), findsOneWidget);
     });
 

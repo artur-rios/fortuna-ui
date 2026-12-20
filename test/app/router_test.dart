@@ -436,6 +436,26 @@ void main() {
       expect(history.entries, [Routes.signUp]);
     });
 
+    testWidgets('Given sign-up opened from Plans '
+        'When its Sign in link is chosen '
+        'Then sign-in carries the destination back to Plans (UC-50 AF-01)', (
+      tester,
+    ) async {
+      final (_, router) = await pumpApp(
+        tester,
+        at: '${Routes.signUp}?${Routes.destinationParameter}=${Routes.plans}',
+      );
+
+      await tester.ensureVisible(find.byKey(const Key('signUp.signIn')));
+      await tester.tap(find.byKey(const Key('signUp.signIn')));
+      await tester.pumpAndSettle();
+
+      expect(
+        locationOf(router),
+        '${Routes.signIn}?${Routes.destinationParameter}=%2Fplans',
+      );
+    });
+
     testWidgets('Given a signed-in owner '
         'When they open the invitation link '
         'Then the guard routes them home and the form is never shown '

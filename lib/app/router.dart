@@ -161,13 +161,32 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) {
           final code =
               state.uri.queryParameters[Routes.invitationCodeParameter];
+          // Sign-up reached from Plans (UC-50 AF-01) goes on to sign-in, and
+          // from there back to Plans.
+          final destination =
+              state.uri.queryParameters[Routes.destinationParameter];
+          final withDestination = destination == null || destination.isEmpty
+              ? null
+              : {Routes.destinationParameter: destination};
           return SignUpScreen(
-            onSignIn: () => context.go(Routes.signIn),
+            onSignIn: () => context.go(
+              Uri(
+                path: Routes.signIn,
+                queryParameters: withDestination,
+              ).toString(),
+            ),
             initialInvitationCode: code,
             onInvitationCodeTaken: code == null
                 ? null
-                : () =>
-                      Router.neglect(context, () => context.go(Routes.signUp)),
+                : () => Router.neglect(
+                    context,
+                    () => context.go(
+                      Uri(
+                        path: Routes.signUp,
+                        queryParameters: withDestination,
+                      ).toString(),
+                    ),
+                  ),
           );
         },
       ),

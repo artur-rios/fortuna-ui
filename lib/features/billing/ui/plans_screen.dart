@@ -53,7 +53,15 @@ class PlansScreen extends ConsumerWidget {
         children: [
           // Kept while the plans reload or cannot be read.
           if (notice != null)
-            Padding(padding: const EdgeInsets.all(16), child: notice),
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: notice,
+                ),
+              ),
+            ),
           Expanded(child: _body(state, ref)),
         ],
       ),
