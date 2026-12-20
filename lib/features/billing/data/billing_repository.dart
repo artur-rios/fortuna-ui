@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fortuna_api_client/api.dart' as api;
 
 import '../../../core/network/api_client.dart';
+import '../../../core/network/paging.dart';
 import '../../../core/result/result.dart';
 import '../domain/billing_users.dart';
 import '../domain/plans.dart';
@@ -29,13 +30,14 @@ abstract interface class BillingRepository {
   /// Moneta's customer area.
   Future<Result<Uri>> customerArea();
 
-  Future<Result<Page<UserSummary>>> users({int page = 1});
+  Future<Result<PagedList<UserSummary>>> users({int page = 1});
 
   /// Grants [plan] until [until], or with no end when [until] is null.
   Future<Result<void>> grant(String userId, PlanId plan, DateTime? until);
 
-  /// Removes a grant; answers when the server deletes the user's data.
-  Future<Result<void>> removeGrant(String userId);
+  /// Removes a grant; answers when the server deletes the user's data, or
+  /// null when it does not say.
+  Future<Result<DateTime?>> removeGrant(String userId);
 }
 
 class HttpBillingRepository implements BillingRepository {
@@ -138,35 +140,40 @@ class HttpBillingRepository implements BillingRepository {
   });
 
   @override
-  Future<Result<Page<UserSummary>>> users({int page = 1}) => _run(() async {
-    final answer = await _users.getApiUsers(pageNumber: page);
-    return Success(
-      Page(
-        items: [
-          for (final user in answer.data ?? const <api.UserSummaryOutput>[])
-            UserSummary(
-              id: user.id ?? '',
-              email: user.email ?? '',
-              displayName: user.displayName ?? '',
-              createdAt: user.createdAt,
-              subscription: switch (user.subscription) {
-                final subscription? => UserSubscription(
-                  plan: _plan(subscription.plan),
-                  source: _source(subscription.source),
-                  state: _state(subscription.state),
-                  endsAt: subscription.endsAt,
-                  dataDeletesAt: subscription.dataDeletesAt,
+  Future<Result<PagedList<UserSummary>>> users({int page = 1}) =>
+      _run(() async {
+        final answer = await _users.getApiUsers(
+          pageNumber: page,
+          pageSize: browsePageSize,
+        );
+        final count = answer.data?.length ?? 0;
+        return Success(
+          PagedList(
+            items: [
+              for (final user in answer.data ?? const <api.UserSummaryOutput>[])
+                UserSummary(
+                  id: user.id ?? '',
+                  email: user.email ?? '',
+                  displayName: user.displayName ?? '',
+                  createdAt: user.createdAt,
+                  subscription: switch (user.subscription) {
+                    final subscription? => UserSubscription(
+                      plan: _plan(subscription.plan),
+                      source: _source(subscription.source),
+                      state: _state(subscription.state),
+                      endsAt: subscription.endsAt,
+                      dataDeletesAt: subscription.dataDeletesAt,
+                    ),
+                    null => null,
+                  },
                 ),
-                null => null,
-              },
-            ),
-        ],
-        pageNumber: answer.pageNumber ?? page,
-        hasNext: answer.hasNextPage ?? false,
-        nextPageToken: answer.nextPageToken,
-      ),
-    );
-  });
+            ],
+            pageNumber: answer.pageNumber ?? page,
+            totalItems: answer.totalItems ?? count,
+            totalPages: answer.totalPages ?? 1,
+          ),
+        );
+      });
 
   @override
   Future<Result<void>> grant(String userId, PlanId plan, DateTime? until) =>
@@ -179,9 +186,9 @@ class HttpBillingRepository implements BillingRepository {
       });
 
   @override
-  Future<Result<void>> removeGrant(String userId) => _run<void>(() async {
-    await _users.deleteApiUsersByIdGrant(id: userId);
-    return const Success<void>(null);
+  Future<Result<DateTime?>> removeGrant(String userId) => _run(() async {
+    final output = (await _users.deleteApiUsersByIdGrant(id: userId)).data;
+    return Success(output?.dataDeletesAt);
   });
 
   Future<Result<T>> _run<T>(Future<Result<T>> Function() call) async {
@@ -201,7 +208,11 @@ class HttpBillingRepository implements BillingRepository {
 
   Result<Uri> _uri(String? text) {
     final uri = text == null ? null : Uri.tryParse(text);
-    return uri == null ? _unreadable() : Success(uri);
+    // Only an absolute https address with a host is ever opened.
+    if (uri == null || !uri.isScheme('https') || uri.host.isEmpty) {
+      return _unreadable();
+    }
+    return Success(uri);
   }
 
   PlanOffer? _offer(api.PlanOffer offer) {

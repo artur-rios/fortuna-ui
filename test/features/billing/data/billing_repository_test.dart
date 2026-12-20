@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fortuna_ui/core/network/paging.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/features/billing/data/billing_repository.dart';
 import 'package:fortuna_ui/features/billing/domain/plans.dart';
@@ -187,8 +188,8 @@ void main() {
           ]),
           'pageNumber': 2,
           'pageSize': 2,
-          'hasNextPage': true,
-          'nextPageToken': 'tok',
+          'totalItems': 7,
+          'totalPages': 4,
         }),
       );
 
@@ -196,12 +197,14 @@ void main() {
 
       expect(stub.request.path, '/api/users');
       expect(stub.request.queryParameters['PageNumber'], 2);
+      expect(stub.request.queryParameters['PageSize'], browsePageSize);
       expect(page.items.map((u) => u.id), ['u1', 'u2']);
       expect(page.items.first.subscription!.source, SubscriptionSource.grant);
       expect(page.items.last.subscription, isNull);
       expect(page.pageNumber, 2);
+      expect(page.totalItems, 7);
+      expect(page.totalPages, 4);
       expect(page.hasNext, isTrue);
-      expect(page.nextPageToken, 'tok');
     });
 
     test('GivenAGrantWithoutEnd_WhenGranted_ThenUntilIsSentAsNull', () async {
@@ -232,7 +235,7 @@ void main() {
 
       final result = await _repository(stub).removeGrant('u1');
 
-      expect(result.isSuccess, isTrue);
+      expect(result.valueOrNull, DateTime.utc(2027, 3));
       expect(stub.request.method, 'DELETE');
       expect(stub.request.path, '/api/users/u1/grant');
     });

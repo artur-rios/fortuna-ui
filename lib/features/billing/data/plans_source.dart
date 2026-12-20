@@ -17,6 +17,8 @@ final plansDioProvider = Provider<Dio?>((ref) {
 
   final config = ref.watch(appConfigProvider);
   if (!config.hasDefaultInstance) return null;
+  // A plain dio, for the read-only `GET /api/server` alone: the device has no
+  // account on that instance in local mode, so it sends no token.
   return Dio(
     BaseOptions(
       baseUrl: config.apiBaseUrl,

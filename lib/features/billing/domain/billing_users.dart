@@ -6,24 +6,6 @@ import 'package:meta/meta.dart';
 import 'plans.dart';
 import 'subscription.dart';
 
-/// One page of a list read page by page.
-@immutable
-class Page<T> {
-  const Page({
-    required this.items,
-    required this.pageNumber,
-    required this.hasNext,
-    this.nextPageToken,
-  });
-
-  final List<T> items;
-  final int pageNumber;
-  final bool hasNext;
-
-  /// The API's token for the next page, where it sent one.
-  final String? nextPageToken;
-}
-
 /// A user's subscription as the user list shows it.
 @immutable
 class UserSubscription {
