@@ -167,9 +167,6 @@ abstract final class Routes {
     billingDone,
   };
 
-  /// Routes reachable signed in or not, in every mode.
-  static const Set<String> open = {plans, ...billingReturns};
-
   /// The owner's subscription, under settings (owners only: [settings] is
   /// shared, but only by exact match).
   static const settingsBilling = '$settings/billing';

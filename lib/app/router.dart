@@ -369,7 +369,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const InstanceHealthScreen(),
           ),
           // Billing. NavigationShell draws nothing around a signed-out
-          // request, so these need no second registration outside it.
+          // request, so Plans needs no second registration outside it.
           GoRoute(
             path: Routes.plans,
             builder: (context, state) => SubscribeFlow(
@@ -395,22 +395,27 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: Routes.adminUsers,
             builder: (context, state) => const UsersScreen(),
           ),
-          GoRoute(
-            path: Routes.billingSubscribed,
-            builder: (context, state) =>
-                const BillingReturnPage(BillingReturnKind.subscribed),
-          ),
-          GoRoute(
-            path: Routes.billingCheckoutClosed,
-            builder: (context, state) =>
-                const BillingReturnPage(BillingReturnKind.checkoutClosed),
-          ),
-          GoRoute(
-            path: Routes.billingDone,
-            builder: (context, state) =>
-                const BillingReturnPage(BillingReturnKind.done),
-          ),
         ],
+      ),
+      // Moneta's return pages (FR-BL-07), outside the shell: they need no
+      // session, read nothing and send nothing. On the web a return tab is a
+      // second copy of the app with the session restored; inside the shell
+      // it would run this device's data question, open the core the tab that
+      // subscribed is using, and show a move in place of what happened.
+      GoRoute(
+        path: Routes.billingSubscribed,
+        builder: (context, state) =>
+            const BillingReturnPage(BillingReturnKind.subscribed),
+      ),
+      GoRoute(
+        path: Routes.billingCheckoutClosed,
+        builder: (context, state) =>
+            const BillingReturnPage(BillingReturnKind.checkoutClosed),
+      ),
+      GoRoute(
+        path: Routes.billingDone,
+        builder: (context, state) =>
+            const BillingReturnPage(BillingReturnKind.done),
       ),
     ],
   );

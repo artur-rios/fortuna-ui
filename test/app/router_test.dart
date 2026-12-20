@@ -35,7 +35,9 @@ import 'package:fortuna_ui/features/auth/ui/sign_in_screen.dart';
 import 'package:fortuna_ui/features/auth/ui/two_factor_screen.dart';
 import 'package:fortuna_ui/features/billing/data/billing_repository.dart';
 import 'package:fortuna_ui/features/billing/data/data_import_repository.dart';
+import 'package:fortuna_ui/features/billing/data/local_core_session.dart';
 import 'package:fortuna_ui/features/billing/domain/plans.dart';
+import 'package:fortuna_ui/features/billing/domain/subscription.dart';
 import 'package:fortuna_ui/features/billing/state/data_move_controller.dart';
 import 'package:fortuna_ui/features/billing/ui/plans_screen.dart';
 import 'package:fortuna_ui/features/insight/ui/projections_screen.dart';
@@ -55,7 +57,7 @@ import '../features/auth/sign_in_controller_test.dart'
 import '../features/auth/sign_up_controller_test.dart' show inMode;
 import '../features/auth/two_factor_test.dart' show FakeTwoFactor;
 import '../features/billing/support/data_move_rig.dart'
-    show FakeBilling, FakeServerImports, serverSubject;
+    show FakeBilling, FakeCore, FakeServerImports, serverSubject;
 import '../support/fake_document_navigator.dart';
 
 class _Health implements HealthRepository {
@@ -1234,6 +1236,53 @@ void main() {
 
       expect(locationOf(router), Routes.recurring);
       expect(find.byType(RecurringScreen), findsOneWidget);
+    });
+  });
+
+  group("Moneta's return pages (FR-BL-07)", () {
+    testWidgets('Given a signed-in browser whose account is offered the move '
+        'up When Moneta returns it to /billing/subscribed Then the return '
+        'page shows and the core is not opened', (tester) async {
+      final billing = FakeBilling()
+        ..status = const Success(
+          SubscriptionStatus(
+            admitsServer: true,
+            holdsData: false,
+            cancelsAtPeriodEnd: false,
+            connections: 0,
+            attachmentBytes: 0,
+          ),
+        );
+      final core = FakeCore([]);
+
+      final (_, router) = await pumpApp(
+        tester,
+        session: const SignedIn(
+          role: Role.accountOwner,
+          mode: AppMode.connected,
+          subjectReference: serverSubject,
+        ),
+        at: Routes.billingSubscribed,
+        core: CoreLibraryAvailability.available,
+        extra: [
+          billingRepositoryProvider.overrideWithValue(billing),
+          localCoreSessionOpenerProvider.overrideWithValue(core.open),
+        ],
+      );
+
+      expect(locationOf(router), Routes.billingSubscribed);
+      expect(
+        tester.widget<Text>(find.byKey(const Key('billing.return.text'))).data,
+        'Payment received. Go back to Fortuna to continue.',
+      );
+      expect(find.byKey(const Key('billing.move.offer')), findsNothing);
+      expect(core.opens, 0, reason: 'the first tab keeps the core');
+      expect(billing.reads, 0, reason: 'a return page reads nothing');
+
+      // The tab that subscribed is offered the move up as before.
+      router.go(Routes.home);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('billing.move.moveUp')), findsOneWidget);
     });
   });
 
