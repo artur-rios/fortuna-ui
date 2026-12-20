@@ -2054,7 +2054,7 @@ offered, and is cleared with the other fields when the screen is left (`FR-SE-17
 | AF-01 | The server cannot be reached, times out or answers 5xx | The cycle stops and retries with backoff from 5 seconds, doubling to 5 minutes; the status line says *Offline*, or the number of changes waiting |
 | AF-02 | The server answers 401 | Sync stops until the same subject signs in again (FR-SE-36); the status line says *Paused — sign in* |
 | AF-03 | The server answers 402 | Sync stops and the billing notice shows (UC-52); the status line says *Paused — payment* |
-| AF-04 | The server answers 400, 403, 404, 409, 412, 413 or 422 | The change moves to the conflict list with the server's message, the device takes the server's current state of every record it touched or created, and the next change is sent; the status line shows the number of conflicts (UC-59) |
+| AF-04 | The server answers 400, 403, 404, 409, 412, 413 or 422 | The change moves to the conflict list with the server's message, with every later pending change that names a record it touched or created (unsent, "depends on a refused change"); the device takes the server's current state of those records, and the next change is sent; the status line shows the number of conflicts (UC-59) |
 | AF-05 | The server no longer serves the device's cursor | The system sends the outbox, then takes a fresh copy |
 | AF-06 | A file not yet downloaded is opened | Online, it downloads; offline, the system says it opens online only |
 | AF-07 | A file is attached offline | It goes through the outbox with its bytes; a refusal over the storage allowance becomes a conflict |
@@ -2077,8 +2077,8 @@ offered, and is cleared with the other fields when the screen is left (`FR-SE-17
 2. The system lists the conflicts oldest first: what each change was, when it was made, and the server's reason.
 3. The user selects *Redo* on one; the system sends it straight to the server against its current data
    (FR-SY-13).
-4. The server accepts it: the device takes the server's state of the records it touched, and the conflict leaves
-   the list.
+4. The server accepts it, and the conflict leaves the list; the records it touched arrive through the next pull of
+   the feed.
 
 **Alternative Flows**
 
