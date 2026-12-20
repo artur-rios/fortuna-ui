@@ -712,8 +712,12 @@ class _Failed extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final controller = ref.read(dataMoveControllerProvider.notifier);
     // Never "as it was" where a replace was sent and its end is unknown.
+    final recheck = state.outcomeUnknown && kind == DataMoveKind.moveUp;
     final where = state.outcomeUnknown
         ? switch (kind) {
+            DataMoveKind.moveUp || DataMoveKind.join =>
+              'Your data is still on this device. Check again to learn '
+                  'whether the server now holds it.',
             DataMoveKind.takeDown =>
               'It is not known whether this device now holds the server\'s '
                   'data. This device stays on the server. Keep the archive '
@@ -738,11 +742,18 @@ class _Failed extends ConsumerWidget {
         const SizedBox(height: 8),
         Text(where, key: const Key('billing.move.failedWhere')),
         const SizedBox(height: 24),
-        FilledButton(
-          key: const Key('billing.move.retry'),
-          onPressed: () => unawaited(controller.prepare(kind)),
-          child: const Text('Try again'),
-        ),
+        if (recheck)
+          FilledButton(
+            key: const Key('billing.move.recheck'),
+            onPressed: () => unawaited(controller.recheckMoveUp()),
+            child: const Text('Check again'),
+          )
+        else
+          FilledButton(
+            key: const Key('billing.move.retry'),
+            onPressed: () => unawaited(controller.prepare(kind)),
+            child: const Text('Try again'),
+          ),
         if (kind == DataMoveKind.moveUp || kind == DataMoveKind.join) ...[
           const SizedBox(height: 8),
           OutlinedButton(

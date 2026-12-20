@@ -3,7 +3,6 @@ import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
-import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/features/billing/data/data_import_repository.dart';
 import 'package:fortuna_ui/features/billing/data/local_core_session.dart';
 import 'package:fortuna_ui/features/billing/domain/subscription.dart';
@@ -54,7 +53,7 @@ void main() {
       final (bytes, mode) = rig.serverImports.received.single;
       expect(bytes, localBytes, reason: "the device's archive goes up");
       expect(mode, ArchiveImportMode.empty);
-      expect(await rig.settledFor, serverSubject);
+      expect(await rig.settled, {serverSubject});
       expect(rig.core.imports, isEmpty, reason: 'the core is only read');
       expect(rig.core.openSessions, 0);
     });
@@ -72,7 +71,7 @@ void main() {
       expect(prompt.kind, DataMoveKind.moveUp);
       expect(rig.events, ['core.open', 'core.unlock', 'core.close']);
       expect(rig.serverImports.received, isEmpty);
-      expect(await rig.settledFor, isNull);
+      expect(await rig.settled, isEmpty);
       expect(rig.core.data, localBytes);
       expect(rig.mode, AppMode.connected, reason: 'a retry, not a return');
       expect(rig.session, serverSession);
@@ -83,8 +82,8 @@ void main() {
       expect(rig.serverImports.received.single.$1, localBytes);
     });
 
-    test('GivenServerRefusesQuota_WhenMoveUp_ThenBackInLocalModeWithData '
-        'On Its Own (Review Focus 3, AF-06)', () async {
+    test('GivenServerRefusesQuota_WhenMoveUp_ThenStillLocalWithData '
+        '(Review Focus 3, AF-06)', () async {
       final rig = _rig();
       rig.serverImports.result = const Failure(
         message: _quotaMessage,
@@ -107,7 +106,7 @@ void main() {
       expect(rig.core.imports, isEmpty, reason: 'nothing written locally');
       expect(rig.core.data, localBytes);
       expect(rig.core.openSessions, 0);
-      expect(await rig.settledFor, isNull, reason: 'not switched');
+      expect(await rig.settled, isEmpty, reason: 'not switched');
       expect(rig.events.skipWhile((event) => event != 'server.import:empty'), [
         'server.import:empty',
         'signedOut',
@@ -158,7 +157,7 @@ void main() {
 
         await rig.controller.startEmpty();
 
-        expect(await rig.settledFor, serverSubject);
+        expect(await rig.settled, {serverSubject});
         expect(rig.core.opens, 0);
         expect(rig.serverImports.received, isEmpty);
         expect(rig.state, isA<DataMoveIdle>());
@@ -265,10 +264,7 @@ void main() {
     test('GivenSettled_WhenRestarted_ThenNoOffer', () async {
       final rig = _rig();
       rig.billing.status = const Success(_status);
-      await rig.preferences.write(
-        PreferenceKey.localDataSettledFor,
-        serverSubject,
-      );
+      await rig.settle(serverSubject);
 
       expect(
         (await rig.container.read(localDataDecisionProvider.future)).kind,
@@ -321,7 +317,26 @@ void main() {
       );
 
       expect(decision.kind, LocalDataDecisionKind.unknown);
-      expect(decision.reason, 'The server could not be reached.');
+      expect(
+        decision.reason,
+        isNull,
+        reason: "payments unknown: the server's words are not shown",
+      );
+    });
+
+    test('GivenServerUnreachableAndNoLocalAccount_WhenSignedIn_ThenNothing'
+        'Asked (N2)', () async {
+      final rig = _rig();
+      rig.core.accountExists = false;
+      rig.billing.status = const Failure(
+        message: 'The server could not be reached.',
+        kind: FailureKind.unreachable,
+      );
+
+      expect(
+        (await rig.container.read(localDataDecisionProvider.future)).kind,
+        LocalDataDecisionKind.none,
+      );
     });
 
     test('GivenCoreCannotOpen_WhenSignedIn_ThenUndecided', () async {
@@ -356,7 +371,7 @@ void main() {
 
       expect(rig.state, isA<DataMoveDone>());
       expect(rig.saver.saved.single.bytes, localBytes);
-      expect(await rig.settledFor, serverSubject);
+      expect(await rig.settled, {serverSubject});
       expect(rig.core.imports, isEmpty);
       expect(rig.serverImports.received, isEmpty);
       expect(rig.core.openSessions, 0);
@@ -377,7 +392,7 @@ void main() {
       );
 
       expect(rig.state, isA<DataMoveNothingChanged>());
-      expect(await rig.settledFor, isNull);
+      expect(await rig.settled, isEmpty);
       expect(
         (await rig.container.read(localDataDecisionProvider.future)).kind,
         LocalDataDecisionKind.join,
@@ -386,10 +401,7 @@ void main() {
 
     test('GivenSettledForThisSubject_WhenSignedInAgain_ThenNotAsked', () async {
       final rig = _rig();
-      await rig.preferences.write(
-        PreferenceKey.localDataSettledFor,
-        serverSubject,
-      );
+      await rig.settle(serverSubject);
 
       expect(
         (await rig.container.read(localDataDecisionProvider.future)).kind,
@@ -400,10 +412,7 @@ void main() {
 
     test('GivenSettledForAnotherSubject_WhenSignedIn_ThenAsked', () async {
       final rig = _rig();
-      await rig.preferences.write(
-        PreferenceKey.localDataSettledFor,
-        'someone-else',
-      );
+      await rig.settle('someone-else');
 
       expect(
         (await rig.container.read(localDataDecisionProvider.future)).kind,
@@ -635,7 +644,7 @@ void main() {
         lessThan(rig.events.indexOf('server.import:replace')),
       );
       expect(rig.events.take(2), ['server.export', 'server.download']);
-      expect(await rig.settledFor, serverSubject);
+      expect(await rig.settled, {serverSubject});
       expect(rig.core.imports, isEmpty);
     });
 
@@ -736,7 +745,7 @@ void main() {
       expect(rig.state, isA<DataMoveNothingChanged>());
       expect(rig.serverImports.received, isEmpty);
       expect(rig.core.opens, 0);
-      expect(await rig.settledFor, isNull);
+      expect(await rig.settled, isEmpty);
     });
 
     test('GivenWebSave_WhenJoiningAndDismissed_ThenStillAsked', () async {
@@ -747,12 +756,12 @@ void main() {
         password: 'correct horse',
       );
       await rig.until((state) => state is DataMoveConfirmSave);
-      expect(await rig.settledFor, isNull);
+      expect(await rig.settled, isEmpty);
       rig.controller.dismiss();
       await moving;
 
       expect(rig.state, isA<DataMoveNothingChanged>());
-      expect(await rig.settledFor, isNull);
+      expect(await rig.settled, isEmpty);
     });
 
     test('GivenWebSave_WhenJoiningConfirmed_ThenSettled', () async {
@@ -767,7 +776,7 @@ void main() {
       await moving;
 
       expect(rig.state, isA<DataMoveDone>());
-      expect(await rig.settledFor, serverSubject);
+      expect(await rig.settled, {serverSubject});
     });
   });
 
@@ -823,7 +832,7 @@ void main() {
 
       expect(rig.state, isA<DataMoveNothingChanged>());
       expect(rig.serverImports.received, isEmpty);
-      expect(await rig.settledFor, isNull);
+      expect(await rig.settled, isEmpty);
     });
 
     test('GivenAnotherAccountDuringSave_WhenJoining_ThenNotSettled', () async {
@@ -841,7 +850,7 @@ void main() {
       await moving;
 
       expect(rig.state, isA<DataMoveNothingChanged>());
-      expect(await rig.settledFor, isNull);
+      expect(await rig.settled, isEmpty);
     });
 
     test(
@@ -860,11 +869,159 @@ void main() {
         upload.open();
         await moving;
 
-        expect(await rig.settledFor, isNull);
+        expect(await rig.settled, isEmpty);
         expect(rig.state, isA<DataMoveDone>());
         expect((rig.state as DataMoveDone).message, isNotNull);
       },
     );
+
+    test(
+      'GivenSignOutDuringUpload_WhenMoveUp_ThenDoneSaysSoNotAnotherAccount',
+      () async {
+        final rig = _rig();
+        final upload = Gate();
+        rig.serverImports.hold = upload.future;
+
+        final moving = rig.controller.moveUp(
+          name: 'Ana',
+          password: 'correct horse',
+        );
+        await rig.until((_) => rig.events.contains('server.import:empty'));
+        rig.becomeSession(const SignedOut());
+        upload.open();
+        await moving;
+
+        final message = (rig.state as DataMoveDone).message!;
+        expect(message, contains('signed out'));
+        expect(message, contains('server'));
+        expect(await rig.settled, isEmpty);
+      },
+    );
+  });
+
+  group('A move up whose end is unknown (N1)', () {
+    Future<DataMoveRig> unknown() async {
+      final rig = _rig();
+      rig.serverImports.result = importOutcomeUnknown(
+        'The server could not be reached.',
+      );
+      await rig.controller.moveUp(name: 'Ana', password: 'correct horse');
+      return rig;
+    }
+
+    test('GivenAcceptedJobThenReadFails_WhenMoveUp_ThenUnknownAndStaysOn'
+        'Server', () async {
+      final rig = await unknown();
+
+      final failed = rig.state;
+      expect(failed, isA<DataMoveFailed>());
+      failed as DataMoveFailed;
+      expect(failed.kind, DataMoveKind.moveUp);
+      expect(failed.outcomeUnknown, isTrue);
+      expect(failed.reason, isNot(contains('not moved')));
+      expect(rig.mode, AppMode.connected, reason: 'not sent back to local');
+      expect(rig.session, serverSession);
+      expect(await rig.settled, isEmpty);
+    });
+
+    test(
+      'GivenUnknown_WhenRecheckedAndServerHoldsData_ThenSettledAndDone',
+      () async {
+        final rig = await unknown();
+        rig.billing.status = const Success(
+          SubscriptionStatus(
+            admitsServer: true,
+            holdsData: true,
+            cancelsAtPeriodEnd: false,
+            connections: 0,
+            attachmentBytes: 0,
+          ),
+        );
+
+        await rig.controller.recheckMoveUp();
+
+        expect(rig.state, isA<DataMoveDone>());
+        expect(await rig.settled, {serverSubject});
+        expect(rig.mode, AppMode.connected);
+      },
+    );
+
+    test(
+      'GivenUnknown_WhenRecheckedAndServerEmpty_ThenBackInLocalMode',
+      () async {
+        final rig = await unknown();
+        rig.billing.status = const Success(_status);
+
+        await rig.controller.recheckMoveUp();
+
+        expect(rig.state, isA<DataMoveReturnedToLocal>());
+        expect(rig.mode, AppMode.local);
+        expect(rig.session, isA<SignedOut>());
+        expect(await rig.settled, isEmpty);
+      },
+    );
+
+    test(
+      'GivenUnknown_WhenRecheckCannotRead_ThenStillUnknownOnServer',
+      () async {
+        final rig = await unknown();
+        rig.billing.status = const Failure(
+          message: 'The server could not be reached.',
+          kind: FailureKind.unreachable,
+        );
+
+        await rig.controller.recheckMoveUp();
+
+        expect((rig.state as DataMoveFailed).outcomeUnknown, isTrue);
+        expect(rig.mode, AppMode.connected);
+      },
+    );
+  });
+
+  group('A session held elsewhere (N6)', () {
+    test('GivenCoreHeldByAnotherSession_WhenMoveUp_ThenRetryableAndStaysOn'
+        'Server', () async {
+      final rig = _rig();
+      rig.core.openRefusal = const Failure(
+        message: "Another move of this device's data is under way.",
+        kind: FailureKind.conflict,
+        code: openElsewhereCode,
+      );
+
+      await rig.controller.moveUp(name: 'Ana', password: 'correct horse');
+
+      expect(rig.state, isA<DataMoveFailed>());
+      expect((rig.state as DataMoveFailed).outcomeUnknown, isFalse);
+      expect(rig.mode, AppMode.connected);
+      expect(rig.session, serverSession);
+
+      rig.core.openRefusal = null;
+      await rig.controller.prepare(DataMoveKind.moveUp);
+      await rig.controller.submit(name: 'Ana', password: 'correct horse');
+      expect(rig.state, isA<DataMoveDone>());
+    });
+  });
+
+  group('The question answered, per account on this device', () {
+    test('GivenASettled_WhenBSettlesOnSameDevice_ThenANotAskedAgain', () async {
+      final rig = _rig();
+      await rig.controller.startEmpty();
+      rig.becomeSession(
+        const SignedIn(
+          role: Role.accountOwner,
+          mode: AppMode.connected,
+          subjectReference: 'subject-2',
+        ),
+      );
+      await rig.controller.startEmpty();
+
+      expect(await rig.settled, {serverSubject, 'subject-2'});
+      rig.becomeSession(serverSession);
+      expect(
+        (await rig.container.read(localDataDecisionProvider.future)).kind,
+        LocalDataDecisionKind.none,
+      );
+    });
   });
 
   group('What a failure says', () {
@@ -905,7 +1062,7 @@ void main() {
         final failed = rig.state as DataMoveFailed;
         expect(failed.outcomeUnknown, isTrue);
         expect(failed.reason, contains('Keep the archive'));
-        expect(await rig.settledFor, isNull);
+        expect(await rig.settled, isEmpty);
       },
     );
 

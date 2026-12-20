@@ -171,7 +171,7 @@ class _CoreLocalSession implements LocalCoreSession {
 
       final refused = await _start(dispatcher, configuration);
       if (refused != null) {
-        await dispatcher.dispose();
+        await _release(dispatcher, refused);
         guard.open = false;
         return refused;
       }
@@ -210,6 +210,30 @@ class _CoreLocalSession implements LocalCoreSession {
     );
   }
 
+  /// The core of this process was already started (`409`): by local mode's
+  /// own dispatcher, or a session left open.
+  static const _alreadyStarted = Failure<LocalCoreSession>(
+    message:
+        "This device's data is already open in this app. Close what uses it, "
+        'then try again.',
+    kind: FailureKind.conflict,
+    code: openElsewhereCode,
+  );
+
+  /// Lets go of a dispatcher whose start was [refused]. A `409` means the
+  /// core in this process is someone else's: the worker is stopped without
+  /// `fortuna_shutdown`, which would stop theirs.
+  static Future<void> _release(
+    CoreDispatcher dispatcher,
+    Failure<LocalCoreSession> refused,
+  ) async {
+    if (!identical(refused, _alreadyStarted)) {
+      await dispatcher.dispose();
+    } else if (dispatcher is AbandonableCoreDispatcher) {
+      await (dispatcher as AbandonableCoreDispatcher).abandon();
+    }
+  }
+
   /// Initializes the core, answering why it could not, or `null`.
   static Future<Failure<LocalCoreSession>?> _start(
     CoreDispatcher dispatcher,
@@ -220,15 +244,7 @@ class _CoreLocalSession implements LocalCoreSession {
       // 409 is "already initialized": the core of this process is already
       // started by someone else — local mode's own dispatcher, or a session
       // left open — so this device's data is open elsewhere.
-      if (response.status == 409) {
-        return const Failure(
-          message:
-              "This device's data is already open in this app. Close what "
-              'uses it, then try again.',
-          kind: FailureKind.conflict,
-          code: openElsewhereCode,
-        );
-      }
+      if (response.status == 409) return _alreadyStarted;
       if (response.status >= 400) {
         return Failure(
           message:

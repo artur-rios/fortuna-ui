@@ -515,8 +515,12 @@ class DataMoveRig {
 
   SessionState get session => container.read(sessionProvider);
 
-  Future<String?> get settledFor =>
-      preferences.read(PreferenceKey.localDataSettledFor);
+  /// The server accounts whose question is answered on this device.
+  Future<Set<String>> get settled => localDataSettledSubjects(preferences);
+
+  /// Records the question answered for [subject], as a move does.
+  Future<void> settle(String subject) =>
+      settleLocalDataFor(preferences, subject);
 
   /// Lets the move run until [reached] holds, or fails the test.
   Future<void> until(bool Function(DataMoveState state) reached) async {

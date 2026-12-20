@@ -18,7 +18,7 @@ String _envelope(Object? data, {List<String> errors = const []}) => jsonEncode({
 });
 
 /// The core behind the session: answers each export as fortuna-core does.
-class _ScriptedCore implements CoreDispatcher {
+class _ScriptedCore implements CoreDispatcher, AbandonableCoreDispatcher {
   final calls = <(String, Map<String, Object?>)>[];
   CoreUnavailable? refuseStart;
   CoreResponse? importAnswer;
@@ -113,8 +113,14 @@ class _ScriptedCore implements CoreDispatcher {
     return CoreResponse(status: 501, body: _envelope(null, errors: [symbol]));
   }
 
+  /// Stopped without the core's shutdown: the core is someone else's.
+  bool abandoned = false;
+
   @override
   Future<void> dispose() async => disposed = true;
+
+  @override
+  Future<void> abandon() async => abandoned = true;
 }
 
 (DataMoveRig, _ScriptedCore) _rig() {
@@ -259,10 +265,11 @@ void main() {
         expect(opened, isA<Failure<LocalCoreSession>>());
         expect((opened as Failure<LocalCoreSession>).code, openElsewhereCode);
         expect(opened.kind, FailureKind.conflict);
-        expect(core.disposed, isTrue);
+        expect(core.disposed, isFalse, reason: 'no fortuna_shutdown (N3)');
+        expect(core.abandoned, isTrue, reason: 'the worker is stopped');
         core
           ..startStatus = 200
-          ..disposed = false;
+          ..abandoned = false;
         final next = await _open(rig);
         await next.close();
       },

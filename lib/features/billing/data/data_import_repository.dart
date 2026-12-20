@@ -80,6 +80,11 @@ class HttpDataImportRepository implements DataImportRepository {
   /// How often the job is read.
   static const pollInterval = Duration(seconds: 2);
 
+  /// How many times a failed read of the job is tried again, after
+  /// [pollInterval] doubled each time (2 s, 4 s, 8 s), before the import's end
+  /// is called unknown: a passing network hiccup is not.
+  static const readRetries = 3;
+
   final MeClient _client;
   final Future<void> Function(Duration) _wait;
 
@@ -134,26 +139,35 @@ class HttpDataImportRepository implements DataImportRepository {
 
   Future<Result<ImportOutcome>> _follow(String jobId) async {
     var waited = Duration.zero;
+    var delay = pollInterval;
+    var failedReads = 0;
     while (true) {
       if (waited >= serverImportTimeout) {
         return importOutcomeUnknown(
           'The server took more than two hours to import your data.',
         );
       }
-      await _wait(pollInterval);
-      waited += pollInterval;
+      await _wait(delay);
+      waited += delay;
       final PersonalDataImportQueryOutput? job;
       try {
         job = (await _client.getApiMeDataImportByJobId(jobId: jobId)).data;
-      } on DioException catch (exception) {
-        return importOutcomeUnknown(
-          failureFromDioException<ImportOutcome>(exception).message,
-        );
       } on Object catch (error, stackTrace) {
+        if (failedReads++ < readRetries) {
+          delay = pollInterval * (1 << failedReads);
+          continue;
+        }
         return importOutcomeUnknown(
-          failureFromUnreadableAnswer<ImportOutcome>(error, stackTrace).message,
+          error is DioException
+              ? failureFromDioException<ImportOutcome>(error).message
+              : failureFromUnreadableAnswer<ImportOutcome>(
+                  error,
+                  stackTrace,
+                ).message,
         );
       }
+      delay = pollInterval;
+      failedReads = 0;
 
       switch (job?.status) {
         case DataImportStatusKnown(value: DataImportStatusValue.completed):

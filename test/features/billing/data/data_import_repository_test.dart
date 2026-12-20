@@ -215,5 +215,80 @@ void main() {
         expect(reads, 3600, reason: 'two hours, read every 2 s');
       },
     );
+
+    test(
+      'GivenJobReadFailsOnce_WhenImported_ThenReadAgainAndCompleted',
+      () async {
+        var reads = 0;
+        final waits = <Duration>[];
+        final stub = ApiStub((request) {
+          if (request.method == 'POST') {
+            return json(
+              202,
+              envelope({'jobId': 'job-1', 'mode': 'empty', 'status': 1}),
+            );
+          }
+          reads++;
+          return reads == 1
+              ? json(503, {
+                  'success': false,
+                  'data': null,
+                  'messages': const <String>[],
+                  'errors': ['The server is unavailable.'],
+                })
+              : json(200, envelope({'jobId': 'job-1', 'status': 3}));
+        });
+        final repository = HttpDataImportRepository.fromDio(
+          stub.dio,
+          wait: (duration) async => waits.add(duration),
+        );
+
+        final result = await repository.importArchive(
+          _zip,
+          ArchiveImportMode.empty,
+        );
+
+        expect(result, isA<Success<ImportOutcome>>());
+        expect(reads, 2);
+        expect(waits, contains(const Duration(seconds: 2)));
+      },
+    );
+
+    test(
+      'GivenJobReadKeepsFailing_WhenImported_ThenUnknownAfterRetries',
+      () async {
+        var reads = 0;
+        final stub = ApiStub((request) {
+          if (request.method == 'POST') {
+            return json(
+              202,
+              envelope({'jobId': 'job-1', 'mode': 'empty', 'status': 1}),
+            );
+          }
+          reads++;
+          return json(503, {
+            'success': false,
+            'data': null,
+            'messages': const <String>[],
+            'errors': ['The server is unavailable.'],
+          });
+        });
+        final repository = HttpDataImportRepository.fromDio(
+          stub.dio,
+          wait: (_) async {},
+        );
+
+        final result = await repository.importArchive(
+          _zip,
+          ArchiveImportMode.empty,
+        );
+
+        expect(
+          (result as Failure<ImportOutcome>).code,
+          importOutcomeUnknownCode,
+        );
+        expect(reads, 1 + HttpDataImportRepository.readRetries);
+      },
+    );
   });
 }

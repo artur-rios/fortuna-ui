@@ -343,6 +343,29 @@ void main() {
       expect(find.textContaining('Keep the archive'), findsOneWidget);
       expect(find.textContaining('Nothing was replaced'), findsNothing);
     });
+    testWidgets('GivenMoveUpOutcomeUnknown_WhenCheckedAgain_ThenDone', (
+      tester,
+    ) async {
+      final rig = await _pump(
+        tester,
+        const DataMoveScreen(kind: DataMoveKind.moveUp),
+      );
+      rig.serverImports.result = importOutcomeUnknown('No answer.');
+      await rig.controller.moveUp(name: 'Ana', password: 'correct horse');
+      await tester.pumpAndSettle();
+
+      final where = tester
+          .widget<Text>(find.byKey(const Key('billing.move.failedWhere')))
+          .data!;
+      expect(where, contains('still on this device'));
+      expect(where, isNot(contains('archive')));
+      expect(find.byKey(const Key('billing.move.retry')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('billing.move.recheck')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('billing.move.done')), findsOneWidget);
+    });
   });
 
   group('The gate (fails closed)', () {
@@ -374,7 +397,13 @@ void main() {
 
       expect(find.byKey(const Key('screens')), findsNothing);
       expect(find.byKey(const Key('billing.move.undecided')), findsOneWidget);
-      expect(find.text('The server could not be reached.'), findsOneWidget);
+      expect(
+        find.textContaining(
+          RegExp('subscri|plan|pay|billing', caseSensitive: false),
+        ),
+        findsNothing,
+        reason: 'payments unknown: no billing text',
+      );
       expect(find.byKey(const Key('billing.move.backToLocal')), findsOneWidget);
 
       rig.billing.status = const Success(

@@ -24,7 +24,8 @@ abstract interface class DatabaseLock {
 typedef DatabaseLockAcquirer = Future<DatabaseLock?> Function(String path);
 
 /// Takes the database's lock before the core beneath initializes.
-class LockingCoreDispatcher implements CoreDispatcher, CoreProblemSource {
+class LockingCoreDispatcher
+    implements CoreDispatcher, CoreProblemSource, AbandonableCoreDispatcher {
   LockingCoreDispatcher(this._inner, {required this.acquire});
 
   final CoreDispatcher _inner;
@@ -83,6 +84,22 @@ class LockingCoreDispatcher implements CoreDispatcher, CoreProblemSource {
   @override
   Future<CoreResponse> call(String symbol, String requestJson) =>
       _inner.call(symbol, requestJson);
+
+  /// Stops the dispatcher beneath without the core's shutdown (when it can),
+  /// then lets go of this dispatcher's share of the lock.
+  @override
+  Future<void> abandon() async {
+    try {
+      final inner = _inner;
+      if (inner is AbandonableCoreDispatcher) {
+        await (inner as AbandonableCoreDispatcher).abandon();
+      }
+    } finally {
+      await _lock?.release();
+      _lock = null;
+      await _problems.close();
+    }
+  }
 
   /// Shuts the core down first, so the database is closed before another copy
   /// may open it.

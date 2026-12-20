@@ -28,6 +28,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -268,6 +269,10 @@ const _localSignInAttempts = 3;
 const _needsServerSession =
     "Sign in to your account on Fortuna's server to move your data.";
 
+const _moveUpOutcomeUnknown =
+    'The server accepted your data, but Fortuna could not learn whether it '
+    'finished importing it.';
+
 const _accountChanged =
     'Your account or server changed during the move, so it stopped. '
     'Nothing was replaced.';
@@ -279,16 +284,18 @@ final dataMoveControllerProvider =
 /// what is stored — so it holds across navigation and restarts:
 ///
 /// - signed in to a server (Heimdall), on a device with a core, and the
-///   question not yet answered here for this subject (`localDataSettledFor`);
+///   question not yet answered here for this subject
+///   ([localDataSettledSubjects]);
 /// - the subscription read: `holdsData` asks [LocalDataDecisionKind.join]
 ///   (FR-BL-15); `admitsServer` without data offers
 ///   [LocalDataDecisionKind.moveUp] (FR-BL-14);
 /// - and only then, a local account on this device.
 ///
 /// An instance that takes no payments (`404`) or an account that has no
-/// subscription of its own (`403`) asks nothing. A subscription or a core
-/// that cannot be read is [LocalDataDecisionKind.unknown]: the gate fails
-/// closed.
+/// subscription of its own (`403`) asks nothing. A subscription that cannot
+/// be read is [LocalDataDecisionKind.unknown] on a device with a local
+/// account, and nothing on one without; a core that cannot be read is
+/// unknown. The gate fails closed on unknown.
 final localDataDecisionProvider = FutureProvider<LocalDataDecision>((
   ref,
 ) async {
@@ -301,26 +308,30 @@ final localDataDecisionProvider = FutureProvider<LocalDataDecision>((
     return LocalDataDecision.none;
   }
 
-  final settled = await ref
-      .read(preferencesStoreProvider)
-      .read(PreferenceKey.localDataSettledFor);
-  if (settled == session.subjectReference) return LocalDataDecision.none;
+  final settled = await localDataSettledSubjects(
+    ref.read(preferencesStoreProvider),
+  );
+  if (settled.contains(session.subjectReference)) {
+    return LocalDataDecision.none;
+  }
 
   final read = await ref.read(billingRepositoryProvider).subscription();
-  final SubscriptionStatus subscription;
+  final LocalDataDecisionKind asks;
   switch (read) {
     case Failure(kind: FailureKind.notFound || FailureKind.forbidden):
       return LocalDataDecision.none;
-    case Failure(:final message):
-      return LocalDataDecision(LocalDataDecisionKind.unknown, reason: message);
+    case Failure():
+      // Not known — but it matters only to a device with an account of its
+      // own, which the core says below. The server's words are not shown:
+      // whether payments are on is not known either.
+      asks = LocalDataDecisionKind.unknown;
     case Success(:final value):
-      subscription = value;
+      asks = value.holdsData
+          ? LocalDataDecisionKind.join
+          : value.admitsServer
+          ? LocalDataDecisionKind.moveUp
+          : LocalDataDecisionKind.none;
   }
-  final asks = subscription.holdsData
-      ? LocalDataDecisionKind.join
-      : subscription.admitsServer
-      ? LocalDataDecisionKind.moveUp
-      : LocalDataDecisionKind.none;
   if (asks == LocalDataDecisionKind.none) return LocalDataDecision.none;
 
   final opened = await ref.read(localCoreSessionOpenerProvider)();
@@ -346,6 +357,31 @@ final localDataDecisionProvider = FutureProvider<LocalDataDecision>((
     Success() => LocalDataDecision.none,
   };
 }, retry: (_, _) => null);
+
+/// The server accounts (subjects) whose question about this device's data is
+/// answered here: a JSON list, so that one account answering does not ask
+/// another again on the same device.
+Future<Set<String>> localDataSettledSubjects(PreferencesStore store) async {
+  final stored = await store.read(PreferenceKey.localDataSettledFor);
+  if (stored == null || stored.isEmpty) return <String>{};
+  try {
+    final decoded = jsonDecode(stored);
+    return decoded is List ? {...decoded.whereType<String>()} : <String>{};
+  } on FormatException {
+    // Unreadable: asked again, which loses nothing.
+    return <String>{};
+  }
+}
+
+/// Records [subject]'s question as answered on this device.
+Future<void> settleLocalDataFor(PreferencesStore store, String subject) async {
+  final settled = await localDataSettledSubjects(store);
+  if (!settled.add(subject)) return;
+  await store.write(
+    PreferenceKey.localDataSettledFor,
+    jsonEncode(settled.toList()..sort()),
+  );
+}
 
 /// The account and instance a move began under.
 typedef _Origin = ({String subject, AppMode mode, String address});
@@ -492,7 +528,13 @@ class DataMoveController extends Notifier<DataMoveState> {
         const kind = DataMoveKind.moveUp;
         final exported = await _exportDevice(kind, name, password);
         if (exported case _Stopped(:final failure?)) {
-          await _returnToLocal(failure);
+          if (failure.code == openElsewhereCode) {
+            // Held by another session for a moment (the gate's own check,
+            // another move): a retry, never a reason to leave the server.
+            _set(DataMoveFailed(kind, failure.message));
+          } else {
+            await _returnToLocal(failure);
+          }
           return;
         }
         if (exported is! _Exported) return;
@@ -514,12 +556,82 @@ class DataMoveController extends Notifier<DataMoveState> {
                 "device's data before you use it.",
               ),
             );
+          case Failure(code: importOutcomeUnknownCode):
+            // Accepted, and then its end could not be learnt: the server may
+            // still finish it. The device stays on the server until a check
+            // tells which ([recheckMoveUp]).
+            _set(
+              const DataMoveFailed(
+                kind,
+                _moveUpOutcomeUnknown,
+                outcomeUnknown: true,
+              ),
+            );
           case Failure():
             await _returnToLocal(imported);
           case Success():
             await _finishOnServer(kind, origin);
         }
       });
+
+  /// After a move up whose end is unknown: reads whether the server holds
+  /// data now. It does — the import finished: the question is answered. It
+  /// provably does not — the device returns to local mode, as for a refusal.
+  /// It cannot be read — it stays unknown, on the server.
+  Future<void> recheckMoveUp() async {
+    const kind = DataMoveKind.moveUp;
+    final current = state;
+    if (_busy ||
+        current is! DataMoveFailed ||
+        current.kind != kind ||
+        !current.outcomeUnknown) {
+      return;
+    }
+    final subject = _serverSubject();
+    if (subject == null || subject != _subject) {
+      state = const DataMoveFailed(
+        kind,
+        'Sign in to the account your data was moved to, to check it.',
+        outcomeUnknown: true,
+      );
+      return;
+    }
+
+    await _move(kind, (origin) async {
+      _set(const DataMoveWorking(kind, DataMoveStep.checking));
+      final read = await ref.read(billingRepositoryProvider).subscription();
+      if (!_unchanged(origin)) {
+        _set(
+          const DataMoveFailed(
+            kind,
+            _moveUpOutcomeUnknown,
+            outcomeUnknown: true,
+          ),
+        );
+        return;
+      }
+      switch (read) {
+        case Failure(:final message):
+          _set(
+            DataMoveFailed(
+              kind,
+              '$_moveUpOutcomeUnknown $message',
+              outcomeUnknown: true,
+            ),
+          );
+        case Success(value: SubscriptionStatus(holdsData: true)):
+          await _settle(origin.subject);
+          _set(const DataMoveDone(kind));
+        case Success():
+          await _returnToLocal(
+            const Failure<Object?>(
+              message: 'The server did not finish importing your data.',
+              kind: FailureKind.serverError,
+            ),
+          );
+      }
+    });
+  }
 
   /// Join (FR-BL-15): unlock → export → save where the user chooses (and on
   /// the web, confirmed) → record the question answered. A save not made
@@ -1068,9 +1180,7 @@ class DataMoveController extends Notifier<DataMoveState> {
   }
 
   Future<void> _settle(String subject) async {
-    await ref
-        .read(preferencesStoreProvider)
-        .write(PreferenceKey.localDataSettledFor, subject);
+    await settleLocalDataFor(ref.read(preferencesStoreProvider), subject);
     if (ref.mounted) ref.invalidate(localDataDecisionProvider);
   }
 
@@ -1085,7 +1195,8 @@ class DataMoveController extends Notifier<DataMoveState> {
   }
 
   /// The server's import is done: the question is recorded as answered —
-  /// unless the account changed meanwhile. The import went to the account it
+  /// unless the session or the instance changed meanwhile (a sign-out,
+  /// another account, another server). The import went to the account it
   /// was sent for, so this is no "nothing changed"; it is only not recorded,
   /// and that account is asked again when it is next used here.
   Future<void> _finishOnServer(DataMoveKind kind, _Origin origin) async {
@@ -1094,9 +1205,10 @@ class DataMoveController extends Notifier<DataMoveState> {
         DataMoveDone(
           kind,
           message:
-              'Your data was moved to the server, but you signed in to '
-              'another account meanwhile. Fortuna may ask about this '
-              "device's data again when you use that account here.",
+              'Your data was moved to the server, but this app signed out '
+              'of that account, or changed to another account or server, '
+              'before Fortuna could record it. Fortuna may ask about this '
+              "device's data again when you next use that account here.",
         ),
       );
       return;
