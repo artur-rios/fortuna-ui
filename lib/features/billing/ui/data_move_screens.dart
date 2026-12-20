@@ -9,14 +9,15 @@ library;
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/config/instance_config.dart';
+import '../../../core/format/byte_size.dart';
 import '../../../core/format/supported_locales.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
 import '../../auth/ui/create_local_account_screen.dart' show LocalRecoveryCodes;
+import '../domain/billing_refusal.dart';
 import '../state/data_move_controller.dart';
 
 /// Shows [child] (the signed-in screens) unless this device's own data asks
@@ -58,9 +59,13 @@ class LocalDataGate extends ConsumerWidget {
       return _PendingImportNotice(state: move, child: child);
     }
 
-    // A move under way shows itself, whatever the decision now says.
+    // A move under way shows itself, whatever the decision now says. This
+    // device's copy, offered on subscribing again (FR-BL-17), comes before
+    // the join question: keeping the server's copy is what then asks it.
     if (move is! DataMoveIdle &&
-        (move.kind == DataMoveKind.join || move.kind == DataMoveKind.moveUp)) {
+        (move.kind == DataMoveKind.join ||
+            move.kind == DataMoveKind.moveUp ||
+            move.kind == DataMoveKind.replaceServer)) {
       return DataMoveScreen(kind: move.kind!);
     }
 
@@ -238,8 +243,9 @@ class _Undecided extends ConsumerWidget {
 }
 
 /// Above the sign-in screens: what a move ended in once the device has left
-/// the server — a refused move up returned to local mode (Review Focus 3), or
-/// a take-down whose switch to local mode failed.
+/// the server — a refused move up returned to local mode (Review Focus 3), a
+/// take-down whose switch to local mode failed, or one whose local sign-in
+/// is left to the user.
 class DataMoveOutcomeNotice extends ConsumerWidget {
   const DataMoveOutcomeNotice({required this.child, super.key});
 
@@ -254,6 +260,8 @@ class DataMoveOutcomeNotice extends ConsumerWidget {
     final text = switch (state) {
       DataMoveReturnedToLocal() => _returnedText(context, state),
       DataMoveReplacedNotSwitched(:final reason) => _notSwitchedText(reason),
+      // A take-down whose local sign-in did not land: what is left to do.
+      DataMoveDone(kind: DataMoveKind.takeDown, :final message?) => message,
       _ => null,
     };
     if (text == null) return child;
@@ -320,23 +328,15 @@ String _notSwitchedText(String reason) =>
     'earlier data.';
 
 /// UC-52 AF-05: the bytes an `attachment-quota` refusal stored and allowed,
-/// for the locale.
+/// worded as every other attachment-quota refusal is, for the locale.
 String? _quotaText(BuildContext context, {int? stored, int? allowed}) {
   if (stored == null || allowed == null) return null;
   final locale = SupportedLocales.tagOf(Localizations.localeOf(context));
-  return 'The archive holds ${formatBytes(stored, locale)} of attachments, '
-      'and your plan stores ${formatBytes(allowed, locale)}. Deleting '
-      'attachments on this device frees space.';
-}
-
-/// [bytes] as MB or GB with at most one decimal, for [localeTag].
-String formatBytes(int bytes, String localeTag) {
-  const mb = 1024 * 1024;
-  const gb = 1024 * mb;
-  final number = NumberFormat('#,##0.#', localeTag);
-  return bytes >= gb
-      ? '${number.format(bytes / gb)} GB'
-      : '${number.format(bytes / mb)} MB';
+  return attachmentQuotaText(
+    stored: stored,
+    allowed: allowed,
+    formatBytes: (bytes) => formatStorageSize(bytes, locale),
+  );
 }
 
 /// One move, from its offer to its outcome.
@@ -392,8 +392,16 @@ class _DataMoveScreenState extends ConsumerState<DataMoveScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final current = ref.watch(dataMoveControllerProvider);
-    // Another move's state is not this screen's to show.
+    // Another account's outcome, or another move's state, is not this
+    // screen's to show.
+    final session = ref.watch(sessionProvider);
+    final current = moveStateShownTo(
+      ref.watch(dataMoveControllerProvider),
+      movedBy: _controller.moveSubject,
+      subject: session is SignedIn && session.mode != AppMode.local
+          ? session.subjectReference
+          : null,
+    );
     final state = current.kind == null || current.kind == widget.kind
         ? current
         : const DataMoveIdle();

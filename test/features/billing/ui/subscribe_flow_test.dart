@@ -10,6 +10,7 @@ import 'package:fortuna_ui/features/billing/data/billing_repository.dart';
 import 'package:fortuna_ui/features/billing/domain/billing_users.dart';
 import 'package:fortuna_ui/features/billing/domain/plans.dart';
 import 'package:fortuna_ui/features/billing/domain/subscription.dart';
+import 'package:fortuna_ui/features/billing/state/data_move_controller.dart';
 import 'package:fortuna_ui/features/billing/state/plans_controller.dart';
 import 'package:fortuna_ui/features/billing/state/subscribe_controller.dart';
 import 'package:fortuna_ui/features/billing/ui/subscribe_flow.dart';
@@ -117,6 +118,19 @@ class _Scheduler implements PollScheduler {
   }
 }
 
+/// A move of another account's, whose end is unknown: it is not this one's.
+class _OtherAccountsMove extends DataMoveController {
+  @override
+  DataMoveState build() => const DataMoveFailed(
+    DataMoveKind.replaceServer,
+    'The server stopped answering.',
+    outcomeUnknown: true,
+  );
+
+  @override
+  String? get moveSubject => 'someone-else';
+}
+
 class _Rig {
   _Rig(Result<SubscriptionStatus>? status) {
     if (status != null) repository.status = status;
@@ -138,6 +152,7 @@ Future<_Rig> _pump(
     subjectReference: 's',
   ),
   Result<SubscriptionStatus>? status,
+  bool otherAccountsMove = false,
 }) async {
   tester.view.physicalSize = const Size(1200, 4000);
   tester.view.devicePixelRatio = 1.0;
@@ -156,6 +171,8 @@ Future<_Rig> _pump(
         clockProvider.overrideWithValue(() => rig.clock),
         pollSchedulerProvider.overrideWithValue(rig.scheduler),
         platformLocalesProvider.overrideWithValue([const Locale('en', 'US')]),
+        if (otherAccountsMove)
+          dataMoveControllerProvider.overrideWith(_OtherAccountsMove.new),
       ],
       child: MaterialApp(
         home: SubscribeFlow(
@@ -242,6 +259,15 @@ void main() {
             .data,
         startsWith('Your plan is now Sync, yearly.'),
       );
+    });
+
+    testWidgets('GivenAnotherAccountsMoveOutcome_WhenPlansShown_ThenPlans', (
+      tester,
+    ) async {
+      await _pump(tester, otherAccountsMove: true);
+
+      expect(find.byKey(_subscribe), findsOneWidget);
+      expect(find.byKey(const Key('billing.move.failed')), findsNothing);
     });
 
     testWidgets('GivenChangeDialogOnPlans_WhenDeclined_ThenNothingSent', (

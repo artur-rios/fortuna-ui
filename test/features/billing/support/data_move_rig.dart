@@ -68,6 +68,13 @@ class FakeCore {
   /// Set to refuse every open (another copy holds the database).
   Failure<LocalCoreSession>? openRefusal;
 
+  /// Set to refuse an open while another session is open, as the web core's
+  /// lock and the native single-session guard do.
+  bool oneSessionAtATime = false;
+
+  /// Set to hold "does a local account exist" until it completes.
+  Future<void>? existsHold;
+
   /// What an import answers; by default the import completes.
   Result<ImportOutcome> importResult = const Success(ImportOutcome());
 
@@ -80,6 +87,14 @@ class FakeCore {
     events.add('core.open');
     final refusal = openRefusal;
     if (refusal != null) return refusal;
+    if (oneSessionAtATime && openSessions > 0) {
+      events.add('core.open refused');
+      return const Failure(
+        message: "Another move of this device's data is under way.",
+        kind: FailureKind.conflict,
+        code: openElsewhereCode,
+      );
+    }
     openSessions++;
     return Success(_FakeCoreSession(this));
   }
@@ -95,6 +110,7 @@ class _FakeCoreSession implements LocalCoreSession {
   @override
   Future<Result<bool>> localAccountExists() async {
     core.events.add('core.exists');
+    await core.existsHold;
     return Success(core.accountExists);
   }
 

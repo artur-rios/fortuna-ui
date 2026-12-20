@@ -299,19 +299,41 @@ bool isMoveUpRecheck(DataMoveState state) => switch (state) {
 final dataMoveControllerProvider =
     NotifierProvider<DataMoveController, DataMoveState>(DataMoveController.new);
 
+/// [state] as shown to the server account [subject] (`null` off the server):
+/// an offer, a prompt or an outcome of a move made for another account
+/// ([DataMoveController.moveSubject]) is nothing to it. A move under way is
+/// always shown: it changes the session itself.
+DataMoveState moveStateShownTo(
+  DataMoveState state, {
+  required String? movedBy,
+  required String? subject,
+}) {
+  final underWay = switch (state) {
+    DataMoveIdle() ||
+    DataMoveWorking() ||
+    DataMoveCodesShown() ||
+    DataMoveConfirmSave() => true,
+    _ => false,
+  };
+  return underWay || movedBy == null || movedBy == subject
+      ? state
+      : const DataMoveIdle();
+}
+
 /// What this device's own data asks of the server account signed in, from
 /// what is stored — so it holds across navigation and restarts:
 ///
 /// - signed in to a server (Heimdall), on a device with a core, and the
 ///   question not yet answered here for this subject
 ///   ([localDataSettledSubjects]);
-/// - the subscription read: `holdsData` asks [LocalDataDecisionKind.join]
-///   (FR-BL-15); `admitsServer` without data offers
+/// - the subscription read, and only one that admits the server: with data
+///   it asks [LocalDataDecisionKind.join] (FR-BL-15), without it offers
 ///   [LocalDataDecisionKind.moveUp] (FR-BL-14);
 /// - and only then, a local account on this device.
 ///
-/// An instance that takes no payments (`404`) or an account that has no
-/// subscription of its own (`403`) asks nothing. A subscription that cannot
+/// An instance that takes no payments (`404`), an account that has no
+/// subscription of its own (`403`) and one whose subscription does not
+/// admit the server (never subscribed, or ended) ask nothing. A subscription that cannot
 /// be read is [LocalDataDecisionKind.unknown] on a device with a local
 /// account, and nothing on one without; a core that cannot be read is
 /// unknown. The gate fails closed on unknown.
@@ -354,12 +376,15 @@ final localDataDecisionProvider = FutureProvider<LocalDataDecision>((
       // own, which the core says below. The server's words are not shown:
       // whether payments are on is not known either.
       asks = LocalDataDecisionKind.unknown;
+    // Only a subscription that admits the server asks anything: one that
+    // ended with its data kept has the gate's *Take my data* instead, and
+    // one that never was has the gate alone.
+    case Success(:final value) when !value.admitsServer:
+      return LocalDataDecision.none;
     case Success(:final value):
       asks = value.holdsData
           ? LocalDataDecisionKind.join
-          : value.admitsServer
-          ? LocalDataDecisionKind.moveUp
-          : LocalDataDecisionKind.none;
+          : LocalDataDecisionKind.moveUp;
   }
   if (asks == LocalDataDecisionKind.none) return LocalDataDecision.none;
 
@@ -430,6 +455,25 @@ Future<void> settleLocalDataFor(
   final settled = await localDataSettledSubjects(store, address);
   if (!settled.add(subject)) return;
   all[address] = settled.toList()..sort();
+  await store.write(PreferenceKey.localDataSettledFor, jsonEncode(all));
+}
+
+/// Asks [subject]'s question again on the instance at [address]: after a
+/// take-down this device's data is the live copy, so the next subscription
+/// offers to bring it up (FR-BL-14).
+Future<void> forgetLocalDataSettledFor(
+  PreferencesStore store,
+  String address,
+  String subject,
+) async {
+  final all = await _storedObject(store, PreferenceKey.localDataSettledFor);
+  final settled = await localDataSettledSubjects(store, address);
+  if (!settled.remove(subject)) return;
+  if (settled.isEmpty) {
+    all.remove(address);
+  } else {
+    all[address] = settled.toList()..sort();
+  }
   await store.write(PreferenceKey.localDataSettledFor, jsonEncode(all));
 }
 
@@ -517,6 +561,18 @@ class DataMoveController extends Notifier<DataMoveState> {
     ref.listen(sessionProvider, (previous, next) {
       if (_busy) return;
       final current = state;
+      // What leaving the server ended in is over once the device is on one
+      // side again: a take-down once its local sign-in lands, a refused move
+      // up once a server session begins (it is not in local mode then).
+      final local = next is SignedIn && next.mode == AppMode.local;
+      final server = next is SignedIn && next.mode != AppMode.local;
+      if ((local &&
+              current is DataMoveDone &&
+              current.kind == DataMoveKind.takeDown) ||
+          (server && current is DataMoveReturnedToLocal)) {
+        _withdraw();
+        return;
+      }
       final withdrawable =
           current is DataMoveOffered ||
           current is DataMoveNeedsCredentials ||
@@ -540,7 +596,21 @@ class DataMoveController extends Notifier<DataMoveState> {
     final subject = _serverSubject();
     if (subject == null) return;
 
-    final opened = await ref.read(localCoreSessionOpenerProvider)();
+    // The decision reads the core too, now, for the gate: the core takes one
+    // session at a time, so this one waits for it, and tries once more if
+    // the core is still being let go.
+    try {
+      await ref.read(localDataDecisionProvider.future);
+    } on Object {
+      // Its own screen says why; the offer does not depend on it.
+    }
+    if (!ref.mounted) return;
+    var opened = await ref.read(localCoreSessionOpenerProvider)();
+    if (opened case Failure(code: openElsewhereCode)) {
+      await ref.read(dataMoveWaitProvider)(_lockReleaseDelay);
+      if (!ref.mounted) return;
+      opened = await ref.read(localCoreSessionOpenerProvider)();
+    }
     if (opened is! Success<LocalCoreSession>) return;
     final bool? exists;
     try {
@@ -560,6 +630,13 @@ class DataMoveController extends Notifier<DataMoveState> {
   /// one to create.
   Future<void> prepare(DataMoveKind kind) async {
     if (_busy) return;
+    // FR-BL-17's choice comes first: the join question follows it once the
+    // server's copy is kept, and never takes its place.
+    if (kind == DataMoveKind.join &&
+        state is DataMoveOffered &&
+        state.kind == DataMoveKind.replaceServer) {
+      return;
+    }
     final subject = _serverSubject();
     if (subject == null) {
       state = DataMoveFailed(kind, _needsServerSession);
@@ -913,6 +990,13 @@ class DataMoveController extends Notifier<DataMoveState> {
           );
           return;
         }
+        // The server's data is this device's now: the question about it
+        // is asked again when a subscription next admits the server.
+        await forgetLocalDataSettledFor(
+          ref.read(preferencesStoreProvider),
+          origin.address,
+          origin.subject,
+        );
         await _switchToDevice(name, password);
       });
 
@@ -1358,12 +1442,19 @@ class DataMoveController extends Notifier<DataMoveState> {
       // A new core, as the core problem notice's "Try again" starts one.
       ref.invalidate(coreDispatcherProvider);
     }
-    state = DataMoveDone(
+    if (ref.read(localSignInControllerProvider) is LocalSignInDone) {
+      // Signed in to this device's account: the move is over, and nothing
+      // of it is left to show (or to offer the next Take my data).
+      _forget();
+      state = const DataMoveIdle();
+      return;
+    }
+    // Told over the sign-in ([DataMoveOutcomeNotice]) until it lands.
+    state = const DataMoveDone(
       kind,
-      message: ref.read(localSignInControllerProvider) is LocalSignInDone
-          ? null
-          : "Your data is on this device. Sign in to this device's account "
-                'to use it.',
+      message:
+          "Your data is on this device. Sign in to this device's account "
+          'to use it.',
     );
   }
 

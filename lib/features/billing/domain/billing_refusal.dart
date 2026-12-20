@@ -57,8 +57,21 @@ BillingRefusal? _quota(
   final allowed = details['allowedBytes'];
   if (stored is! num || allowed is! num) return null;
   return BillingRefusal(
-    'Your attachments use ${formatBytes(stored.toInt())} of the '
-    '${formatBytes(allowed.toInt())} your plan stores. '
-    'Deleting attachments frees space.',
+    attachmentQuotaText(
+      stored: stored.toInt(),
+      allowed: allowed.toInt(),
+      formatBytes: formatBytes,
+    ),
   );
 }
+
+/// The one wording of full attachment storage (UC-52 AF-05), wherever it is
+/// refused: an attachment, an import, or this device's data moved up.
+String attachmentQuotaText({
+  required int stored,
+  required int allowed,
+  required String Function(int bytes) formatBytes,
+}) =>
+    'Your attachments use ${formatBytes(stored)} of the '
+    '${formatBytes(allowed)} your plan stores. '
+    'Deleting attachments frees space.';

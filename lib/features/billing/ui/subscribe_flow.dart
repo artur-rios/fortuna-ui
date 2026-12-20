@@ -9,6 +9,8 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/format/supported_locales.dart';
+import '../../../core/session/session.dart';
+import '../../../core/session/session_controller.dart';
 import '../../preferences/state/preferences_controller.dart';
 import '../state/billing_controller.dart';
 import '../state/data_move_controller.dart';
@@ -66,10 +68,17 @@ class _SubscribeFlowState extends ConsumerState<SubscribeFlow> {
     final controller = ref.read(subscribeControllerProvider.notifier);
 
     // After the subscription is confirmed again: this device's copy (UC-50
-    // AF-03), for as long as it lasts. The move-up offer (step 5) is the
-    // gate's, from what is stored.
-    if (ref.watch(dataMoveControllerProvider).kind ==
-        DataMoveKind.replaceServer) {
+    // AF-03), for as long as it lasts, and for the account it was offered
+    // to only. The move-up offer (step 5) is the gate's, from what is stored.
+    final session = ref.watch(sessionProvider);
+    final move = moveStateShownTo(
+      ref.watch(dataMoveControllerProvider),
+      movedBy: ref.read(dataMoveControllerProvider.notifier).moveSubject,
+      subject: session is SignedIn && session.mode != AppMode.local
+          ? session.subjectReference
+          : null,
+    );
+    if (move.kind == DataMoveKind.replaceServer) {
       return const DataMoveScreen(kind: DataMoveKind.replaceServer);
     }
 

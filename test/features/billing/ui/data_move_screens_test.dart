@@ -163,8 +163,15 @@ void main() {
       expect(notice, findsOneWidget);
       final text = tester.widget<Text>(notice).data!;
       expect(text, contains('The archive needs more storage'));
-      expect(text, contains('holds 2 GB of attachments'));
-      expect(text, contains('your plan stores 1 GB'));
+      // The one attachment-quota text (billingRefusalOf), sized by the one
+      // formatter (formatStorageSize).
+      expect(
+        text,
+        contains(
+          'Your attachments use 2 GB of the 1 GB your plan stores. '
+          'Deleting attachments frees space.',
+        ),
+      );
       expect(text, contains('back in local mode'));
 
       await tester.tap(find.byKey(const Key('billing.move.outcomeDismiss')));
@@ -194,8 +201,11 @@ void main() {
       await tester.tap(find.byKey(const Key('localAccount.continue')));
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const Key('billing.move.done')), findsOneWidget);
+      // Signed in to the new local account: the redirect takes the screen
+      // away, and nothing of the move is left over for the next one.
       expect(rig.mode, AppMode.local);
+      expect((rig.session as SignedIn).mode, AppMode.local);
+      expect(rig.state, isA<DataMoveIdle>());
     });
 
     testWidgets('GivenSaveDialogClosed_WhenTakingDown_ThenNothingChangedAnd'
@@ -564,12 +574,82 @@ void main() {
     });
   });
 
-  group('formatBytes', () {
-    test('GivenWholeAndFractionalSizes_WhenFormatted_ThenMbOrGbForLocale', () {
-      expect(formatBytes(2 * _gib, 'en_US'), '2 GB');
-      expect(formatBytes(_gib + _gib ~/ 2, 'en_US'), '1.5 GB');
-      expect(formatBytes(_gib + _gib ~/ 2, 'pt_BR'), '1,5 GB');
-      expect(formatBytes(500 * 1024 * 1024, 'en_US'), '500 MB');
+  group('Outcomes belong to their account (M4)', () {
+    testWidgets(
+      'GivenTakenDownNotSignedIn_WhenSignInShown_ThenItsMessageSaid',
+      (tester) async {
+        final rig = DataMoveRig();
+        rig.localAccounts.unavailableTimes = 3;
+        await _pump(
+          tester,
+          const DataMoveOutcomeNotice(child: Text('sign-in')),
+          rig: rig,
+        );
+
+        await rig.controller.takeDown(name: 'Ana', password: 'correct horse');
+        await tester.pumpAndSettle();
+
+        final notice = find.byKey(const Key('billing.move.outcomeNotice'));
+        expect(notice, findsOneWidget);
+        expect(
+          tester.widget<Text>(notice).data,
+          contains("Sign in to this device's account to use it."),
+        );
+      },
+    );
+
+    testWidgets('GivenAnotherAccountsTakeDownOutcome_WhenTakeMyDataOpened_'
+        'ThenTheOfferNotTheOutcome', (tester) async {
+      final rig = DataMoveRig();
+      rig.core.importResult = const Failure(
+        message: 'The core stopped answering.',
+        kind: FailureKind.serverError,
+        code: importOutcomeUnknownCode,
+      );
+      await rig.controller.takeDown(name: 'Ana', password: 'correct horse');
+      expect((rig.state as DataMoveFailed).outcomeUnknown, isTrue);
+      rig.becomeSession(
+        const SignedIn(
+          role: Role.accountOwner,
+          mode: AppMode.connected,
+          subjectReference: 'someone-else',
+        ),
+      );
+
+      await _pump(
+        tester,
+        const DataMoveScreen(kind: DataMoveKind.takeDown),
+        rig: rig,
+      );
+
+      expect(find.byKey(const Key('billing.move.takeDown')), findsOneWidget);
+      expect(find.byKey(const Key('billing.move.failed')), findsNothing);
+    });
+
+    testWidgets('GivenThisDeviceOfferedAndJoinAsked_WhenShellShown_ThenThe'
+        'OfferFirstThenTheQuestion (FR-BL-17, M5)', (tester) async {
+      final rig = DataMoveRig();
+      await rig.controller.offerAfterSubscribing(
+        const SubscriptionStatus(
+          admitsServer: true,
+          holdsData: true,
+          cancelsAtPeriodEnd: false,
+          connections: 0,
+          attachmentBytes: 0,
+        ),
+      );
+      await _pump(tester, _gate, rig: rig);
+
+      expect(
+        find.byKey(const Key('billing.move.useThisDevice')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('billing.move.saveLocal')), findsNothing);
+
+      // The server's copy kept: FR-BL-15's question follows.
+      await tester.tap(find.byKey(const Key('billing.move.keepServer')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('billing.move.saveLocal')), findsOneWidget);
     });
   });
 }

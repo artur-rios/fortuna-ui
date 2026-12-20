@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/result/result.dart';
@@ -480,7 +482,8 @@ void main() {
       rig.controller.confirmCodesKept();
       await moving;
 
-      expect(rig.state, isA<DataMoveDone>());
+      // Signed in locally: nothing of the move is left to show (M4).
+      expect(rig.state, isA<DataMoveIdle>());
       expect(rig.core.imports, [ArchiveImportMode.empty]);
       expect(rig.core.data, serverBytes);
       expect(rig.mode, AppMode.local);
@@ -510,7 +513,7 @@ void main() {
       expect((rig.state as DataMoveNeedsCredentials).createsAccount, isFalse);
       await rig.controller.submit(name: 'Ana', password: 'correct horse');
 
-      expect(rig.state, isA<DataMoveDone>());
+      expect(rig.state, isA<DataMoveIdle>());
       expect(rig.saver.saved.single.bytes, localBytes);
       expect(rig.core.imports, [ArchiveImportMode.replace]);
       expect(rig.core.data, serverBytes);
@@ -702,7 +705,7 @@ void main() {
         rig.controller.confirmSaved();
         await moving;
 
-        expect(rig.state, isA<DataMoveDone>());
+        expect(rig.state, isA<DataMoveIdle>(), reason: 'signed in locally');
         expect(rig.core.imports, [ArchiveImportMode.replace]);
         expect(rig.mode, AppMode.local);
       },
@@ -1318,13 +1321,221 @@ void main() {
 
         await rig.controller.takeDown(name: 'Ana', password: 'correct horse');
 
-        expect(rig.state, isA<DataMoveDone>());
-        expect((rig.state as DataMoveDone).message, isNull);
+        expect(rig.state, isA<DataMoveIdle>(), reason: 'signed in locally');
         expect(
           rig.events.where((event) => event == 'localSignIn'),
           hasLength(2),
         );
         expect(rig.session, isA<SignedIn>());
+      },
+    );
+  });
+
+  group('After a take-down (I4, M4)', () {
+    test('GivenMovedUpThenTakenDown_WhenServerLaterEmptyAndAdmitting_Then'
+        'MoveUpOfferedAgain (FR-BL-14)', () async {
+      final rig = _rig();
+      // This device moved its data up once: the question is answered.
+      await rig.settle(serverSubject);
+
+      await rig.controller.takeDown(name: 'Ana', password: 'correct horse');
+      expect(rig.mode, AppMode.local);
+      expect(
+        await rig.settled,
+        isEmpty,
+        reason: "this device's data is the live copy again",
+      );
+
+      // Subscribed again after the server deleted the data.
+      rig.billing.status = const Success(_status);
+      await rig.container
+          .read(instanceConfigProvider.notifier)
+          .useDefaultInstance();
+      rig.becomeSession(serverSession);
+
+      expect(
+        (await rig.container.read(localDataDecisionProvider.future)).kind,
+        LocalDataDecisionKind.moveUp,
+      );
+    });
+
+    test(
+      'GivenTakenDownButNotSwitched_WhenDone_ThenSettledMarkForgotten',
+      () async {
+        final rig = _rig()
+          ..signOutRefusal = const SignOutFailed('The session stayed.');
+        await rig.settle(serverSubject);
+
+        await rig.controller.takeDown(name: 'Ana', password: 'correct horse');
+
+        expect(rig.state, isA<DataMoveReplacedNotSwitched>());
+        expect(await rig.settled, isEmpty);
+      },
+    );
+
+    test('GivenTakeDownFailed_WhenDone_ThenSettledMarkKept', () async {
+      final rig = _rig();
+      await rig.settle(serverSubject);
+      rig.core.importResult = const Failure(
+        message: 'The archive is not a personal-data archive.',
+        kind: FailureKind.invalidInput,
+        code: importFailedCode,
+      );
+
+      await rig.controller.takeDown(name: 'Ana', password: 'correct horse');
+
+      expect(rig.state, isA<DataMoveFailed>());
+      expect(await rig.settled, {serverSubject});
+    });
+
+    test(
+      'GivenTakenDownNotSignedIn_WhenLocalSignInLands_ThenOutcomeReset',
+      () async {
+        final rig = _rig();
+        rig.localAccounts.unavailableTimes = 3;
+
+        await rig.controller.takeDown(name: 'Ana', password: 'correct horse');
+        final done = rig.state as DataMoveDone;
+        expect(done.message, contains("Sign in to this device's account"));
+
+        rig.becomeSession(
+          const SignedIn(
+            role: Role.accountOwner,
+            mode: AppMode.local,
+            subjectReference: localSubjectReference,
+          ),
+        );
+
+        expect(rig.state, isA<DataMoveIdle>());
+        expect(rig.controller.moveSubject, isNull);
+      },
+    );
+  });
+
+  group('A refused move up, once back on the server (M4)', () {
+    test(
+      'GivenReturnedToLocal_WhenServerSessionBegins_ThenOutcomeGone',
+      () async {
+        final rig = _rig();
+        rig.serverImports.result = const Failure(
+          message: _quotaMessage,
+          kind: FailureKind.tooLarge,
+          code: 'attachment-quota',
+        );
+        await rig.controller.moveUp(name: 'Ana', password: 'correct horse');
+        expect(rig.state, isA<DataMoveReturnedToLocal>());
+
+        rig.becomeSession(serverSession);
+
+        expect(rig.state, isA<DataMoveIdle>());
+      },
+    );
+  });
+
+  group('The join question and the gate (M5)', () {
+    test('GivenEndedAndKept_WhenSignedIn_ThenNoJoinQuestion', () async {
+      final rig = _rig();
+      rig.billing.status = const Success(
+        SubscriptionStatus(
+          admitsServer: false,
+          holdsData: true,
+          cancelsAtPeriodEnd: false,
+          connections: 0,
+          attachmentBytes: 0,
+          source: SubscriptionSource.paid,
+          state: SubscriptionStateKind.ended,
+        ),
+      );
+
+      expect(
+        (await rig.container.read(localDataDecisionProvider.future)).kind,
+        LocalDataDecisionKind.none,
+        reason: "the gate's Take my data is the way, not the join question",
+      );
+      expect(rig.core.opens, 0);
+    });
+
+    test(
+      'GivenNeverSubscribedHoldingData_WhenSignedIn_ThenNothingAsked',
+      () async {
+        final rig = _rig();
+        // fortuna-api's answer for a profile that never subscribed.
+        rig.billing.status = const Success(
+          SubscriptionStatus(
+            admitsServer: false,
+            holdsData: true,
+            cancelsAtPeriodEnd: false,
+            connections: 0,
+            attachmentBytes: 0,
+          ),
+        );
+
+        expect(
+          (await rig.container.read(localDataDecisionProvider.future)).kind,
+          LocalDataDecisionKind.none,
+        );
+      },
+    );
+
+    test(
+      'GivenThisDeviceOffered_WhenJoinPrepared_ThenOfferKept (FR-BL-17)',
+      () async {
+        final rig = _rig();
+        await rig.controller.offerAfterSubscribing(
+          const SubscriptionStatus(
+            admitsServer: true,
+            holdsData: true,
+            cancelsAtPeriodEnd: false,
+            connections: 0,
+            attachmentBytes: 0,
+          ),
+        );
+        expect(rig.state, isA<DataMoveOffered>());
+
+        await rig.controller.prepare(DataMoveKind.join);
+
+        expect(rig.state, isA<DataMoveOffered>());
+        expect(rig.state.kind, DataMoveKind.replaceServer);
+      },
+    );
+  });
+
+  group('The offer after subscribing and the decision (M6)', () {
+    test(
+      'GivenGateWatchingDecision_WhenConfirmed_ThenBothMadeWithoutClash',
+      () async {
+        final rig = _rig();
+        rig.core.oneSessionAtATime = true;
+        rig.container.listen(localDataDecisionProvider, (_, _) {});
+        expect(
+          (await rig.container.read(localDataDecisionProvider.future)).kind,
+          LocalDataDecisionKind.join,
+        );
+
+        // Each core read takes a moment, so the two would overlap.
+        final hold = Completer<void>();
+        rig.core.existsHold = hold.future;
+        final offering = rig.controller.offerAfterSubscribing(
+          const SubscriptionStatus(
+            admitsServer: true,
+            holdsData: true,
+            cancelsAtPeriodEnd: false,
+            connections: 0,
+            attachmentBytes: 0,
+          ),
+        );
+        for (var turn = 0; turn < 20; turn++) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        hold.complete();
+        await offering;
+
+        expect(rig.state.kind, DataMoveKind.replaceServer);
+        expect(
+          (await rig.container.read(localDataDecisionProvider.future)).kind,
+          LocalDataDecisionKind.join,
+        );
+        expect(rig.events, isNot(contains('core.open refused')));
       },
     );
   });
