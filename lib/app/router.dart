@@ -35,6 +35,7 @@ import '../features/billing/ui/billing_settings_screen.dart';
 import '../features/billing/ui/data_move_screens.dart';
 import '../features/billing/ui/return_page.dart';
 import '../features/billing/ui/subscribe_flow.dart';
+import '../features/billing/ui/subscription_notice.dart';
 import '../features/categories/ui/categories_screen.dart';
 import '../features/holdings/ui/accounts_screen.dart';
 import '../features/holdings/ui/card_statements_screen.dart';
@@ -226,7 +227,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       // (FR-BL-15): the question stands in for the screens until then.
       ShellRoute(
         builder: (context, state, child) => LocalDataGate(
-          child: NavigationShell(location: state.uri.path, child: child),
+          // What the subscription allows (UC-52): the gate in place of the
+          // owner's screens, or a banner over them, under this device's own
+          // data question and its pending-import notice.
+          child: SubscriptionNotice(
+            location: state.uri.path,
+            child: NavigationShell(location: state.uri.path, child: child),
+          ),
         ),
         routes: [
           // The overview is the net position, projections and obligations (UC-38).

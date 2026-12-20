@@ -437,6 +437,32 @@ void main() {
       expect(find.byKey(const Key('billing.move.pendingNotice')), findsOne);
     });
 
+    testWidgets('GivenMoveUpOutcomeUnknown_WhenAnotherAccountSignsIn_Then'
+        'NoNoticeForIt', (tester) async {
+      final rig = await _pump(tester, _gate);
+      rig.serverImports.result = importOutcomeUnknown(
+        'No answer.',
+        jobId: 'job-1',
+      );
+      await rig.controller.moveUp(name: 'Ana', password: 'correct horse');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('billing.move.pendingNotice')), findsOne);
+
+      // The user signs out and signs in to another account of the server.
+      rig.becomeSession(
+        const SignedIn(
+          role: Role.accountOwner,
+          mode: AppMode.connected,
+          subjectReference: 'subject-2',
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('billing.move.pendingNotice')), findsNothing);
+      expect(find.byKey(const Key('billing.move.failed')), findsNothing);
+      expect(find.byKey(const Key('billing.move.recheck')), findsNothing);
+    });
+
     testWidgets('GivenDecisionPending_WhenShellShown_ThenProgressNotScreens', (
       tester,
     ) async {

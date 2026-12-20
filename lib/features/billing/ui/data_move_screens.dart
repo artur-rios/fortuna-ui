@@ -46,8 +46,15 @@ class LocalDataGate extends ConsumerWidget {
     // A move up whose end is unknown never takes the screens over: Plans,
     // Settings and Billing stay reachable under its notice, whatever the
     // server says of the job (a 402 once the subscription has ended).
-    final move = ref.watch(dataMoveControllerProvider);
-    if (_isRecheck(move)) {
+    //
+    // A move belongs to the account that started it: for another, it is
+    // nothing (an unknown outcome follows no one to a second account).
+    final raw = ref.watch(dataMoveControllerProvider);
+    final movedBy = ref.read(dataMoveControllerProvider.notifier).moveSubject;
+    final move = movedBy != null && movedBy != session.subjectReference
+        ? const DataMoveIdle()
+        : raw;
+    if (isMoveUpRecheck(move)) {
       return _PendingImportNotice(state: move, child: child);
     }
 
@@ -89,14 +96,6 @@ class LocalDataGate extends ConsumerWidget {
     };
   }
 }
-
-/// Whether [state] is a move up whose end is unknown, or its check running.
-bool _isRecheck(DataMoveState state) => switch (state) {
-  DataMoveFailed(kind: DataMoveKind.moveUp, outcomeUnknown: true) => true,
-  DataMoveWorking(kind: DataMoveKind.moveUp, step: DataMoveStep.checking) =>
-    true,
-  _ => false,
-};
 
 /// A move up whose end is unknown, above the screens: what is known, and
 /// *Check again* (FR-BL-14).

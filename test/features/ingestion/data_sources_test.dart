@@ -1,10 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
+import 'package:fortuna_ui/features/billing/data/billing_repository.dart';
+import 'package:fortuna_ui/features/billing/domain/plans.dart';
 import 'package:fortuna_ui/features/ingestion/data/connection_repository.dart';
 import 'package:fortuna_ui/features/ingestion/data/data_source_repository.dart';
 import 'package:fortuna_ui/features/ingestion/state/data_source_providers.dart';
@@ -178,6 +181,7 @@ Future<void> pumpSources(
   FakeDataSources? sources,
   ConnectableConnections? connections,
   FakeConsents? consents,
+  List<Override> overrides = const [],
 }) async {
   tester.view.physicalSize = const Size(1000, 2400);
   tester.view.devicePixelRatio = 1;
@@ -196,6 +200,7 @@ Future<void> pumpSources(
           consents ?? FakeConsents(consents: [consent()]),
         ),
         preferencesStoreProvider.overrideWithValue(InMemoryPreferencesStore()),
+        ...overrides,
       ],
       child: const MaterialApp(home: DataSourcesScreen()),
     ),
@@ -664,6 +669,116 @@ void main() {
         findsOneWidget,
       );
     });
+
+    Future<void> connectRefusedWith(
+      WidgetTester tester,
+      Failure<Connection> refusal, {
+      bool paymentsOn = true,
+    }) async {
+      await pumpSources(
+        tester,
+        connections: ConnectableConnections(onConnect: () => refusal),
+        consents: FakeConsents(
+          consents: [
+            consent(version: 'v2', grantedVersion: 'v2', isCurrent: true),
+          ],
+        ),
+        overrides: [
+          offerProvider.overrideWith(
+            (ref) => ServerOffer(paymentsEnabled: paymentsOn, plans: const []),
+          ),
+        ],
+      );
+      await tester.tap(find.byKey(const Key('sources.connect.pluggy')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('sources.connect.reference')),
+        'A Bank',
+      );
+      await tester.tap(find.byKey(const Key('sources.connect.submit')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+      'GivenOpenFinanceRequired_WhenConnecting_ThenFixedCopyAndSeePlans '
+      '(UC-52 AF-02)',
+      (tester) async {
+        await connectRefusedWith(
+          tester,
+          const Failure(
+            message: 'Some other words of the API.',
+            kind: FailureKind.paymentRequired,
+            code: 'open-finance-required',
+          ),
+        );
+
+        expect(
+          find.text('Bank connections come with Sync + Open Finance.'),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('billing.refusal.seePlans')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('sources.connectFailed.retry')),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets('GivenConnectionLimit_WhenConnecting_ThenFixedCopy '
+        '(UC-52 AF-03)', (tester) async {
+      await connectRefusedWith(
+        tester,
+        const Failure(
+          message: 'Some other words of the API.',
+          kind: FailureKind.conflict,
+          code: 'connection-limit',
+        ),
+      );
+
+      expect(
+        find.text(
+          'You have 5 of 5 bank connections. Remove one to add another.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('billing.refusal.seePlans')), findsNothing);
+    });
+
+    testWidgets(
+      'GivenSameMessageWithoutTheCode_WhenConnecting_ThenTheAPIsWords',
+      (tester) async {
+        await connectRefusedWith(
+          tester,
+          const Failure(
+            message: 'Bank connections come with Sync + Open Finance.',
+            kind: FailureKind.paymentRequired,
+          ),
+        );
+
+        expect(find.byKey(const Key('billing.refusal.seePlans')), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'GivenPaymentsOff_WhenConnectionRefusedByCode_ThenNoBillingText',
+      (tester) async {
+        await connectRefusedWith(
+          tester,
+          const Failure(
+            message: 'The API said no.',
+            kind: FailureKind.paymentRequired,
+            code: 'open-finance-required',
+          ),
+          paymentsOn: false,
+        );
+
+        expect(find.text('The API said no.'), findsOneWidget);
+        expect(find.byKey(const Key('billing.refusal.seePlans')), findsNothing);
+      },
+    );
 
     testWidgets('Given the API refuses naming a missing consent '
         'When connecting is attempted '

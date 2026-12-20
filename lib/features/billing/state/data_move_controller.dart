@@ -288,6 +288,14 @@ const _accountChanged =
     'Your account or server changed during the move, so it stopped. '
     'Nothing was replaced.';
 
+/// Whether [state] is a move up whose end is unknown, or its check running.
+bool isMoveUpRecheck(DataMoveState state) => switch (state) {
+  DataMoveFailed(kind: DataMoveKind.moveUp, outcomeUnknown: true) => true,
+  DataMoveWorking(kind: DataMoveKind.moveUp, step: DataMoveStep.checking) =>
+    true,
+  _ => false,
+};
+
 final dataMoveControllerProvider =
     NotifierProvider<DataMoveController, DataMoveState>(DataMoveController.new);
 
@@ -491,6 +499,11 @@ class DataMoveController extends Notifier<DataMoveState> {
 
   bool _busy = false;
 
+  /// The server subject the state shown belongs to, or `null` when it
+  /// belongs to none: a notice about a move must not follow the user to
+  /// another account.
+  String? get moveSubject => _subject;
+
   @override
   DataMoveState build() {
     ref.onDispose(() {
@@ -508,7 +521,10 @@ class DataMoveController extends Notifier<DataMoveState> {
           current is DataMoveOffered ||
           current is DataMoveNeedsCredentials ||
           current is DataMoveNothingChanged ||
-          (current is DataMoveFailed && !current.outcomeUnknown);
+          (current is DataMoveFailed && !current.outcomeUnknown) ||
+          // A move up's unknown end is the account's own: it is not shown to
+          // another one.
+          isMoveUpRecheck(current);
       if (withdrawable && _serverSubject() != _subject) _withdraw();
     });
     return const DataMoveIdle();

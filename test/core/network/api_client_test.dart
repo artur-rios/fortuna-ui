@@ -195,6 +195,42 @@ const _signedIn = SignedIn(
 );
 
 void main() {
+  group('A 402 and the subscription (UC-52)', () {
+    Future<List<void>> signalsFor(String path, int status) async {
+      final signals = <void>[];
+      final dio =
+          ApiClientFactory(
+              baseUrl: 'https://fortuna.example',
+              tokenStore: InMemoryTokenStore(),
+              onPaymentRequired: () => signals.add(null),
+            ).create()
+            ..httpClientAdapter = CapturingHttpAdapter(
+              refusal('Refused.'),
+              status: status,
+            );
+      await failureOf(() => dio.get<Object?>(path));
+      return signals;
+    }
+
+    test(
+      'GivenA402_WhenAnythingIsRead_ThenTheSubscriptionIsToldToRead',
+      () async {
+        expect(await signalsFor('/api/transactions', 402), hasLength(1));
+      },
+    );
+
+    test(
+      'GivenA402OnTheSubscriptionRead_WhenAnswered_ThenNotToldToReadAgain',
+      () async {
+        expect(await signalsFor('/api/subscription', 402), isEmpty);
+      },
+    );
+
+    test('GivenAnotherRefusal_WhenAnswered_ThenNotTold', () async {
+      expect(await signalsFor('/api/transactions', 409), isEmpty);
+    });
+  });
+
   group('A 401 and the session (FR-SE-19)', () {
     test('Given the sign-up reads the mode and checks a code '
         'When their routes are looked up '

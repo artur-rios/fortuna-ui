@@ -7,8 +7,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- The subscription is told where it matters, on an instance that takes payments and only to an account owner signed in
+  through Heimdall (never in local mode, and nothing where payments are off or cannot be read). A subscription the
+  server does not admit shows a notice in place of the owner's screens, with the plans, *Take my data* while the server
+  keeps it, Billing and sign-out, and leaves Plans, Settings and Privacy open. A late payment, an overdue one (with *Pay
+  now*) and an ended subscription whose data is kept (with the deletion date, *Take my data* and *See plans*) show a
+  banner over the screens. The subscription is read when the session starts, when the app returns to the front, every
+  hour and whenever the API answers `402`. A bank connection refused for want of Open Finance or at the limit of five, a
+  synchronization refused for an overdue payment, and an attachment refused for full storage (with the bytes used and
+  allowed) say so in fixed words, told apart by the API's code and never by its message.
+
 ### Fixed
 
+- A move up whose outcome is unknown is no longer shown to another account the user signs in to.
 - Local mode on the web is offered where the server sends the core's module, `core/fortuna_core_bg.wasm`, as a generic
   binary (`application/octet-stream` or `binary/octet-stream`), as a server whose types do not know `.wasm` does, and
   not only as `application/wasm`. The core loads the same way in Chromium, Firefox and WebKit, compiled from its bytes

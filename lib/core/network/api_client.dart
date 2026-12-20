@@ -45,12 +45,28 @@ const anonymousAuthPaths = <String>{
   '/api/auth/invitations/check',
 };
 
+/// The subscription's own read, which a `402` does not ask to read again.
+const subscriptionPath = '/api/subscription';
+
+/// Counts the `402` answers the API gave (UC-52), for whatever shows the
+/// subscription to watch: one anywhere means it may have changed.
+final paymentRequiredSignalProvider =
+    NotifierProvider<PaymentRequiredSignal, int>(PaymentRequiredSignal.new);
+
+class PaymentRequiredSignal extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void signal() => state++;
+}
+
 /// Builds the application's `dio` instance.
 class ApiClientFactory {
   const ApiClientFactory({
     required this.baseUrl,
     required this.tokenStore,
     this.onUnauthenticated,
+    this.onPaymentRequired,
     this.offlineDispatcher,
   });
 
@@ -67,6 +83,11 @@ class ApiClientFactory {
   /// the session: the network layer reports the fact, and does not decide what
   /// to do about it.
   final void Function()? onUnauthenticated;
+
+  /// Invoked when the API answers `402` to a request: the subscription may
+  /// have changed, so whoever shows it reads it again (UC-52). The read of
+  /// the subscription itself is left out, so that it cannot ask for itself.
+  final void Function()? onPaymentRequired;
 
   Dio create() {
     final dio = Dio(
@@ -112,6 +133,10 @@ class ApiClientFactory {
           );
           if (error.response?.statusCode == 401 && !anonymous) {
             onUnauthenticated?.call();
+          }
+          if (error.response?.statusCode == 402 &&
+              error.requestOptions.path != subscriptionPath) {
+            onPaymentRequired?.call();
           }
           handler.next(error);
         },
@@ -367,5 +392,8 @@ final dioProvider = Provider<Dio>((ref) {
     // replay of whatever was interrupted (FR-SE-20).
     onUnauthenticated: () =>
         unawaited(ref.read(sessionProvider.notifier).rejectedByApi()),
+    // UC-52: a 402 anywhere has the subscription read again.
+    onPaymentRequired: () =>
+        ref.read(paymentRequiredSignalProvider.notifier).signal(),
   ).create();
 });
