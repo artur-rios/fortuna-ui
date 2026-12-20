@@ -31,6 +31,7 @@ only where it interacts with the flow in some particular way.
 | **Desktop Offline User** | An account owner on a Windows, Linux or Android installation running in local mode, with no network. Signs in against a local account. Holds exactly the account owner's permissions. |
 | **Fortuna API** | The system this application consumes. The authority on every fact displayed. |
 | **Fortuna Core** | The same domain as a native library, reached across the FFI boundary in desktop offline mode. |
+| **Moneta** | The owner's billing system. Its checkout and customer area are opened in the browser at the address the API gives; the application sends it nothing. |
 | **Google Sign-In** | Issues the ID token the API exchanges for a session. The only external service this application touches directly. |
 
 ### 1.3 Use Case Overview
@@ -1755,6 +1756,184 @@ offered, and is cleared with the other fields when the screen is left (`FR-SE-17
 
 ---
 
+### UC-49: View the Plans
+
+| Field | Value |
+| --- | --- |
+| **ID** | UC-49 |
+| **Name** | View the Plans |
+| **Actors** | Account Owner, Fortuna API |
+| **Description** | See what the paid plans add to the free app and what they cost |
+| **Preconditions** | The instance the user would subscribe on is known (FR-BL-01) |
+| **Postconditions** | Nothing changes |
+| **Requirements** | FR-BL-01, FR-BL-02, FR-BL-03 |
+
+**Main Flow**
+
+1. The user opens Plans: from Settings, from the setup screen, or from a notice that names a plan.
+2. The system reads `GET /api/server` from that instance.
+3. The system shows the two plans with their allowances and their monthly and yearly prices in the locale's
+   currency, and the statements of FR-BL-03, with *Subscribe* on each (UC-50).
+
+**Alternative Flows**
+
+| ID | Condition | Outcome |
+| --- | --- | --- |
+| AF-01 | The instance reports payments disabled | Plans is not offered; reached by its address, it says this instance has no plans and every feature is free |
+| AF-02 | The instance lists no price for a plan, or none in the locale's currency | "Price at checkout", or the price in the other currency |
+| AF-03 | The instance cannot be reached | The API's reason, with *Try again* |
+| AF-04 | Local mode on a build without a default instance | Plans is not offered |
+| AF-05 | The user already subscribes | The current plan is marked, and its action is *Change* (UC-51) |
+
+### UC-50: Subscribe
+
+| Field | Value |
+| --- | --- |
+| **ID** | UC-50 |
+| **Name** | Subscribe |
+| **Actors** | Account Owner, Fortuna API, Moneta |
+| **Description** | Pay for a plan on Moneta's checkout and start using the server |
+| **Preconditions** | The instance takes payments |
+| **Postconditions** | The subscription admits the server and the device uses the server, with this device's data moved up if the user chose it; or nothing has changed |
+| **Requirements** | FR-BL-04, FR-BL-05, FR-BL-06, FR-BL-07, FR-BL-14, FR-BL-15, FR-BL-17 |
+
+**Main Flow**
+
+1. On Plans, the user chooses a plan and a period and selects *Subscribe*.
+2. Signed in through Heimdall, the system asks the API for a checkout and opens its address (FR-BL-05).
+3. The user pays on Moneta's page; Moneta returns them to the page that says to go back to Fortuna.
+4. The system, waiting (FR-BL-06), reads the subscription until it admits the server.
+5. The server holds no data for the account and this device holds local data: the system offers to bring it
+   up (FR-BL-14). The user accepts, enters the local account's password, and the system moves the data up,
+   showing the import's progress.
+6. The device now uses the server; Settings shows the plan (UC-51).
+
+**Alternative Flows**
+
+| ID | Condition | Outcome |
+| --- | --- | --- |
+| AF-01 | The user is in local mode or signed out | The system explains that subscribing needs an account on Fortuna's server, by invitation, and leads to sign-in or sign-up (UC-03, UC-48); the local data stays untouched, and the flow resumes at step 2 |
+| AF-02 | The server already holds data for the account and this device holds local data | The device's data is saved as an archive first (FR-BL-15), then the device uses the server's copy |
+| AF-03 | The user's previous subscription ended and the server still keeps their data | The server's copy is kept unless the user chooses this device's (FR-BL-17) |
+| AF-04 | The user closes the checkout, or an hour passes | The system stops waiting and says nothing was charged by Fortuna; the user may try again |
+| AF-05 | The user starts with an empty server at step 5 | The device uses the server; its local database stays in place, unused |
+| AF-06 | The import is refused (the archive's attachments exceed the plan's storage, or it is invalid) | The API's reason; the server stays empty and the device stays in local mode |
+| AF-07 | The API refuses the checkout (a live subscription, an unknown address, Moneta unavailable) | The API's message, by its code |
+
+### UC-51: Manage the Subscription
+
+| Field | Value |
+| --- | --- |
+| **ID** | UC-51 |
+| **Name** | Manage the Subscription |
+| **Actors** | Account Owner, Fortuna API, Moneta |
+| **Description** | See the plan and its usage, change it, cancel it, or reach Moneta's customer area |
+| **Preconditions** | Signed in through Heimdall on an instance that takes payments |
+| **Postconditions** | The requested change is with Moneta, or nothing has changed |
+| **Requirements** | FR-BL-05, FR-BL-08, FR-BL-09, FR-BL-10 |
+
+**Main Flow**
+
+1. The user opens Settings → Billing; the system reads `GET /api/subscription` and shows FR-BL-08's facts.
+2. The user selects *Change plan*, chooses on Plans, reads when it applies and its price (FR-BL-09), and
+   confirms; the system sends the change and says when it applies.
+
+**Alternative Flows**
+
+| ID | Condition | Outcome |
+| --- | --- | --- |
+| AF-01 | The user selects *Cancel* | FR-BL-10's confirmation; on confirming, the system sends the cancellation and shows the date the plan ends |
+| AF-02 | The user selects *Payments and receipts* | The system asks the API for the customer area's link and opens it (FR-BL-05) |
+| AF-03 | The user holds a grant | Source *Granted*, with its end or "no end"; the actions are *Subscribe* (UC-50), and no change or cancellation |
+| AF-04 | The user has no subscription, or it has ended | *Subscribe*, and for an ended one the deletion date and *Take my data* (UC-53) |
+| AF-05 | The API refuses (Moneta unavailable, nothing paid yet) | The API's message, by its code |
+
+### UC-52: Be Told What the Subscription Allows
+
+| Field | Value |
+| --- | --- |
+| **ID** | UC-52 |
+| **Name** | Be Told What the Subscription Allows |
+| **Actors** | Account Owner, Fortuna API |
+| **Description** | Learn, where it matters, that a plan is needed, a payment is late or overdue, a limit is reached, or the subscription has ended |
+| **Preconditions** | Signed in through Heimdall on an instance that takes payments |
+| **Postconditions** | Nothing changes |
+| **Requirements** | FR-BL-11, FR-BL-12, FR-BL-13 |
+
+**Main Flow**
+
+1. The system reads the subscription when the session starts, when the application returns to the
+   foreground, and every hour.
+2. A past-due or suspended subscription, or an ended one whose data the server still keeps, is stated across
+   the application (FR-BL-13), with its actions.
+
+**Alternative Flows**
+
+| ID | Condition | Outcome |
+| --- | --- | --- |
+| AF-01 | The API answers `402` `subscription-required` | FR-BL-11's notice in place of the owner's screens |
+| AF-02 | Creating or reauthenticating a bank connection is refused `402` `open-finance-required` | "Bank connections come with Sync + Open Finance", with *See plans* |
+| AF-03 | A connection is refused `409` `connection-limit` | "You have 5 of 5 bank connections. Remove one to add another." |
+| AF-04 | A synchronization is refused `402` `payment-overdue` | "Your payment is overdue, so bank synchronizations are paused.", with *Pay now* (UC-51 AF-02) |
+| AF-05 | An attachment or an import is refused `413` `attachment-quota` | The bytes used and allowed, formatted for the locale, and that deleting attachments frees space |
+
+### UC-53: Take the Server's Data into This Device
+
+| Field | Value |
+| --- | --- |
+| **ID** | UC-53 |
+| **Name** | Take the Server's Data into This Device |
+| **Actors** | Account Owner, Fortuna API, Fortuna Core |
+| **Description** | After a subscription ends, keep using Fortuna for free with the data the server held |
+| **Preconditions** | The subscription has ended and the server still keeps its data |
+| **Postconditions** | The device is in local mode with the server's data; its own earlier local data, if any, is saved as an archive |
+| **Requirements** | FR-BL-16 |
+
+**Main Flow**
+
+1. The user selects *Take my data* on the ended subscription's notice or in Settings → Billing.
+2. The system requests and downloads the server's personal-data archive (UC-43's flow).
+3. The device holds no local account: the system has the user create one (UC-06), shows its recovery codes,
+   and imports the archive into the core in `empty` mode.
+4. The system switches the device to local mode and signs in to the local account.
+
+**Alternative Flows**
+
+| ID | Condition | Outcome |
+| --- | --- | --- |
+| AF-01 | The device holds a local account with data | The system saves that data as an archive where the user chooses, then imports in `replace` mode after the local account's password is entered |
+| AF-02 | The user cancels the save | Nothing changes; the offer stays |
+| AF-03 | The import is refused or fails | The reason; the core holds what it held before, and the device stays on the server |
+| AF-04 | The server deleted the data | The offer is gone; the user may still use local mode with the device's own data |
+
+### UC-54: Grant a Plan
+
+| Field | Value |
+| --- | --- |
+| **ID** | UC-54 |
+| **Name** | Grant a Plan |
+| **Actors** | Instance Administrator, Fortuna API |
+| **Description** | Give a user a plan without payment, or remove a grant |
+| **Preconditions** | Signed in as the instance administrator on an instance that takes payments |
+| **Postconditions** | The user holds the grant, or it has ended |
+| **Requirements** | FR-BL-18, FR-AD-03 |
+
+**Main Flow**
+
+1. The administrator opens Administration → Users; the system lists the users with FR-BL-18's facts, paged.
+2. The administrator selects a user, *Grant*, a plan and an end date or "no end", and confirms.
+3. The system sends the grant and shows the user's new subscription.
+
+**Alternative Flows**
+
+| ID | Condition | Outcome |
+| --- | --- | --- |
+| AF-01 | The administrator removes a grant | Confirmed, stating that the user loses the server and their data is deleted 30 days later unless they subscribe |
+| AF-02 | The user's paid subscription is live | The API's refusal |
+| AF-03 | The instance takes no payments | Users is not offered |
+
+---
+
 ## 3. Use Case — Requirements Traceability
 
 | Use Case | Requirements |
@@ -1807,6 +1986,12 @@ offered, and is cleared with the other fields when the screen is left (`FR-SE-17
 | UC-46: Guard a Route by Session and Role | FR-AD-05, FR-AD-06, FR-AD-07 |
 | UC-47: Sign Up | FR-SE-02, FR-SE-24 … FR-SE-28 |
 | UC-48: Sign Up by Invitation | FR-SE-02, FR-SE-17, FR-SE-24, FR-SE-26, FR-SE-28, FR-SE-29 … FR-SE-35 |
+| UC-49: View the Plans | FR-BL-01, FR-BL-02, FR-BL-03 |
+| UC-50: Subscribe | FR-BL-04 … FR-BL-07, FR-BL-14, FR-BL-15, FR-BL-17 |
+| UC-51: Manage the Subscription | FR-BL-05, FR-BL-08, FR-BL-09, FR-BL-10 |
+| UC-52: Be Told What the Subscription Allows | FR-BL-11, FR-BL-12, FR-BL-13 |
+| UC-53: Take the Server's Data into This Device | FR-BL-16 |
+| UC-54: Grant a Plan | FR-BL-18, FR-AD-03 |
 
 Every functional requirement in System Requirements §3 appears at least once above.
 

@@ -369,6 +369,19 @@ sends home within the same document, keeps `no-referrer` until the page is reloa
 not in that map: the sign-up page offers Google sign-in, and Google Identity Services needs the browser's default
 `strict-origin-when-cross-origin`, which `no-referrer` would withhold from it.
 
+**Billing return pages.** fortuna-api's `FORTUNA_MONETA_SUCCESS_URL`, `FORTUNA_MONETA_CANCEL_URL` and
+`FORTUNA_MONETA_RETURN_URL` name pages of this build, served, like the emailed links, by the `try_files`
+fallback:
+
+| Moneta returns the user | Address | Read by |
+| --- | --- | --- |
+| After a paid checkout | `https://<ui host>/billing/subscribed` | UC-50 |
+| After a closed checkout | `https://<ui host>/billing/checkout-closed` | UC-50 |
+| From the customer area | `https://<ui host>/billing/done` | UC-51 |
+
+Moneta adds nothing to these addresses that the pages read; the application that opened the checkout learns its
+outcome from the API (FR-BL-06).
+
 An emailed link's token or code is in the request line, and the container logs it: the base image's
 `nginx.conf` writes every request to standard output in its `main` format, whose `"$request"` is the whole
 request line, query included, and `docker/nginx.conf` changes that only for `/healthz`. On `/sign-up`, whose

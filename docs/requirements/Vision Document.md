@@ -164,6 +164,7 @@ exception, and only far enough to obtain a token it immediately hands over.
 | **F-16** | Data rights | Give and withdraw consent, take a complete export of everything the system holds, and erase the account. |
 | **F-17** | Administration | For an instance administrator: the instance's operational surface and health, and nothing else. |
 | **F-18** | Presentation | Choose theme, locale and display currency, and have every figure and date formatted accordingly. |
+| **F-19** | Plans and billing | On an instance that takes payments, see the plans, subscribe and manage the subscription on Moneta's pages, and move one's data between the device and the server; everything else stays free on the device. |
 
 ---
 
