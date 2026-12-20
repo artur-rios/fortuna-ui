@@ -21,6 +21,7 @@ import '../core/config/instance_config.dart';
 import '../core/navigation/document_navigator.dart';
 import '../core/session/session_controller.dart';
 import '../features/administration/ui/instance_health_screen.dart';
+import '../features/administration/ui/users_screen.dart';
 import '../features/audit/ui/audit_trail_screen.dart';
 import '../features/auth/state/local_account_status.dart';
 import '../features/auth/ui/create_local_account_screen.dart';
@@ -392,11 +393,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: Routes.adminUsers,
-            builder: (context, state) => const PlaceholderScreen(
-              title: 'Users',
-              route: Routes.adminUsers,
-              implementedBy: 'built by Task 10',
-            ),
+            builder: (context, state) => const UsersScreen(),
           ),
           GoRoute(
             path: Routes.billingSubscribed,
