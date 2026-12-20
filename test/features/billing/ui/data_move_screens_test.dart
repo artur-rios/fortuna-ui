@@ -370,8 +370,8 @@ void main() {
   });
 
   group('The gate (fails closed)', () {
-    testWidgets('GivenPendingImportStored_WhenRestarted_ThenRecheckShownNot'
-        'MoveUp', (tester) async {
+    testWidgets('GivenPendingImportStored_WhenRestarted_ThenScreensWithNotice'
+        'NotMoveUp', (tester) async {
       final rig = DataMoveRig();
       rig.billing.status = const Success(
         SubscriptionStatus(
@@ -385,16 +385,56 @@ void main() {
       await rig.rememberPendingImport(serverSubject, 'job-1');
       await _pump(tester, _gate, rig: rig);
 
-      expect(find.byKey(const Key('screens')), findsNothing);
+      expect(find.byKey(const Key('screens')), findsOneWidget);
+      expect(find.byKey(const Key('billing.move.pendingNotice')), findsOne);
       expect(find.byKey(const Key('billing.move.moveUp')), findsNothing);
-      expect(find.byKey(const Key('billing.move.recheck')), findsOneWidget);
 
       rig.serverImports.job = const Success(ImportJobState.completed);
       await tester.tap(find.byKey(const Key('billing.move.recheck')));
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const Key('billing.move.done')), findsOneWidget);
+      expect(await rig.settled, {serverSubject});
       expect(rig.serverImports.received, isEmpty, reason: 'no second upload');
+    });
+
+    testWidgets('GivenPendingImportAndJobUnreachable_WhenRechecked_Then'
+        'ScreensStillReachable', (tester) async {
+      final rig = DataMoveRig();
+      rig.billing.status = const Failure(
+        message: 'Your plan does not include the server.',
+        kind: FailureKind.paymentRequired,
+      );
+      rig.serverImports.job = const Failure(
+        message: 'The server could not be reached.',
+        kind: FailureKind.unreachable,
+      );
+      await rig.rememberPendingImport(serverSubject, 'job-1');
+      await _pump(tester, _gate, rig: rig);
+
+      await tester.tap(find.byKey(const Key('billing.move.recheck')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('billing.move.recheck')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('screens')), findsOneWidget);
+      expect(find.byKey(const Key('billing.move.pendingNotice')), findsOne);
+      expect(find.byKey(const Key('billing.move.failed')), findsNothing);
+      expect(await rig.pendingImports, {serverSubject: 'job-1'});
+    });
+
+    testWidgets('GivenMoveUpOutcomeUnknownThisRun_WhenShellShown_ThenScreens'
+        'WithNotice', (tester) async {
+      final rig = await _pump(tester, _gate);
+      rig.serverImports.result = importOutcomeUnknown(
+        'No answer.',
+        jobId: 'job-1',
+      );
+
+      await rig.controller.moveUp(name: 'Ana', password: 'correct horse');
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('screens')), findsOneWidget);
+      expect(find.byKey(const Key('billing.move.pendingNotice')), findsOne);
     });
 
     testWidgets('GivenDecisionPending_WhenShellShown_ThenProgressNotScreens', (

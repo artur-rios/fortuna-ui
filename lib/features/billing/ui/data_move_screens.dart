@@ -43,8 +43,15 @@ class LocalDataGate extends ConsumerWidget {
         instance.offlineAvailable;
     if (!applies) return child;
 
-    // A move under way shows itself, whatever the decision now says.
+    // A move up whose end is unknown never takes the screens over: Plans,
+    // Settings and Billing stay reachable under its notice, whatever the
+    // server says of the job (a 402 once the subscription has ended).
     final move = ref.watch(dataMoveControllerProvider);
+    if (_isRecheck(move)) {
+      return _PendingImportNotice(state: move, child: child);
+    }
+
+    // A move under way shows itself, whatever the decision now says.
     if (move is! DataMoveIdle &&
         (move.kind == DataMoveKind.join || move.kind == DataMoveKind.moveUp)) {
       return DataMoveScreen(kind: move.kind!);
@@ -72,18 +79,97 @@ class LocalDataGate extends ConsumerWidget {
       LocalDataDecisionKind.moveUp => const DataMoveScreen(
         kind: DataMoveKind.moveUp,
       ),
-      // A move up in flight from an earlier run: its check, never a second
-      // offer.
-      LocalDataDecisionKind.pendingImport => const DataMoveScreen(
-        kind: DataMoveKind.moveUp,
-        whenIdle: DataMoveFailed(
-          DataMoveKind.moveUp,
-          moveUpPendingReason,
-          outcomeUnknown: true,
-        ),
+      // A move up in flight from an earlier run: its check, over the
+      // screens, never a second offer.
+      LocalDataDecisionKind.pendingImport => _PendingImportNotice(
+        state: move,
+        child: child,
       ),
       LocalDataDecisionKind.unknown => _Undecided(reason: value.reason),
     };
+  }
+}
+
+/// Whether [state] is a move up whose end is unknown, or its check running.
+bool _isRecheck(DataMoveState state) => switch (state) {
+  DataMoveFailed(kind: DataMoveKind.moveUp, outcomeUnknown: true) => true,
+  DataMoveWorking(kind: DataMoveKind.moveUp, step: DataMoveStep.checking) =>
+    true,
+  _ => false,
+};
+
+/// A move up whose end is unknown, above the screens: what is known, and
+/// *Check again* (FR-BL-14).
+class _PendingImportNotice extends ConsumerWidget {
+  const _PendingImportNotice({required this.state, required this.child});
+
+  final DataMoveState state;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final current = state;
+    final checking = current is DataMoveWorking;
+    final reason = current is DataMoveFailed
+        ? current.reason
+        : moveUpPendingReason;
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      children: [
+        Material(
+          color: scheme.secondaryContainer,
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Semantics(
+                      container: true,
+                      liveRegion: true,
+                      child: Text(
+                        '$reason Your data is still on this device.',
+                        key: const Key('billing.move.pendingNotice'),
+                        style: TextStyle(color: scheme.onSecondaryContainer),
+                      ),
+                    ),
+                  ),
+                  if (checking)
+                    const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: SizedBox.square(
+                        dimension: 20,
+                        child: CircularProgressIndicator(
+                          key: Key('billing.move.progress'),
+                          strokeWidth: 2,
+                        ),
+                      ),
+                    )
+                  else
+                    TextButton(
+                      key: const Key('billing.move.recheck'),
+                      onPressed: () => unawaited(
+                        ref
+                            .read(dataMoveControllerProvider.notifier)
+                            .recheckMoveUp(),
+                      ),
+                      child: const Text('Check again'),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: MediaQuery.removePadding(
+            context: context,
+            removeTop: true,
+            child: child,
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -256,17 +342,9 @@ String formatBytes(int bytes, String localeTag) {
 
 /// One move, from its offer to its outcome.
 class DataMoveScreen extends ConsumerStatefulWidget {
-  const DataMoveScreen({
-    required this.kind,
-    this.onFinished,
-    this.whenIdle,
-    super.key,
-  });
+  const DataMoveScreen({required this.kind, this.onFinished, super.key});
 
   final DataMoveKind kind;
-
-  /// What is shown while nothing is under way, in place of the offer.
-  final DataMoveState? whenIdle;
 
   /// Called when the user leaves: an outcome read, or the offer declined.
   final VoidCallback? onFinished;
@@ -317,10 +395,9 @@ class _DataMoveScreenState extends ConsumerState<DataMoveScreen> {
   Widget build(BuildContext context) {
     final current = ref.watch(dataMoveControllerProvider);
     // Another move's state is not this screen's to show.
-    final shown = current.kind == null || current.kind == widget.kind
+    final state = current.kind == null || current.kind == widget.kind
         ? current
         : const DataMoveIdle();
-    final state = shown is DataMoveIdle ? widget.whenIdle ?? shown : shown;
 
     ref.listen(dataMoveControllerProvider, (previous, next) {
       // The password is not kept on screen once the move has it.

@@ -77,6 +77,13 @@ enum ImportJobState {
 
   /// Not found or expired (`404`): only the account itself can tell.
   gone,
+
+  /// The server will not say: the job's read is refused (`402` once the
+  /// subscription no longer admits the server — the endpoint is not one of the
+  /// subscription gate's open paths — or `403`), or its status is one this
+  /// app does not know. Only the account itself can tell, and an empty one
+  /// proves nothing.
+  unknowable,
 }
 
 abstract interface class DataImportRepository {
@@ -120,9 +127,12 @@ class HttpDataImportRepository implements DataImportRepository {
     try {
       job = (await _client.getApiMeDataImportByJobId(jobId: jobId)).data;
     } on DioException catch (exception) {
-      // Not found and expired are both `404`.
-      if (exception.response?.statusCode == 404) {
-        return const Success(ImportJobState.gone);
+      switch (exception.response?.statusCode) {
+        // Not found and expired are both `404`.
+        case 404:
+          return const Success(ImportJobState.gone);
+        case 402 || 403:
+          return const Success(ImportJobState.unknowable);
       }
       return failureFromDioException<ImportJobState>(exception);
     } on Object catch (error, stackTrace) {
@@ -137,12 +147,7 @@ class HttpDataImportRepository implements DataImportRepository {
         value: DataImportStatusValue.pending || DataImportStatusValue.running,
       ) =>
         const Success(ImportJobState.running),
-      _ => const Failure(
-        message:
-            'The server reported the import in a state this app does not '
-            'know.',
-        kind: FailureKind.serverError,
-      ),
+      _ => const Success(ImportJobState.unknowable),
     };
   }
 

@@ -42,18 +42,20 @@ enum PreferenceKey {
   /// ISO-8601 UTC instant.
   backupReminderSnoozedUntil('fortuna.preference.backupReminderSnoozedUntil'),
 
-  /// The server subjects whose question about this device's own data has
-  /// been answered here (`FR-BL-14`, `FR-BL-15`), as a JSON list: for each,
-  /// this device's data was moved up to that account, saved as an archive
-  /// before joining it, or left for an empty server. The question is asked
-  /// once per subject, so one account answering does not ask another again.
-  /// Opaque references, never credentials.
+  /// The server accounts whose question about this device's own data has
+  /// been answered here (`FR-BL-14`, `FR-BL-15`), as a JSON object from an
+  /// instance's address to its subjects: for each, this device's data was
+  /// moved up to that account, saved as an archive before joining it, or left
+  /// for an empty server. The question is asked once per account, so one
+  /// answering does not ask another again, and the same subject on another
+  /// instance is another account. Opaque references, never credentials.
   localDataSettledFor('fortuna.preference.localDataSettledFor'),
 
   /// The server imports a move up started and has not seen end (`FR-BL-14`),
-  /// as a JSON object from subject to import job id: while one is stored for
-  /// the signed-in subject, the job is read again before anything else is
-  /// offered, so a restart cannot start a second upload beside it.
+  /// as a JSON object from an instance's address to an object from subject
+  /// to import job id: while one is stored for the signed-in account, the
+  /// job is read again before anything else is offered, so a restart cannot
+  /// start a second upload beside it.
   pendingDataImport('fortuna.preference.pendingDataImport');
 
   const PreferenceKey(this.storageKey);

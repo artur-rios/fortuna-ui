@@ -403,5 +403,45 @@ void main() {
 
       expect(await repository.readJob('job-7'), isA<Failure<ImportJobState>>());
     });
+
+    for (final (status, label) in [
+      (402, 'PaymentRequired'),
+      (403, 'Forbidden'),
+    ]) {
+      test('GivenJobRead${label}_WhenRead_ThenUnknowable', () async {
+        final stub = ApiStub(
+          (_) => json(status, {
+            'success': false,
+            'data': null,
+            'messages': const <String>[],
+            'errors': ['Your plan does not include the server.'],
+          }),
+        );
+        final repository = HttpDataImportRepository.fromDio(
+          stub.dio,
+          wait: (_) async {},
+        );
+
+        expect(
+          await repository.readJob('job-7'),
+          const Success(ImportJobState.unknowable),
+        );
+      });
+    }
+
+    test('GivenUnrecognisedJobStatus_WhenRead_ThenUnknowable', () async {
+      final stub = ApiStub(
+        (_) => json(200, envelope({'jobId': 'job-7', 'status': 9})),
+      );
+      final repository = HttpDataImportRepository.fromDio(
+        stub.dio,
+        wait: (_) async {},
+      );
+
+      expect(
+        await repository.readJob('job-7'),
+        const Success(ImportJobState.unknowable),
+      );
+    });
   });
 }

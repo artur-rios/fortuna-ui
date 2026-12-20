@@ -1001,6 +1001,50 @@ void main() {
       },
     );
 
+    test('GivenJobUnknowable_WhenRecheckedAndServerHoldsData_ThenSettled '
+        '(402 after the subscription ended)', () async {
+      final rig = await unknown();
+      rig.serverImports.job = const Success(ImportJobState.unknowable);
+      rig.billing.status = const Success(holds);
+
+      await rig.controller.recheckMoveUp();
+
+      expect(rig.state, isA<DataMoveDone>());
+      expect(await rig.settled, {serverSubject});
+      expect(await rig.pendingImports, isEmpty);
+    });
+
+    test('GivenJobUnknowable_WhenRecheckedAndServerEmpty_ThenStillUnknown'
+        'AndKept', () async {
+      final rig = await unknown();
+      rig.serverImports.job = const Success(ImportJobState.unknowable);
+      rig.billing.status = const Success(_status);
+
+      await rig.controller.recheckMoveUp();
+
+      expect((rig.state as DataMoveFailed).outcomeUnknown, isTrue);
+      expect(rig.mode, AppMode.connected, reason: 'empty proves nothing');
+      expect(await rig.pendingImports, {serverSubject: 'job-1'});
+      expect(await rig.settled, isEmpty);
+    });
+
+    test(
+      'GivenJobUnknowable_WhenSubscriptionUnreadable_ThenStillUnknown',
+      () async {
+        final rig = await unknown();
+        rig.serverImports.job = const Success(ImportJobState.unknowable);
+        rig.billing.status = const Failure(
+          message: 'The server could not be reached.',
+          kind: FailureKind.unreachable,
+        );
+
+        await rig.controller.recheckMoveUp();
+
+        expect((rig.state as DataMoveFailed).outcomeUnknown, isTrue);
+        expect(await rig.pendingImports, {serverSubject: 'job-1'});
+      },
+    );
+
     test('GivenJobUnreadable_WhenRechecked_ThenStillUnknownAndKept', () async {
       final rig = await unknown();
       rig.serverImports.job = const Failure(
@@ -1062,6 +1106,45 @@ void main() {
 
       expect(rig.state, isA<DataMoveDone>());
       expect(await rig.pendingImports, isEmpty);
+    });
+  });
+
+  group('Stored state, per instance', () {
+    const other = 'https://fortuna.other.example';
+
+    test('GivenSameSubjectPendingOnAnotherInstance_WhenSignedInHere_ThenNot'
+        'Pending', () async {
+      final rig = _rig();
+      await rig.rememberPendingImport(serverSubject, 'job-9', address: other);
+
+      final decision = await rig.container.read(
+        localDataDecisionProvider.future,
+      );
+
+      expect(decision.kind, isNot(LocalDataDecisionKind.pendingImport));
+    });
+
+    test('GivenSameSubjectOnAnotherInstance_WhenMovedUpAndSettledHere_Then'
+        'OtherUntouched', () async {
+      final rig = _rig();
+      await rig.rememberPendingImport(serverSubject, 'job-9', address: other);
+
+      await rig.controller.moveUp(name: 'Ana', password: 'correct horse');
+
+      expect(rig.state, isA<DataMoveDone>());
+      expect(await rig.settled, {serverSubject});
+      expect(await rig.settledOn(other), isEmpty);
+      expect(await rig.pendingOn(other), {serverSubject: 'job-9'});
+    });
+
+    test('GivenSettledOnAnotherInstance_WhenSignedInHere_ThenAsked', () async {
+      final rig = _rig();
+      await rig.settle(serverSubject, address: other);
+
+      expect(
+        (await rig.container.read(localDataDecisionProvider.future)).kind,
+        LocalDataDecisionKind.join,
+      );
     });
   });
 

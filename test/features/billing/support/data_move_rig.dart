@@ -40,6 +40,9 @@ final serverBytes = Uint8List.fromList([2, 2, 2]);
 
 const serverSubject = 'subject-1';
 
+/// The server the rig's device uses (the configured default).
+const instanceAddress = 'https://fortuna.example';
+
 const serverSession = SignedIn(
   role: Role.accountOwner,
   mode: AppMode.connected,
@@ -482,7 +485,7 @@ class DataMoveRig {
       ),
       appConfigProvider.overrideWithValue(
         AppConfig(
-          apiBaseUrl: 'https://fortuna.example',
+          apiBaseUrl: instanceAddress,
           googleClientId: '',
           transport: Transport.http,
           databasePath: '',
@@ -536,19 +539,29 @@ class DataMoveRig {
   SessionState get session => container.read(sessionProvider);
 
   /// The server accounts whose question is answered on this device.
-  Future<Set<String>> get settled => localDataSettledSubjects(preferences);
+  Future<Set<String>> get settled => settledOn(instanceAddress);
+
+  /// The server accounts whose question is answered here, on [address].
+  Future<Set<String>> settledOn(String address) =>
+      localDataSettledSubjects(preferences, address);
 
   /// The server imports a move up started and has not seen end, by subject.
-  Future<Map<String, String>> get pendingImports =>
-      pendingDataImports(preferences);
+  Future<Map<String, String>> get pendingImports => pendingOn(instanceAddress);
+
+  /// The same, on [address].
+  Future<Map<String, String>> pendingOn(String address) =>
+      pendingDataImports(preferences, address);
 
   /// Stores [jobId] as [subject]'s import in flight, as a move up does.
-  Future<void> rememberPendingImport(String subject, String jobId) =>
-      rememberPendingDataImport(preferences, subject, jobId);
+  Future<void> rememberPendingImport(
+    String subject,
+    String jobId, {
+    String address = instanceAddress,
+  }) => rememberPendingDataImport(preferences, address, subject, jobId);
 
   /// Records the question answered for [subject], as a move does.
-  Future<void> settle(String subject) =>
-      settleLocalDataFor(preferences, subject);
+  Future<void> settle(String subject, {String address = instanceAddress}) =>
+      settleLocalDataFor(preferences, address, subject);
 
   /// Lets the move run until [reached] holds, or fails the test.
   Future<void> until(bool Function(DataMoveState state) reached) async {
