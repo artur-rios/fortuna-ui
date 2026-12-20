@@ -59,14 +59,22 @@ final subscriptionWatchProvider = FutureProvider.autoDispose<SubscriptionWatch>(
   (ref) async {
     // One `402` anywhere reads it again, unless a read is already under way:
     // a burst of them is one read.
+    // One that comes mid-read may be after what that read was answered
+    // from, so it asks for one more read when this one is done.
     var reading = true;
+    var dirty = false;
     ref.listen(paymentRequiredSignalProvider, (_, _) {
-      if (!reading) ref.invalidateSelf();
+      if (reading) {
+        dirty = true;
+      } else {
+        ref.invalidateSelf();
+      }
     });
     try {
       return await _read(ref);
     } finally {
       reading = false;
+      if (dirty && ref.mounted) ref.invalidateSelf();
     }
   },
 );

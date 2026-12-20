@@ -54,8 +54,9 @@ class _Repository implements BillingRepository {
   @override
   Future<Result<SubscriptionStatus>> subscription() async {
     reads++;
+    final answer = status;
     await hold?.future;
-    return status;
+    return answer;
   }
 
   @override
@@ -379,26 +380,58 @@ void main() {
       expect(_key('billing.notice.gate'), findsOneWidget);
     });
 
-    testWidgets('GivenSeveral402sWhileReading_WhenSignalled_ThenOneRead', (
-      tester,
-    ) async {
-      final rig = await _pump(tester, Success(_status()));
-      final before = rig.repository.reads;
-      final hold = Completer<void>();
-      rig.repository.hold = hold;
+    testWidgets(
+      'GivenSeveral402sWhileReading_WhenSignalled_ThenOneFurtherReadAtMost',
+      (tester) async {
+        final rig = await _pump(tester, Success(_status()));
+        final before = rig.repository.reads;
+        final hold = Completer<void>();
+        rig.repository.hold = hold;
 
-      final signal = rig.container.read(paymentRequiredSignalProvider.notifier);
-      signal.signal();
-      await tester.pump();
-      signal
-        ..signal()
-        ..signal();
-      await tester.pump();
-      hold.complete();
-      await tester.pumpAndSettle();
+        final signal = rig.container.read(
+          paymentRequiredSignalProvider.notifier,
+        );
+        signal.signal();
+        await tester.pump();
+        signal
+          ..signal()
+          ..signal();
+        await tester.pump();
+        hold.complete();
+        await tester.pumpAndSettle();
 
-      expect(rig.repository.reads, before + 1);
-    });
+        // The one that started, and one more for the rest of the burst.
+        expect(rig.repository.reads, before + 2);
+      },
+    );
+
+    testWidgets(
+      'Given402MidRead_WhenItsAnswerPredatesIt_ThenOneMoreReadShowsGate',
+      (tester) async {
+        final rig = await _pump(tester, Success(_status()));
+        final before = rig.repository.reads;
+        final hold = Completer<void>();
+        rig.repository.hold = hold;
+        final signal = rig.container.read(
+          paymentRequiredSignalProvider.notifier,
+        );
+
+        signal.signal();
+        await tester.pump();
+        // The subscription ended; this read was answered from before that.
+        rig.repository.status = Success(
+          _status(admitsServer: false, state: SubscriptionStateKind.ended),
+        );
+        signal.signal();
+        await tester.pump();
+        rig.repository.hold = null;
+        hold.complete();
+        await tester.pumpAndSettle();
+
+        expect(rig.repository.reads, before + 2);
+        expect(_key('billing.notice.gate'), findsOneWidget);
+      },
+    );
 
     testWidgets('GivenGateForOneAccount_WhenAnotherSignsIn_ThenNoGateWhile'
         'ItsSubscriptionIsRead', (tester) async {
