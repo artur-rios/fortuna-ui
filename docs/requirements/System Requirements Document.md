@@ -31,13 +31,17 @@ These are additional and specific to this document.
 
 | Term | Definition |
 | --- | --- |
-| **Transport** | The mechanism by which a repository reaches the Fortuna core — HTTP or FFI. Selected once, at build time. |
+| **Transport** | The mechanism by which a repository reaches the Fortuna core — HTTP or FFI. Selected by the device's mode at run time; a local copy uses both, chosen per operation (FR-SY-05). |
 | **Repository** | A feature-owned interface over the operations that feature needs, with one implementation per transport. The seam every test substitutes at. |
 | **View state** | The state of a data-backed screen: `Loading`, `Loaded`, `Empty` or `Failed`. |
 | **Guard** | The single central route redirect that admits or refuses a route by session and role. |
 | **Notice** | A message shown to the user, derived from an API answer or a local validation. Never invented. |
 | **Reference data** | Currencies, categories, accounts, cards, tags and counterparties — the only data cached, and only in memory. |
 | **Envelope** | The `DataOutput` wrapper the API returns, carrying the payload, the messages and the outcome. |
+| **Local copy** | A subscriber's data kept in this device's core and synced with the server, which holds the real copy (§3.18). |
+| **Device key** | 32 random bytes, made with a local copy and kept in secure storage, that open the copy in the core without a password. It does not encrypt the copy. |
+| **Outbox** | The changes made in a local copy and not yet sent, recorded by the core in the same transaction as each change, in order. |
+| **Conflict list** | The changes from a local copy that the server refused, each with the server's reason, until the user redoes or discards it. |
 
 ---
 
@@ -111,9 +115,9 @@ The shape that matters: **features depend on repositories, never on a transport.
 | FR-SE-15 | The system shall let a user disable two-factor authentication and regenerate its recovery codes. |
 | FR-SE-16 | The system shall store the session token only in the platform's secure storage. |
 | FR-SE-17 | The system shall retain no credential beyond the request that carries it, and shall clear credential fields when the screen is left. |
-| FR-SE-18 | The system shall restore a session at start, verify it against the API before showing any screen that depends on it, and discard it if the API rejects it. |
-| FR-SE-19 | The system shall end the session and ask for credentials again when a token is rejected mid-session, without attempting a silent refresh. |
-| FR-SE-20 | The system shall not automatically replay an action interrupted by an authentication failure. |
+| FR-SE-18 | The system shall restore a session at start, verify it against the API before showing any screen that depends on it, and discard it if the API rejects it. A device holding a local copy opens the copy while the API cannot be reached (FR-SY-06). |
+| FR-SE-19 | The system shall end the session and ask for credentials again when a token is rejected mid-session, without attempting a silent refresh. On a device holding a local copy the copy stays open (FR-SY-07). |
+| FR-SE-20 | The system shall not automatically replay an action interrupted by an authentication failure. A local copy's outbox is the one exception, under FR-SE-36. |
 | FR-SE-21 | The system shall clear the token, all cached reference data and all view state on sign-out. |
 | FR-SE-22 | The system shall obtain a Google ID token locally and submit it to the API, and shall reach no other external identity service. |
 | FR-SE-23 | The system shall answer every sign-in rejection with the message the API returned, without distinguishing causes the API chose to make indistinguishable. |
@@ -129,6 +133,7 @@ The shape that matters: **features depend on repositories, never on a transport.
 | FR-SE-33 | The system shall tell an account created at once (201) from a sign-up awaiting email confirmation (202) by the API's status, never by its message, and on 201 shall present the API's message with a "Sign in" action. |
 | FR-SE-34 | The system shall send the code field's invitation code with a Google sign-in started from the sign-up screen, under FR-SE-32's rules, and shall present the API's refusal as worded. |
 | FR-SE-35 | The system shall never log or store an invitation code, and shall clear it with the other sign-up fields when the screen is left. |
+| FR-SE-36 | The system shall resume sending a local copy's outbox after an authentication failure only once the same Heimdall subject that holds the copy has signed in again, and shall never send one subject's changes under another subject's session; another subject signing in on that device first signs the copy's subject out (FR-SY-16). |
 
 ### 3.2 Configuration and Modes — `CF`
 
@@ -139,11 +144,11 @@ The shape that matters: **features depend on repositories, never on a transport.
 | FR-CF-03 | The system shall operate in one of three modes — connected, self-hosted or desktop offline — and shall present the same interface in all three. |
 | FR-CF-04 | The system shall offer local mode on Windows, Linux and Android wherever the installation provides the core library, and start a new installation in it. |
 | FR-CF-05 | The system shall offer local mode on the web where the browser supports Web Workers, WebAssembly and OPFS (`navigator.storage.getDirectory`). |
-| FR-CF-06 | The system shall report a lost connection as a lost connection outside desktop offline mode, and shall not serve cached data as though it were current. |
+| FR-CF-06 | The system shall report a lost connection as a lost connection outside desktop offline mode, and shall not serve cached data as though it were current. A local copy works offline and its status line says so (FR-SY-11). |
 | FR-CF-07 | The system shall present the sign-in paths its mode supports, offering local-account sign-in only in local mode and the identity-provider paths only outside it. |
 | FR-CF-08 | The system shall confine platform-specific behavior to file selection, file saving, window chrome, secure-storage backing and offline availability. |
 | FR-CF-11 | The system shall remember the mode the user chose for this installation, and start in it. |
-| FR-CF-12 | The system shall let one browser tab at a time own the local database on the web, and one copy of the application at a time own it natively (a lock on `<database>.lock`); any other tab or copy shall say that Fortuna is open elsewhere and offer a retry. |
+| FR-CF-12 | The system shall let one browser tab at a time own the local database on the web, and one copy of the application at a time own it natively (a lock on `<database>.lock`); any other tab or copy shall say that Fortuna is open elsewhere and offer a retry. Another tab of a device holding a local copy works server only instead (FR-SY-15). |
 | FR-CF-13 | The system shall request persistent storage when local mode is chosen on the web, and shall show whether the browser granted it. |
 | FR-CF-14 | The system shall offer installing the application on the web where the browser allows it. |
 | FR-CF-15 | The system shall remind the user on the web to save an archive of the local data once 7 days have passed since the last one, or 3 days while storage is not persistent. |
@@ -154,7 +159,7 @@ The shape that matters: **features depend on repositories, never on a transport.
 | ID | Requirement |
 | --- | --- |
 | FR-DA-01 | The system shall reach the Fortuna core through repository interfaces, and no feature, provider, screen or widget shall depend on a transport directly. |
-| FR-DA-02 | The system shall provide one repository implementation per transport, and shall select between them by build configuration. |
+| FR-DA-02 | The system shall provide one repository implementation per transport, and shall select between them by the device's mode (per operation in a local copy, FR-SY-05). |
 | FR-DA-03 | The system shall behave identically for the same input regardless of transport. |
 | FR-DA-04 | The system shall generate its HTTP client from the API's published OpenAPI document, and shall never hand-edit the result. |
 | FR-DA-05 | The system shall generate its FFI bindings from the core's published C header, and shall never hand-edit the result. |
@@ -383,6 +388,34 @@ between the device and the server. Payment itself happens only on Moneta's pages
 | FR-BL-17 | The system shall, when a user subscribes again while the server still keeps their data, keep the server's copy unless the user chooses this device's: the server's copy is then saved as an archive where the user chooses before this device's data replaces it (`replace` mode). |
 | FR-BL-18 | The system shall present to an instance administrator, on an instance that takes payments, the users with their name, email address, creation date and subscription, and let the administrator grant a plan until a date or with no end, and remove a grant, confirmed, stating that the user's data is deleted 30 days later unless they subscribe. |
 
+### 3.18 Local Copy and Sync — `SY`
+
+A subscriber chooses, per device, between keeping the data on the server only and keeping a copy of it on the
+device. A local copy works offline with the whole application except the operations that run only on the server.
+The core records every change made in the copy in its outbox; the application sends the outbox to the server and
+takes in the changes made elsewhere through the server's change feed (the API's FR-SY family). The server's copy
+stays the real one: a change the server refuses goes to a conflict list, and nothing is dropped silently.
+
+| ID | Requirement |
+| --- | --- |
+| FR-SY-01 | The system shall offer, in Settings → This device, the choice between *Server only* and *Keep a copy on this device*, at any time, only to a user signed in through Heimdall whom the server admits (a subscription or a grant, or an instance that takes no payments), on a platform where local mode is available (FR-CF-04, FR-CF-05), and on an instance whose `GET /api/server` says it offers local copies. |
+| FR-SY-02 | The system shall, when the user chooses *Keep a copy on this device*, require the device's core to hold no data, or data already settled (moved to the server or saved as an archive, FR-BL-14, FR-BL-15), leading the user through saving it first otherwise; then make the device key (FR-SY-04), download the account's copy into the core with its progress shown, and switch the device's data path to the core (FR-SY-05) only once the copy is complete. On the web it shall first request persistent storage and show whether the browser granted it, as FR-CF-13 does, because an evicted copy would lose the changes not yet sent. |
+| FR-SY-03 | The system shall, when the user chooses *Server only* on a device holding a local copy, first send the whole outbox, which needs a connection; if conflicts remain, let the user redo or discard each (FR-SY-13) or keep the copy; and only then erase the copy and its device key and switch the device's data path to the server. |
+| FR-SY-04 | The system shall open a local copy in the core with a device key of 32 random bytes made when the copy is made, without asking for a password; it shall keep the key only in the platform's secure storage, beside the session token, and never in preferences, a log or a request. The key authenticates the application to the core and does not encrypt the copy, which is stored on the device as local mode's database is. |
+| FR-SY-05 | The system shall, in a local copy, send every operation the core answers to the core, and send to the server, needing a connection, the operations that run only there: sign-in, billing, Open Finance, consents, users, exchange-rate synchronization, manual exchange rates, file imports (Excel and PDF), import jobs with their review and reconciliation, the personal-data import, and erasure. Offline, these shall show the application's existing message that they need a connection. |
+| FR-SY-06 | The system shall, at start on a device holding a local copy, open the copy with the device key when the API cannot be reached, and admit the subject that holds it to the screens the core answers; it shall verify the stored session against the API once the API is reachable, and sync only while that session is valid. |
+| FR-SY-07 | The system shall, when the API rejects the token on a device holding a local copy, end the server session and keep the copy open: the token is discarded, sync and the server-only operations pause, and sign-in is offered from the status line. |
+| FR-SY-08 | The system shall run sync application-wide while the application is open and a local copy is kept: at start, when the application returns to the foreground, a few seconds after a local write, and every 5 minutes, one cycle at a time and without blocking the interface. |
+| FR-SY-09 | The system shall, in each sync cycle, send the whole outbox in order, then take in the server's changes page by page until the server reports no more, then download the attachment files the device lacks; when the server no longer serves the device's cursor, it shall send the outbox and then take a fresh copy. |
+| FR-SY-10 | The system shall act on the server's answer to each change it sends: a 2xx settles the change (the record versions stored, the ids the server superseded rewritten, the records it dropped removed); an unreachable server, a timeout or a 5xx stops the cycle and retries it with backoff from 5 seconds, doubling to 5 minutes; a 401 stops sync until the same subject signs in again (FR-SE-36); a 402 stops sync and shows the billing notice (FR-BL-11 … FR-BL-13); a 400, 403, 404, 409, 412, 413 or 422 moves the change to the conflict list with the server's message, together with every later pending change that names a record it touched or created (its route or body holds that record's id, transitively), unsent, with the reason "depends on a refused change"; then takes the server's current state of those records, and goes on with the next change. |
+| FR-SY-11 | The system shall show, across the owner's application while a local copy is kept, a status line with sync's state: synced, the number of changes waiting, offline, paused (sign in, or payment), or the number of conflicts. |
+| FR-SY-12 | The system shall present the conflict list, oldest first, with each refused change: what it was, in words, when it was made, and the server's reason. |
+| FR-SY-13 | The system shall let the user redo or discard a conflict. *Redo*, online only, sends the change straight to the server against its current data, not through the core: a new replay id, the same body and assigned ids, and the server's current version as the base; on success the records it touched arrive through the next pull of the feed (which waits for an empty outbox), and a second refusal keeps it in the list with the new reason. *Discard* removes it. A conflict shall leave the list in no other way. |
+| FR-SY-14 | The system shall download a local copy's attachment files in the background after a catch-up, within the plan's 1 GB of attachments and the device's storage; open a file not yet downloaded only online; send a file uploaded offline through the outbox with its bytes; and treat a refusal over the storage allowance as a conflict. |
+| FR-SY-15 | The system shall, on the web, open the local copy and sync it only in the tab that holds the core; another tab of the same application shall work server only, online, and its changes reach the first tab through the feed. |
+| FR-SY-16 | The system shall, when the user signs out of a device holding a local copy with changes that have not reached the server, say how many, conflicts included, and let the user send them (online), save the whole copy as a personal-data archive where they choose and sign out, or cancel. Signing out shall erase the copy and its device key; the device keeps its choice, and the next sign-in on it downloads the copy again. |
+| FR-SY-17 | The system shall, once the subscription no longer admits the server, keep a device's local copy as its free local data: the changes not sent stay applied on the device, the outbox and the conflict list are dropped after the system says how many changes will not reach the server, and the user sets a local-account password (UC-06) to go on in local mode. |
+
 ---
 
 ## 4. Data Model
@@ -416,6 +449,8 @@ erDiagram
     JOB_HANDLE ||--|{ NOTICE : "reports"
     MONEY_VALUE }o--|| CURRENCY : "is denominated in"
     SESSION ||--o{ REFERENCE_CACHE : "scopes"
+    APPLICATION ||--o| LOCAL_COPY : "keeps at most one"
+    SESSION ||--o| LOCAL_COPY : "holds through its subject"
 ```
 
 ### 4.2 Session Fields
@@ -486,6 +521,17 @@ erDiagram
 | Progress | int | Optional | Where the API supplies one. |
 | Outcome | object | Optional | The per-row results or the produced file, once finished. |
 
+### 4.10 LocalCopy Fields
+
+What the application holds about a local copy. The copy's records, its outbox, its conflict list, the server's
+address, the subject and the feed's cursor are the core's, kept in its database (the API's FR-SY family).
+
+| Field | Type | Constraints | Description |
+| --- | --- | --- | --- |
+| DeviceMode | enum | Required — server only or keep a copy | This device's choice (FR-SY-01). Kept after sign-out (FR-SY-16). |
+| DeviceKey | bytes | 32 random bytes; secure storage only | Opens the copy in the core (FR-SY-04). Erased with the copy. |
+| SyncState | enum | Held in memory only — synced, changes waiting, offline, paused for sign-in, paused for payment, or conflicts | What the status line shows (FR-SY-11). |
+
 ---
 
 ## 5. Screen Surface Overview
@@ -536,6 +582,8 @@ every route passes the single central guard (`FR-AD-06`).
 | `/settings/security` | Two-factor setup and recovery codes | Owner | FR-SE-12 |
 | `/settings/privacy` | Consents, complete export, erasure, controller and notice | Owner | FR-PR-03 |
 | `/settings/billing` | The subscription, its usage, change, cancellation and the customer area (UC-51) | Owner signed in through Heimdall, where the instance takes payments | FR-BL-08 |
+| `/settings/device` | This device: *Server only* or *Keep a copy on this device*, and the sync status (UC-55, UC-56, UC-58) | Owner signed in through Heimdall and admitted by the server, on a platform with the core, where the instance offers local copies | FR-SY-01 |
+| `/settings/device/conflicts` | The conflict list (UC-59) | Owner, on a device holding a local copy | FR-SY-12 |
 
 ### 5.3 The administrator's application
 
@@ -599,6 +647,7 @@ every route passes the single central guard (`FR-AD-06`).
 | View the plans | ⚠️ where the instance takes payments | ✅ | ✅ |
 | Subscribe, change plan, cancel, reach Moneta's customer area | ❌ | ⚠️ signed in through Heimdall | ❌ |
 | Move own data between the device and the server | ❌ | ✅ | ❌ |
+| Keep a copy on this device, sync it, redo or discard its conflicts | ❌ | ⚠️ signed in through Heimdall, admitted by the server, where the instance offers local copies | ❌ |
 | List users and their subscriptions, grant a plan | ❌ | ❌ | ⚠️ where the instance takes payments |
 | See any user's financial figures | ❌ | ⚠️ their own only | ❌ |
 
@@ -654,7 +703,7 @@ that the audit trail survives without identifying the user.
 
 | Domain area | Code | Requirements |
 | --- | --- | --- |
-| Session and identity | `SE` | FR-SE-01 … FR-SE-35 |
+| Session and identity | `SE` | FR-SE-01 … FR-SE-36 |
 | Configuration and modes | `CF` | FR-CF-01 … FR-CF-08, FR-CF-11 … FR-CF-16 |
 | Data access and transport | `DA` | FR-DA-01 … FR-DA-16 |
 | Presentation and preferences | `PS` | FR-PS-01 … FR-PS-13 |
@@ -671,6 +720,7 @@ that the audit trail survives without identifying the user.
 | Privacy and data rights | `PR` | FR-PR-01 … FR-PR-12 |
 | Administration | `AD` | FR-AD-01 … FR-AD-07 |
 | Plans and billing | `BL` | FR-BL-01 … FR-BL-18 |
+| Local copy and sync | `SY` | FR-SY-01 … FR-SY-17 |
 
 ### 9.2 Feature to requirements
 
@@ -695,6 +745,7 @@ that the audit trail survives without identifying the user.
 | F-17 Administration | FR-AD-01 through FR-AD-07 |
 | F-18 Presentation | FR-PS-01 through FR-PS-13 |
 | F-19 Plans and billing | FR-BL-01 through FR-BL-18 |
+| F-20 Local copy synced with the server | FR-SY-01 through FR-SY-17, FR-SE-36 |
 
 The `DA` area realizes no single feature: it is the layer every feature is built on, and it is
 traced by business rule below and exercised by the use cases that cross it.
@@ -749,3 +800,7 @@ traced by business rule below and exercised by the use cases that cross it.
 | BR-44 Payment happens on Moneta's pages | FR-BL-05, FR-BL-06, FR-BL-07 |
 | BR-45 Prices are Moneta's | FR-BL-01, FR-BL-03, FR-BL-09 |
 | BR-46 Data moves whole, and the side replaced is saved first | FR-BL-14 … FR-BL-17 |
+| BR-47 The server's copy is the real one | FR-SY-05, FR-SY-10, FR-SY-13 |
+| BR-48 Nothing made on the device is dropped silently | FR-SY-03, FR-SY-09, FR-SY-10, FR-SY-12, FR-SY-13, FR-SY-14, FR-SY-16, FR-SY-17 |
+| BR-49 Changes are sent only under their own subject | FR-SE-36, FR-SY-06, FR-SY-07, FR-SY-10 |
+| BR-50 Signing out takes the copy away | FR-SY-04, FR-SY-16, FR-SE-21 |

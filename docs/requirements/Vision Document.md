@@ -26,15 +26,16 @@ no network at all.
 
 - **Computing money.** Every balance, total, aggregation and projection is asked of the API. The
   application formats figures; it never derives them.
-- **Owning data.** There is no client-side database. Nothing a user enters is authoritative until
-  the API has accepted it.
+- **Owning data.** The application has no database of its own. The only one on a device is the
+  native core's, in local mode or in a subscriber's local copy, and it is a Fortuna core, not a cache.
+  In a local copy the server's copy is the real one (BR-47).
 - **Parsing or rendering files.** An import is uploaded whole; an export is produced by the API and
   merely saved.
 - **Talking to external services.** Every integration is reached through the API. The single
   exception is Google, which issues a sign-in token the API exchanges.
 - **iOS and macOS.** Neither platform is targeted.
-- **Offline capability outside desktop offline mode.** A lost connection is reported, never
-  disguised by a cache.
+- **Offline capability outside desktop offline mode and a subscriber's local copy.** A lost
+  connection is reported, never disguised by a cache; a local copy says when it is offline.
 
 The application also inherits every exclusion the API declares: it does not move money, does not
 give financial advice, does not do tax filing, does not store bank credentials, and never writes
@@ -49,6 +50,7 @@ back to a financial institution.
 | **Connected mode** | The normal shape: signed in through the API against the shared identity provider, talking to a remote instance. |
 | **Self-hosted mode** | The same experience, pointed at an instance the user runs themselves. |
 | **Desktop offline mode** | Local mode: Windows, Linux and Android, and the default for a new installation there; the web follows later. The installation ships the Fortuna core as a native library and a database, and works with no network. |
+| **Local copy** | A subscriber's data kept in the device's core and synced with the server, chosen per device. It works offline; the server's copy stays the real one. |
 | **Fortuna core** | The API's domain and data layers, published as a native library callable in process. The same code that backs the HTTP API. |
 | **Transport** | How the application reaches the API — over HTTP, or across the FFI boundary. Invisible above the data layer. |
 | **Session** | Who is signed in, in which mode, with what role, and the token that proves it. |
@@ -165,6 +167,7 @@ exception, and only far enough to obtain a token it immediately hands over.
 | **F-17** | Administration | For an instance administrator: the instance's operational surface and health, and nothing else. |
 | **F-18** | Presentation | Choose theme, locale and display currency, and have every figure and date formatted accordingly. |
 | **F-19** | Plans and billing | On an instance that takes payments, see the plans, subscribe and manage the subscription on Moneta's pages, and move one's data between the device and the server; everything else stays free on the device. |
+| **F-20** | Local copy synced with the server | For a subscriber, keep a copy of the data on a device, work offline in it, have its changes reach the server and other devices' changes reach it, and see and settle every change the server refused. |
 
 ---
 
