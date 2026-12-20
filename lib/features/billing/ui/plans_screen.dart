@@ -29,7 +29,10 @@ const _priceAtCheckout = 'Price at checkout';
 class PlansScreen extends ConsumerWidget {
   /// [onSubscribe] is wired by UC-50 (Task 6) and [onChange] by UC-51
   /// (Task 8); until then the buttons do nothing.
-  const PlansScreen({this.onSubscribe, this.onChange, super.key});
+  const PlansScreen({this.onSubscribe, this.onChange, this.notice, super.key});
+
+  /// What the flow around the screen has to say, shown above the plans.
+  final Widget? notice;
 
   final PlanChoice? onSubscribe;
   final PlanChoice? onChange;
@@ -65,6 +68,7 @@ class PlansScreen extends ConsumerWidget {
             subscription: subscription,
             onSubscribe: onSubscribe,
             onChange: onChange,
+            notice: notice,
           ),
         },
       ),
@@ -124,8 +128,10 @@ class _Plans extends ConsumerWidget {
     required this.subscription,
     required this.onSubscribe,
     required this.onChange,
+    required this.notice,
   });
 
+  final Widget? notice;
   final ServerOffer offer;
   final SubscriptionStatus? subscription;
   final PlanChoice? onSubscribe;
@@ -142,6 +148,7 @@ class _Plans extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            if (notice != null) ...[notice!, const SizedBox(height: 12)],
             Text(
               'Everything else in Fortuna is free on this device.',
               style: theme.textTheme.titleMedium,
@@ -263,7 +270,11 @@ class _Links extends ConsumerWidget {
     void open(String page) {
       // Begun in the click handler, as a browser requires.
       final pending = ref.read(externalPageOpenerProvider).begin();
-      unawaited(pending.open(Uri.parse(page)));
+      unawaited(
+        pending.open(Uri.parse(page)).then((opened) {
+          if (!opened) pending.abandon();
+        }),
+      );
     }
 
     Widget link(String name, String label, String page) => TextButton(

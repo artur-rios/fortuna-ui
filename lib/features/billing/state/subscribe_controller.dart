@@ -1,0 +1,247 @@
+/// Subscribing on Moneta's checkout, and waiting for it to confirm (UC-50,
+/// FR-BL-04 … FR-BL-06).
+///
+/// The checkout tab is begun in the click that chooses a plan, because a
+/// browser only lets a click open one; the API answers with its address
+/// afterwards. The payment is confirmed by Moneta to the server, never to this
+/// device, so the app reads the subscription every five seconds, and again on
+/// resume, until it admits the server, an hour passes, or the user stops.
+library;
+
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:meta/meta.dart';
+
+import '../../../core/config/instance_config.dart';
+import '../../../core/navigation/external_page_opener.dart';
+import '../../../core/result/result.dart';
+import '../../../core/session/session.dart';
+import '../../../core/session/session_controller.dart';
+import '../../../core/time/clock.dart';
+import '../data/billing_repository.dart';
+import '../domain/plans.dart';
+import '../domain/subscription.dart';
+import 'plans_controller.dart';
+
+/// How often the subscription is read while waiting.
+const subscribePollInterval = Duration(seconds: 5);
+
+/// How long the app waits for Moneta before it stops (AF-04).
+const subscribeWaitLimit = Duration(hours: 1);
+
+/// Runs [callback] every [interval] until the returned function is called.
+/// Behind a provider so that a test drives time by hand.
+abstract interface class PollScheduler {
+  void Function() every(Duration interval, void Function() callback);
+}
+
+class _TimerScheduler implements PollScheduler {
+  const _TimerScheduler();
+
+  @override
+  void Function() every(Duration interval, void Function() callback) {
+    final timer = Timer.periodic(interval, (_) => callback());
+    return timer.cancel;
+  }
+}
+
+final pollSchedulerProvider = Provider<PollScheduler>(
+  (ref) => const _TimerScheduler(),
+);
+
+@immutable
+sealed class SubscribeState {
+  const SubscribeState();
+}
+
+/// Nothing under way.
+final class SubscribeIdle extends SubscribeState {
+  const SubscribeIdle();
+}
+
+/// The user is in local mode or signed out: subscribing needs an account on
+/// Fortuna's server (AF-01). Nothing was changed.
+final class SubscribeNeedsAccount extends SubscribeState {
+  const SubscribeNeedsAccount();
+}
+
+/// The checkout is being requested.
+final class SubscribeOpening extends SubscribeState {
+  const SubscribeOpening();
+}
+
+/// The checkout is open and Moneta has not confirmed yet.
+final class SubscribeWaiting extends SubscribeState {
+  const SubscribeWaiting(this.since);
+
+  final DateTime since;
+}
+
+/// The subscription admits the server. Task 7's move-up offer follows.
+final class SubscribeConfirmed extends SubscribeState {
+  const SubscribeConfirmed(this.subscription);
+
+  final SubscriptionStatus subscription;
+}
+
+/// Waiting ended without a confirmation: the hour passed or the user stopped.
+/// Fortuna charged nothing, and the user may try again (AF-04).
+final class SubscribeStopped extends SubscribeState {
+  const SubscribeStopped();
+}
+
+/// The checkout was refused (AF-07) or could not be shown.
+final class SubscribeFailed extends SubscribeState {
+  const SubscribeFailed(this.failure);
+
+  final Failure<Object?> failure;
+
+  /// The API says a live subscription exists: the user needs the change path,
+  /// not another *Subscribe*.
+  bool get alreadySubscribed => failure.code == 'subscription-exists';
+}
+
+final subscribeControllerProvider =
+    NotifierProvider<SubscribeController, SubscribeState>(
+      SubscribeController.new,
+    );
+
+class SubscribeController extends Notifier<SubscribeState> {
+  void Function()? _cancelPolling;
+  bool _reading = false;
+
+  /// Bumped whenever a run ends, so that a late answer cannot revive it.
+  int _run = 0;
+
+  @override
+  SubscribeState build() {
+    ref.onDispose(_stopPolling);
+    return const SubscribeIdle();
+  }
+
+  /// Call synchronously from the click: the tab is begun before any await.
+  void subscribe(PlanId plan, BillingPeriod period) {
+    if (state is SubscribeOpening || state is SubscribeWaiting) return;
+
+    final session = ref.read(sessionProvider);
+    if (session is! SignedIn || session.mode == AppMode.local) {
+      state = const SubscribeNeedsAccount();
+      return;
+    }
+
+    final pending = ref.read(externalPageOpenerProvider).begin();
+    state = const SubscribeOpening();
+    unawaited(_checkout(pending, plan, period, ++_run));
+  }
+
+  Future<void> _checkout(
+    PendingExternalPage pending,
+    PlanId plan,
+    BillingPeriod period,
+    int run,
+  ) async {
+    final result = await ref
+        .read(billingRepositoryProvider)
+        .startCheckout(plan, period);
+    if (!ref.mounted || run != _run) {
+      pending.abandon();
+      return;
+    }
+
+    switch (result) {
+      case Failure<Uri>():
+        pending.abandon();
+        state = SubscribeFailed(result);
+        if (result.code == 'subscription-exists') _refreshSubscription();
+      case Success<Uri>(:final value):
+        final opened = await pending.open(value);
+        if (!ref.mounted || run != _run) return;
+        if (!opened) {
+          pending.abandon();
+          state = const SubscribeFailed(
+            Failure<Object?>(
+              message:
+                  'The checkout could not be opened. If your browser '
+                  'blocked the window, allow it and try again.',
+              kind: FailureKind.unavailableOffline,
+            ),
+          );
+          return;
+        }
+        state = SubscribeWaiting(ref.now());
+        _cancelPolling = ref
+            .read(pollSchedulerProvider)
+            .every(subscribePollInterval, () => unawaited(_poll()));
+    }
+  }
+
+  /// The app was resumed: Moneta may have confirmed while it was away.
+  Future<void> resumed() => _poll();
+
+  /// The user stops waiting (AF-04).
+  void stopWaiting() {
+    if (state is! SubscribeWaiting) return;
+    _end(const SubscribeStopped());
+  }
+
+  /// Back to the plans, from the explanation or a message.
+  void dismiss() {
+    if (state is SubscribeOpening || state is SubscribeWaiting) return;
+    state = const SubscribeIdle();
+  }
+
+  /// The user leaves local mode to sign in on the default instance (AF-01).
+  /// The local database and account are not touched.
+  Future<void> chooseSignIn() async {
+    if (ref.read(instanceConfigProvider).mode == AppMode.local) {
+      await ref.read(instanceConfigProvider.notifier).useDefaultInstance();
+    }
+    // The local session is left behind without a teardown: it belongs to the
+    // core, which stays as it is.
+    ref.read(sessionProvider.notifier).challengeAbandoned();
+    state = const SubscribeIdle();
+  }
+
+  Future<void> _poll() async {
+    final current = state;
+    if (current is! SubscribeWaiting || _reading) return;
+
+    if (ref.now().difference(current.since) >= subscribeWaitLimit) {
+      _end(const SubscribeStopped());
+      return;
+    }
+
+    final run = _run;
+    _reading = true;
+    final Result<SubscriptionStatus> result;
+    try {
+      result = await ref.read(billingRepositoryProvider).subscription();
+    } finally {
+      _reading = false;
+    }
+    if (!ref.mounted || run != _run || state is! SubscribeWaiting) return;
+
+    if (result case Success<SubscriptionStatus>(:final value)
+        when value.admitsServer) {
+      _end(SubscribeConfirmed(value));
+      _refreshSubscription();
+    }
+  }
+
+  void _end(SubscribeState next) {
+    _run++;
+    _stopPolling();
+    state = next;
+  }
+
+  void _stopPolling() {
+    _cancelPolling?.call();
+    _cancelPolling = null;
+  }
+
+  void _refreshSubscription() {
+    ref.invalidate(ownSubscriptionProvider);
+    ref.invalidate(plansProvider);
+  }
+}

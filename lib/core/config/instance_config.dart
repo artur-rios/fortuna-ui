@@ -175,6 +175,28 @@ class InstanceConfigController extends Notifier<InstanceConfig> {
     );
   }
 
+  /// Moves a local-mode installation to the build's default instance, for
+  /// signing in or up there (`UC-50` AF-01).
+  ///
+  /// Forgets the two instance preferences and nothing else: the core's
+  /// database and the local account are not touched, so [useLocalMode] brings
+  /// the user back to them. Refuses where the build names no default instance.
+  Future<void> useDefaultInstance() async {
+    final config = ref.read(appConfigProvider);
+    if (!config.hasDefaultInstance) {
+      throw StateError('This build names no default instance.');
+    }
+
+    final preferences = ref.read(preferencesStoreProvider);
+    await preferences.remove(PreferenceKey.instanceMode);
+    await preferences.remove(PreferenceKey.instanceAddress);
+    state = state.copyWith(
+      address: config.apiBaseUrl,
+      mode: AppMode.connected,
+      localModeLost: false,
+    );
+  }
+
   /// Switches this installation to local mode and remembers it (`UC-01`
   /// step 6, `FR-CF-11`).
   ///

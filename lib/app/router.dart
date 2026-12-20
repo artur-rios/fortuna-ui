@@ -31,8 +31,8 @@ import '../features/auth/ui/sign_in_screen.dart';
 import '../features/auth/ui/sign_up_screen.dart';
 import '../features/auth/ui/two_factor_challenge_screen.dart';
 import '../features/auth/ui/two_factor_screen.dart';
-import '../features/billing/ui/plans_screen.dart';
 import '../features/billing/ui/return_page.dart';
+import '../features/billing/ui/subscribe_flow.dart';
 import '../features/categories/ui/categories_screen.dart';
 import '../features/holdings/ui/accounts_screen.dart';
 import '../features/holdings/ui/card_statements_screen.dart';
@@ -338,7 +338,15 @@ final routerProvider = Provider<GoRouter>((ref) {
           // request, so these need no second registration outside it.
           GoRoute(
             path: Routes.plans,
-            builder: (context, state) => const PlansScreen(),
+            builder: (context, state) => SubscribeFlow(
+              onSignIn: () => context.go(
+                Uri(
+                  path: Routes.signIn,
+                  queryParameters: {Routes.destinationParameter: Routes.plans},
+                ).toString(),
+              ),
+              onSignUp: () => context.go(Routes.signUp),
+            ),
           ),
           GoRoute(
             path: Routes.settingsBilling,

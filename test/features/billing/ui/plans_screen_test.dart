@@ -365,6 +365,18 @@ void main() {
       );
     });
 
+    testWidgets('GivenPlans_WhenALinkIsRefused_ThenPendingPageAbandoned', (
+      tester,
+    ) async {
+      final (_, opener) = await _pump(tester);
+      opener.accepts = false;
+
+      await tester.tap(find.byKey(const Key('billing.plans.link.terms')));
+      await tester.pumpAndSettle();
+
+      expect(opener.events, ['begin', 'open refused', 'abandon']);
+    });
+
     testWidgets('GivenPlans_WhenEachLinkTapped_ThenItsPageIsOpened', (
       tester,
     ) async {

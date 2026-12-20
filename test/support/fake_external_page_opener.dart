@@ -14,12 +14,17 @@ class FakeExternalPageOpener implements ExternalPageOpener {
   /// How many times [begin] was called.
   int begun = 0;
 
+  /// What happened, in order: `begin`, `open <address>`, `abandon`. A test
+  /// may add its own entries to the same list to prove an ordering.
+  final List<String> events = [];
+
   /// What [PendingExternalPage.open] answers.
   bool accepts = true;
 
   @override
   PendingExternalPage begin() {
     begun++;
+    events.add('begin');
     return _FakePending(this);
   }
 }
@@ -31,11 +36,18 @@ class _FakePending implements PendingExternalPage {
 
   @override
   Future<bool> open(Uri address) async {
-    if (!isAllowedExternalAddress(address) || !_owner.accepts) return false;
+    if (!isAllowedExternalAddress(address) || !_owner.accepts) {
+      _owner.events.add('open refused');
+      return false;
+    }
+    _owner.events.add('open $address');
     _owner.opened.add(address);
     return true;
   }
 
   @override
-  void abandon() => _owner.abandoned++;
+  void abandon() {
+    _owner.abandoned++;
+    _owner.events.add('abandon');
+  }
 }

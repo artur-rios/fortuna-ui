@@ -1,0 +1,189 @@
+/// Subscribing around the Plans screen (UC-50): the explanation for a user in
+/// local mode or signed out, the waiting view, and what went wrong.
+library;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../state/subscribe_controller.dart';
+import 'plans_screen.dart';
+
+class SubscribeFlow extends ConsumerStatefulWidget {
+  const SubscribeFlow({
+    required this.onSignIn,
+    required this.onSignUp,
+    super.key,
+  });
+
+  /// Where *Sign in* and *Sign up with an invitation* lead, once the device
+  /// uses the server.
+  final VoidCallback onSignIn;
+  final VoidCallback onSignUp;
+
+  @override
+  ConsumerState<SubscribeFlow> createState() => _SubscribeFlowState();
+}
+
+class _SubscribeFlowState extends ConsumerState<SubscribeFlow> {
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    // Moneta confirms to the server while the user is in another tab or app:
+    // coming back reads the subscription at once.
+    _lifecycle = AppLifecycleListener(
+      onResume: () => ref.read(subscribeControllerProvider.notifier).resumed(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  Future<void> _go(VoidCallback destination) async {
+    await ref.read(subscribeControllerProvider.notifier).chooseSignIn();
+    if (mounted) destination();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(subscribeControllerProvider);
+    final controller = ref.read(subscribeControllerProvider.notifier);
+
+    return switch (state) {
+      SubscribeNeedsAccount() => _Explanation(
+        onSignIn: () => _go(widget.onSignIn),
+        onSignUp: () => _go(widget.onSignUp),
+        onBack: controller.dismiss,
+      ),
+      SubscribeWaiting() => _Waiting(onStop: controller.stopWaiting),
+      _ => PlansScreen(
+        // Called synchronously from the tap: the controller begins the
+        // checkout tab before anything is awaited.
+        onSubscribe: controller.subscribe,
+        notice: _notice(state),
+      ),
+    };
+  }
+
+  Widget? _notice(SubscribeState state) => switch (state) {
+    SubscribeOpening() => const Text(
+      'Opening the checkout…',
+      key: Key('billing.subscribe.opening'),
+    ),
+    SubscribeStopped() => const Text(
+      'Waiting has stopped. Fortuna has charged nothing. You can subscribe '
+      'again whenever you like.',
+      key: Key('billing.subscribe.stopped'),
+    ),
+    SubscribeFailed(:final failure) => Text(
+      failure.message,
+      key: const Key('billing.subscribe.error'),
+      style: TextStyle(color: Theme.of(context).colorScheme.error),
+    ),
+    SubscribeConfirmed() => const Text(
+      'Your subscription is active.',
+      key: Key('billing.subscribe.confirmed'),
+    ),
+    _ => null,
+  };
+}
+
+class _Explanation extends StatelessWidget {
+  const _Explanation({
+    required this.onSignIn,
+    required this.onSignUp,
+    required this.onBack,
+  });
+
+  final VoidCallback onSignIn;
+  final VoidCallback onSignUp;
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Subscribe')),
+    body: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Subscribing needs an account on Fortuna\'s server. '
+                'Everything else in Fortuna is free on this device.',
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                "An account on Fortuna's server needs an invitation.",
+                key: Key('billing.subscribe.invitation'),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Your data on this device stays as it is. If you cannot '
+                'sign up, you can come back to it.',
+              ),
+              const SizedBox(height: 24),
+              FilledButton(
+                key: const Key('billing.subscribe.signIn'),
+                onPressed: onSignIn,
+                child: const Text('Sign in'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                key: const Key('billing.subscribe.signUp'),
+                onPressed: onSignUp,
+                child: const Text('Sign up with an invitation'),
+              ),
+              TextButton(
+                key: const Key('billing.subscribe.back'),
+                onPressed: onBack,
+                child: const Text('Back to the plans'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _Waiting extends StatelessWidget {
+  const _Waiting({required this.onStop});
+
+  final VoidCallback onStop;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Subscribe')),
+    body: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CircularProgressIndicator(),
+            const SizedBox(height: 16),
+            const Text(
+              'Waiting for Moneta to confirm your payment…',
+              key: Key('billing.subscribe.waiting'),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 16),
+            OutlinedButton(
+              key: const Key('billing.subscribe.stop'),
+              onPressed: onStop,
+              child: const Text('Stop waiting'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
