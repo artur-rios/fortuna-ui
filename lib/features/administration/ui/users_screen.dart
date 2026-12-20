@@ -45,7 +45,10 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
         session is SignedIn &&
         session.role == Role.instanceAdministrator;
 
-    if (offer.isLoading) {
+    // Only the first read waits: the offer is read again on every resume,
+    // every hour and after a coded refusal, and the list (with its notice)
+    // is kept while it is.
+    if (offer.isLoading && !offer.hasValue) {
       return Scaffold(
         appBar: AppBar(title: const Text('Users')),
         body: const Center(child: CircularProgressIndicator()),
@@ -103,27 +106,28 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
             ],
           ),
         ),
-        data: (page) => page.isEmpty
-            ? const Center(child: Text('There are no users.'))
-            : ListView(
-                children: [
-                  if (_notice != null)
-                    Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Text(
-                        _notice!,
-                        key: const Key('billing.users.notice'),
-                      ),
-                    ),
-                  for (final user in page.items)
-                    _UserRow(
-                      user: user,
-                      tag: tag,
-                      onGrant: () => _grant(user),
-                      onRemove: () => _remove(user),
-                    ),
-                ],
+        data: (page) => ListView(
+          children: [
+            // Kept when the page it was given on is left empty.
+            if (_notice != null)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(_notice!, key: const Key('billing.users.notice')),
               ),
+            if (page.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: Text('There are no users.')),
+              ),
+            for (final user in page.items)
+              _UserRow(
+                user: user,
+                tag: tag,
+                onGrant: () => _grant(user),
+                onRemove: () => _remove(user),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -239,7 +243,13 @@ class _UserRow extends StatelessWidget {
             onPressed: onGrant,
             child: const Text('Grant'),
           ),
-          if (user.subscription?.source == SubscriptionSource.grant)
+          // An ended grant has nothing left to remove (the API refuses it).
+          if (user.subscription
+              case UserSubscription(
+                source: SubscriptionSource.grant,
+                :final state,
+              )
+              when state != SubscriptionStateKind.ended)
             TextButton(
               key: Key('billing.users.$id.remove'),
               onPressed: onRemove,

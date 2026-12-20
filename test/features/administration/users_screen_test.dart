@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/app/navigation_shell.dart';
@@ -142,17 +144,23 @@ Future<_Repository> _pump(
   WidgetTester tester, {
   bool paymentsOn = true,
   Widget? home,
+  Future<void> Function()? offerWait,
+  List<UserSummary>? held,
 }) async {
   tester.view.physicalSize = const Size(1200, 3000);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
 
   final repository = _Repository();
+  if (held != null) repository.held = held;
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         billingRepositoryProvider.overrideWithValue(repository),
-        offerProvider.overrideWith((ref) => paymentsOn ? _offer : null),
+        offerProvider.overrideWith((ref) async {
+          await offerWait?.call();
+          return paymentsOn ? _offer : null;
+        }),
         sessionProvider.overrideWith(_Admin.new),
         clockProvider.overrideWithValue(() => _now),
         platformLocalesProvider.overrideWithValue([const Locale('en', 'US')]),
@@ -282,6 +290,67 @@ void main() {
         _text(tester, 'billing.users.notice'),
         allOf(contains('Bo Chen'), contains('Feb 9, 2027')),
       );
+    });
+
+    testWidgets('GivenEndedGrant_WhenListed_ThenNoRemoveGrant', (tester) async {
+      final ended = UserSummary(
+        id: 'u4',
+        email: 'di@example.com',
+        displayName: 'Di Reis',
+        createdAt: DateTime.utc(2026, 12, 3, 12),
+        subscription: const UserSubscription(
+          plan: PlanId.sync,
+          source: SubscriptionSource.grant,
+          state: SubscriptionStateKind.ended,
+        ),
+      );
+      await _pump(tester, held: [_bo, ended]);
+
+      expect(find.byKey(const Key('billing.users.u2.remove')), findsOneWidget);
+      expect(find.byKey(const Key('billing.users.u4.remove')), findsNothing);
+      expect(find.byKey(const Key('billing.users.u4.grant')), findsOneWidget);
+    });
+
+    testWidgets('GivenLastUserOfPage_WhenGrantRemovedAndPageEmpties_Then'
+        'NoticeShown', (tester) async {
+      final repository = await _pump(tester, held: [_bo]);
+
+      await _tap(tester, 'billing.users.u2.remove');
+      repository.held = [];
+      await _tap(tester, 'billing.users.remove.confirm');
+
+      expect(find.text('There are no users.'), findsOneWidget);
+      expect(
+        _text(tester, 'billing.users.notice'),
+        allOf(contains('Bo Chen'), contains('Feb 9, 2027')),
+      );
+    });
+
+    testWidgets('GivenList_WhenOfferRefreshed_ThenListAndNoticeStay', (
+      tester,
+    ) async {
+      Completer<void>? hold;
+      await _pump(
+        tester,
+        offerWait: () => hold?.future ?? Future<void>.value(),
+      );
+      await _tap(tester, 'billing.users.u2.remove');
+      await _tap(tester, 'billing.users.remove.confirm');
+      expect(find.byKey(const Key('billing.users.notice')), findsOneWidget);
+
+      // A resume, the hourly read or a coded refusal reads the offer again.
+      hold = Completer<void>();
+      ProviderScope.containerOf(tester.element(find.byType(UsersScreen)))
+          .invalidate(offerProvider);
+      await tester.pump();
+
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byKey(const Key('billing.users.u1.name')), findsOneWidget);
+      expect(find.byKey(const Key('billing.users.notice')), findsOneWidget);
+
+      hold.complete();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('billing.users.notice')), findsOneWidget);
     });
 
     testWidgets('GivenRemoveDialog_WhenCancelled_ThenNothingIsRemoved', (
