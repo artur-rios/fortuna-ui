@@ -535,5 +535,32 @@ void main() {
       expect(config.mode, AppMode.connected);
       expect(config.address, 'https://build.example');
     });
+
+    test('Given a build with no default instance '
+        'When the default instance is used '
+        'Then it is refused and local mode stays', () async {
+      final container = ProviderContainer(
+        overrides: [
+          appConfigProvider.overrideWithValue(
+            const AppConfig(
+              apiBaseUrl: '',
+              googleClientId: '',
+              transport: Transport.http,
+              databasePath: '',
+            ),
+          ),
+          preferencesStoreProvider.overrideWithValue(_OrderedStore()),
+          coreLibraryProbeProvider.overrideWithValue(
+            const FixedCoreLibraryProbe(CoreLibraryAvailability.available),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final instances = container.read(instanceConfigProvider.notifier);
+      await instances.useLocalMode();
+
+      await expectLater(instances.useDefaultInstance(), throwsStateError);
+      expect(container.read(instanceConfigProvider).mode, AppMode.local);
+    });
   });
 }

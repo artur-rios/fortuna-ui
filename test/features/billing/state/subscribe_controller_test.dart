@@ -2,16 +2,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/app/route_guard.dart';
 import 'package:fortuna_ui/app/routes.dart';
+import 'package:fortuna_ui/core/bindings/core_dispatcher.dart';
 import 'package:fortuna_ui/core/bindings/core_library.dart';
 import 'package:fortuna_ui/core/config/app_config.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/navigation/external_page_opener.dart';
+import 'package:fortuna_ui/core/network/api_client.dart';
 import 'package:fortuna_ui/core/network/paging.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/core/session/session_teardown.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
+import 'package:fortuna_ui/core/storage/token_store.dart';
 import 'package:fortuna_ui/core/time/clock.dart';
 import 'package:fortuna_ui/features/billing/data/billing_repository.dart';
 import 'package:fortuna_ui/features/billing/domain/billing_users.dart';
@@ -128,8 +131,37 @@ class _Session extends SessionController {
   SessionState build() => initial;
 }
 
+class _RecordingCore implements CoreDispatcher {
+  int calls = 0;
+
+  @override
+  Future<CoreResponse> initialize(String requestJson) async {
+    calls++;
+    return const CoreResponse(status: 200, body: '');
+  }
+
+  @override
+  Future<CoreResponse> call(String symbol, String requestJson) async {
+    calls++;
+    return const CoreResponse(status: 200, body: '');
+  }
+
+  @override
+  Future<void> dispose() async => calls++;
+}
+
+class _FailingTokenStore extends InMemoryTokenStore {
+  @override
+  Future<void> clear() async => throw StateError('locked');
+}
+
 class _Rig {
-  _Rig(SessionState session, {bool defaultInstance = true}) {
+  _Rig(
+    SessionState session, {
+    bool defaultInstance = true,
+    TokenStore? tokens,
+  }) {
+    this.tokens = tokens ?? InMemoryTokenStore();
     repository = _Repository(opener.events);
     scheduler = _Scheduler(clock);
     preferences = InMemoryPreferencesStore();
@@ -141,6 +173,8 @@ class _Rig {
         clockProvider.overrideWithValue(() => clock.now),
         pollSchedulerProvider.overrideWithValue(scheduler),
         preferencesStoreProvider.overrideWithValue(preferences),
+        tokenStoreProvider.overrideWithValue(this.tokens),
+        coreDispatcherProvider.overrideWithValue(core),
         coreLibraryProbeProvider.overrideWithValue(
           const FixedCoreLibraryProbe(CoreLibraryAvailability.available),
         ),
@@ -157,6 +191,8 @@ class _Rig {
   }
 
   final opener = FakeExternalPageOpener();
+  final core = _RecordingCore();
+  late final TokenStore tokens;
   final clock = _Clock();
   late final _Repository repository;
   late final _Scheduler scheduler;
@@ -218,10 +254,11 @@ void main() {
       expect(rig.repository.checkouts, 0);
     });
 
-    test('GivenNeedsAccount_WhenSignInChosen_ThenDefaultInstanceUsedAndCore'
-        'Untouched (AF-01)', () async {
+    test('GivenNeedsAccount_WhenSignInChosen_ThenSignedOutDefaultInstanceUsed'
+        'AndCoreUntouched (AF-01)', () async {
       final rig = _Rig(_local)..listen();
       addTearDown(rig.container.dispose);
+      await rig.tokens.write('local-jwt');
       var teardowns = 0;
       rig.container
           .read(sessionTeardownProvider)
@@ -229,15 +266,55 @@ void main() {
       await rig.container.read(instanceConfigProvider.notifier).useLocalMode();
       rig.controller.subscribe(PlanId.sync, BillingPeriod.monthly);
 
-      await rig.controller.chooseSignIn();
+      expect(await rig.controller.chooseSignIn(), isTrue);
 
       final instance = rig.container.read(instanceConfigProvider);
       expect(instance.mode, AppMode.connected);
       expect(instance.address, 'https://fortuna.example');
       expect(await rig.preferences.read(PreferenceKey.instanceMode), isNull);
       expect(rig.container.read(sessionProvider), isA<SignedOut>());
-      expect(teardowns, 0, reason: 'no teardown reaches the core');
+      expect(
+        await rig.tokens.read(),
+        isNull,
+        reason: 'no Bearer to the server',
+      );
+      expect(teardowns, 1, reason: 'cached local data is forgotten');
+      expect(rig.core.calls, 0, reason: 'the core is never called');
     });
+
+    test(
+      'GivenTokenCannotBeCleared_WhenSignInChosen_ThenFailedAndNotSwitched',
+      () async {
+        final rig = _Rig(_local, tokens: _FailingTokenStore())..listen();
+        addTearDown(rig.container.dispose);
+        await rig.container
+            .read(instanceConfigProvider.notifier)
+            .useLocalMode();
+
+        expect(await rig.controller.chooseSignIn(), isFalse);
+
+        expect(rig.state, isA<SubscribeFailed>());
+        expect(rig.container.read(instanceConfigProvider).mode, AppMode.local);
+        expect(rig.container.read(sessionProvider), _local);
+        expect(await rig.preferences.read(PreferenceKey.instanceMode), 'local');
+      },
+    );
+
+    test(
+      'GivenNoDefaultInstance_WhenSignInChosen_ThenFailedAndStillSignedIn',
+      () async {
+        final rig = _Rig(_local, defaultInstance: false)..listen();
+        addTearDown(rig.container.dispose);
+        await rig.container
+            .read(instanceConfigProvider.notifier)
+            .useLocalMode();
+
+        expect(await rig.controller.chooseSignIn(), isFalse);
+
+        expect(rig.state, isA<SubscribeFailed>());
+        expect(rig.container.read(sessionProvider), _local);
+      },
+    );
 
     test('GivenUserReturnsWithoutAccount_WhenBackToLocal_ThenLocalModeWith'
         'Data (Review Focus 1)', () async {
@@ -247,6 +324,7 @@ void main() {
       await instances.useLocalMode();
       rig.controller.subscribe(PlanId.sync, BillingPeriod.monthly);
       await rig.controller.chooseSignIn();
+      expect(rig.core.calls, 0);
 
       // Not invited: the user comes back.
       expect(await instances.useLocalMode(), isTrue);
@@ -329,7 +407,6 @@ void main() {
       final state = rig.state as SubscribeFailed;
       expect(state.failure.message, 'You already have a subscription.');
       expect(state.failure.code, 'subscription-exists');
-      expect(state.alreadySubscribed, isTrue);
       expect(rig.opener.abandoned, 1);
     });
 
@@ -377,6 +454,44 @@ void main() {
       },
     );
 
+    test(
+      'GivenPaidWhileAppSlept_WhenHourHasPassed_ThenConfirmedNotStopped',
+      () async {
+        final rig = await _waiting();
+        rig.repository.status = const Success(_admits);
+
+        rig.clock.advance(const Duration(hours: 3));
+        await rig.controller.resumed();
+
+        expect(rig.state, isA<SubscribeConfirmed>());
+      },
+    );
+
+    test('GivenWaiting_WhenSignedOut_ThenIdleAndNoFurtherReads', () async {
+      final rig = await _waiting();
+
+      await rig.container.read(sessionProvider.notifier).signOut();
+      await rig.scheduler.tick();
+
+      expect(rig.state, isA<SubscribeIdle>());
+      expect(rig.repository.reads, 0);
+      expect(rig.scheduler.callback, isNull);
+    });
+
+    test(
+      'GivenWaiting_WhenInstanceChanges_ThenIdleAndPollingCancelled',
+      () async {
+        final rig = await _waiting();
+
+        await rig.container
+            .read(instanceConfigProvider.notifier)
+            .useInstance('https://other.example');
+
+        expect(rig.state, isA<SubscribeIdle>());
+        expect(rig.scheduler.cancelled, 1);
+      },
+    );
+
     test('GivenWaiting_WhenResumed_ThenReadAtOnce', () async {
       final rig = await _waiting();
       rig.repository.status = const Success(_admits);
@@ -394,7 +509,7 @@ void main() {
       await rig.controller.resumed();
 
       expect(rig.state, isA<SubscribeStopped>());
-      expect(rig.repository.reads, 0);
+      expect(rig.repository.reads, 1, reason: 'one last read first');
     });
 
     test('GivenWaiting_WhenUserStops_ThenStoppedAndPollingCancelled', () async {
@@ -436,22 +551,6 @@ void main() {
 
       expect(rig.opener.begun, 1);
       expect(rig.repository.checkouts, 1);
-    });
-  });
-
-  group('useDefaultInstance', () {
-    test('GivenNoDefaultInstance_WhenUsed_ThenRefused', () async {
-      final rig = _Rig(_local, defaultInstance: false);
-      addTearDown(rig.container.dispose);
-      await rig.container.read(instanceConfigProvider.notifier).useLocalMode();
-
-      await expectLater(
-        rig.container
-            .read(instanceConfigProvider.notifier)
-            .useDefaultInstance(),
-        throwsStateError,
-      );
-      expect(rig.container.read(instanceConfigProvider).mode, AppMode.local);
     });
   });
 }

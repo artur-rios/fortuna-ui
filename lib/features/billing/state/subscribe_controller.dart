@@ -96,10 +96,6 @@ final class SubscribeFailed extends SubscribeState {
   const SubscribeFailed(this.failure);
 
   final Failure<Object?> failure;
-
-  /// The API says a live subscription exists: the user needs the change path,
-  /// not another *Subscribe*.
-  bool get alreadySubscribed => failure.code == 'subscription-exists';
 }
 
 final subscribeControllerProvider =
@@ -117,6 +113,14 @@ class SubscribeController extends Notifier<SubscribeState> {
   @override
   SubscribeState build() {
     ref.onDispose(_stopPolling);
+    // Waiting belongs to the session and the instance it began under: when
+    // either changes (a sign-out, another instance) nothing is read for it.
+    ref.listen(sessionProvider, (previous, next) => _reset());
+    ref.listen(instanceConfigProvider, (previous, next) {
+      if (previous?.mode != next.mode || previous?.address != next.address) {
+        _reset();
+      }
+    });
     return const SubscribeIdle();
   }
 
@@ -164,7 +168,7 @@ class SubscribeController extends Notifier<SubscribeState> {
               message:
                   'The checkout could not be opened. If your browser '
                   'blocked the window, allow it and try again.',
-              kind: FailureKind.unavailableOffline,
+              kind: FailureKind.forbidden,
             ),
           );
           return;
@@ -192,25 +196,50 @@ class SubscribeController extends Notifier<SubscribeState> {
   }
 
   /// The user leaves local mode to sign in on the default instance (AF-01).
-  /// The local database and account are not touched.
-  Future<void> chooseSignIn() async {
+  ///
+  /// The local session ends first, as a sign-out does: its token must not
+  /// reach the server, and what was cached from the local data must go. That
+  /// only clears the token store and invalidates providers; the core and the
+  /// local account are not touched, so [InstanceConfigController.useLocalMode]
+  /// brings the user back to them. Answers whether the device may go on to
+  /// sign in or up.
+  Future<bool> chooseSignIn() async {
+    final instances = ref.read(instanceConfigProvider.notifier);
     if (ref.read(instanceConfigProvider).mode == AppMode.local) {
-      await ref.read(instanceConfigProvider.notifier).useDefaultInstance();
+      if (!ref.read(appConfigProvider).hasDefaultInstance) {
+        state = const SubscribeFailed(
+          Failure<Object?>(
+            message: 'This app names no Fortuna server to sign in to.',
+            kind: FailureKind.unavailableOffline,
+          ),
+        );
+        return false;
+      }
+      final outcome = await ref.read(sessionProvider.notifier).signOut();
+      if (!ref.mounted) return false;
+      if (outcome is SignOutFailed) {
+        state = SubscribeFailed(
+          Failure<Object?>(
+            message: outcome.message,
+            kind: FailureKind.serverError,
+          ),
+        );
+        return false;
+      }
+      await instances.useDefaultInstance();
     }
-    // The local session is left behind without a teardown: it belongs to the
-    // core, which stays as it is.
-    ref.read(sessionProvider.notifier).challengeAbandoned();
+    if (!ref.mounted) return false;
     state = const SubscribeIdle();
+    return true;
   }
 
   Future<void> _poll() async {
     final current = state;
     if (current is! SubscribeWaiting || _reading) return;
 
-    if (ref.now().difference(current.since) >= subscribeWaitLimit) {
-      _end(const SubscribeStopped());
-      return;
-    }
+    // At the hour the app reads once more before giving up: a payment
+    // confirmed while it slept is not "nothing charged".
+    final expired = ref.now().difference(current.since) >= subscribeWaitLimit;
 
     final run = _run;
     _reading = true;
@@ -226,7 +255,14 @@ class SubscribeController extends Notifier<SubscribeState> {
         when value.admitsServer) {
       _end(SubscribeConfirmed(value));
       _refreshSubscription();
+    } else if (expired) {
+      _end(const SubscribeStopped());
     }
+  }
+
+  void _reset() {
+    if (state is SubscribeIdle) return;
+    _end(const SubscribeIdle());
   }
 
   void _end(SubscribeState next) {

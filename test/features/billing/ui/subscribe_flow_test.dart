@@ -175,11 +175,25 @@ void main() {
       );
       expect(rig.opener.begun, 0);
 
-      await tester.tap(find.byKey(const Key('billing.subscribe.signIn')));
-      await tester.tap(find.byKey(const Key('billing.subscribe.signUp')));
-      expect((rig.signIns, rig.signUps), (1, 1));
       expect(find.text('Sign in'), findsOneWidget);
       expect(find.text('Sign up with an invitation'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('billing.subscribe.signIn')));
+      await tester.pumpAndSettle();
+      expect((rig.signIns, rig.signUps), (1, 0));
+    });
+
+    testWidgets('GivenExplanation_WhenSignUpChosen_ThenSignUpOpened (AF-01)', (
+      tester,
+    ) async {
+      final rig = await _pump(tester, session: const SignedOut());
+      await tester.tap(find.byKey(_subscribe));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('billing.subscribe.signUp')));
+      await tester.pumpAndSettle();
+
+      expect((rig.signIns, rig.signUps), (0, 1));
     });
 
     testWidgets('GivenExplanation_WhenBack_ThenPlansAgain', (tester) async {
@@ -248,6 +262,22 @@ void main() {
       await tester.pump();
 
       expect(rig.repository.reads, before + 1);
+    });
+
+    testWidgets('GivenSubscriptionExists_WhenReReadFails_ThenNoticeStays', (
+      tester,
+    ) async {
+      final rig = await _pump(tester);
+      rig.repository.checkout = const Failure(
+        message: 'You already have a subscription.',
+        kind: FailureKind.conflict,
+        code: 'subscription-exists',
+      );
+
+      await tester.tap(find.byKey(_subscribe));
+      await tester.pumpAndSettle();
+
+      expect(find.text('You already have a subscription.'), findsOneWidget);
     });
 
     testWidgets('GivenPopupBlocked_WhenSubscribeTapped_ThenMessageShownAnd'

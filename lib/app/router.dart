@@ -345,7 +345,12 @@ final routerProvider = Provider<GoRouter>((ref) {
                   queryParameters: {Routes.destinationParameter: Routes.plans},
                 ).toString(),
               ),
-              onSignUp: () => context.go(Routes.signUp),
+              onSignUp: () => context.go(
+                Uri(
+                  path: Routes.signUp,
+                  queryParameters: {Routes.destinationParameter: Routes.plans},
+                ).toString(),
+              ),
             ),
           ),
           GoRoute(

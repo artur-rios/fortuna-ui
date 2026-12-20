@@ -44,8 +44,10 @@ class _SubscribeFlowState extends ConsumerState<SubscribeFlow> {
   }
 
   Future<void> _go(VoidCallback destination) async {
-    await ref.read(subscribeControllerProvider.notifier).chooseSignIn();
-    if (mounted) destination();
+    final ready = await ref
+        .read(subscribeControllerProvider.notifier)
+        .chooseSignIn();
+    if (ready && mounted) destination();
   }
 
   @override

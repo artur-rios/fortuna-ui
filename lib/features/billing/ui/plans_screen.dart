@@ -49,29 +49,39 @@ class PlansScreen extends ConsumerWidget {
         title: const Text('Plans'),
         actions: signedIn ? const [SignOutAction()] : null,
       ),
-      body: state.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        // The provider folds every failure into a state; this is a bug
-        // guard, not a path.
-        error: (error, _) => _Unreachable(
-          message: 'The plans could not be loaded.',
+      body: Column(
+        children: [
+          // Kept while the plans reload or cannot be read.
+          if (notice != null)
+            Padding(padding: const EdgeInsets.all(16), child: notice),
+          Expanded(child: _body(state, ref)),
+        ],
+      ),
+    );
+  }
+
+  Widget _body(AsyncValue<PlansState> state, WidgetRef ref) {
+    return state.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      // The provider folds every failure into a state; this is a bug
+      // guard, not a path.
+      error: (error, _) => _Unreachable(
+        message: 'The plans could not be loaded.',
+        onRetry: () => ref.invalidate(plansProvider),
+      ),
+      data: (state) => switch (state) {
+        PlansNone() => const _NoPlans(),
+        PlansUnreachable(:final message) => _Unreachable(
+          message: message,
           onRetry: () => ref.invalidate(plansProvider),
         ),
-        data: (state) => switch (state) {
-          PlansNone() => const _NoPlans(),
-          PlansUnreachable(:final message) => _Unreachable(
-            message: message,
-            onRetry: () => ref.invalidate(plansProvider),
-          ),
-          PlansShown(:final offer, :final subscription) => _Plans(
-            offer: offer,
-            subscription: subscription,
-            onSubscribe: onSubscribe,
-            onChange: onChange,
-            notice: notice,
-          ),
-        },
-      ),
+        PlansShown(:final offer, :final subscription) => _Plans(
+          offer: offer,
+          subscription: subscription,
+          onSubscribe: onSubscribe,
+          onChange: onChange,
+        ),
+      },
     );
   }
 }
@@ -128,10 +138,8 @@ class _Plans extends ConsumerWidget {
     required this.subscription,
     required this.onSubscribe,
     required this.onChange,
-    required this.notice,
   });
 
-  final Widget? notice;
   final ServerOffer offer;
   final SubscriptionStatus? subscription;
   final PlanChoice? onSubscribe;
@@ -148,7 +156,6 @@ class _Plans extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            if (notice != null) ...[notice!, const SizedBox(height: 12)],
             Text(
               'Everything else in Fortuna is free on this device.',
               style: theme.textTheme.titleMedium,
