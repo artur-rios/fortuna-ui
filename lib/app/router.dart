@@ -31,6 +31,7 @@ import '../features/auth/ui/sign_in_screen.dart';
 import '../features/auth/ui/sign_up_screen.dart';
 import '../features/auth/ui/two_factor_challenge_screen.dart';
 import '../features/auth/ui/two_factor_screen.dart';
+import '../features/billing/ui/return_page.dart';
 import '../features/categories/ui/categories_screen.dart';
 import '../features/holdings/ui/accounts_screen.dart';
 import '../features/holdings/ui/card_statements_screen.dart';
@@ -331,6 +332,48 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: Routes.admin,
             builder: (context, state) => const InstanceHealthScreen(),
+          ),
+          // Billing. NavigationShell draws nothing around a signed-out
+          // request, so these need no second registration outside it.
+          GoRoute(
+            path: Routes.plans,
+            builder: (context, state) => const PlaceholderScreen(
+              title: 'Plans',
+              route: Routes.plans,
+              implementedBy: 'built by Task 5',
+              signedIn: false,
+            ),
+          ),
+          GoRoute(
+            path: Routes.settingsBilling,
+            builder: (context, state) => const PlaceholderScreen(
+              title: 'Billing',
+              route: Routes.settingsBilling,
+              implementedBy: 'built by Task 8',
+            ),
+          ),
+          GoRoute(
+            path: Routes.adminUsers,
+            builder: (context, state) => const PlaceholderScreen(
+              title: 'Users',
+              route: Routes.adminUsers,
+              implementedBy: 'built by Task 10',
+            ),
+          ),
+          GoRoute(
+            path: Routes.billingSubscribed,
+            builder: (context, state) =>
+                const BillingReturnPage(BillingReturnKind.subscribed),
+          ),
+          GoRoute(
+            path: Routes.billingCheckoutClosed,
+            builder: (context, state) =>
+                const BillingReturnPage(BillingReturnKind.checkoutClosed),
+          ),
+          GoRoute(
+            path: Routes.billingDone,
+            builder: (context, state) =>
+                const BillingReturnPage(BillingReturnKind.done),
           ),
         ],
       ),
