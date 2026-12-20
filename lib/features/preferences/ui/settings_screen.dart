@@ -50,6 +50,15 @@ class SettingsScreen extends ConsumerWidget {
         (ref.watch(offerProvider).value?.paymentsEnabled ?? false) &&
         !(ref.watch(ownSubscriptionProvider).value?.admitsServer ?? false);
 
+    // FR-BL-08: Billing for a user signed in through Heimdall (not in local
+    // mode, where there is no subscription) on an instance that takes payments.
+    final showsBilling =
+        (ref.watch(offerProvider).value?.paymentsEnabled ?? false) &&
+        switch (ref.watch(sessionProvider)) {
+          SignedIn(:final mode) => mode != AppMode.local,
+          _ => false,
+        };
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Settings'),
@@ -182,6 +191,18 @@ class SettingsScreen extends ConsumerWidget {
               subtitle: const Text('What the paid plans add, and their prices'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => context.push<void>(Routes.plans),
+            ),
+          ],
+
+          if (showsBilling) ...[
+            const Divider(),
+            ListTile(
+              key: const Key('settings.billing'),
+              leading: const Icon(Icons.receipt_long_outlined),
+              title: const Text('Billing'),
+              subtitle: const Text('Your subscription, its usage and payments'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push<void>(Routes.settingsBilling),
             ),
           ],
 

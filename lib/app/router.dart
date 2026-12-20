@@ -31,6 +31,7 @@ import '../features/auth/ui/sign_in_screen.dart';
 import '../features/auth/ui/sign_up_screen.dart';
 import '../features/auth/ui/two_factor_challenge_screen.dart';
 import '../features/auth/ui/two_factor_screen.dart';
+import '../features/billing/ui/billing_settings_screen.dart';
 import '../features/billing/ui/data_move_screens.dart';
 import '../features/billing/ui/return_page.dart';
 import '../features/billing/ui/subscribe_flow.dart';
@@ -380,11 +381,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: Routes.settingsBilling,
-            builder: (context, state) => const PlaceholderScreen(
-              title: 'Billing',
-              route: Routes.settingsBilling,
-              implementedBy: 'built by Task 8',
-            ),
+            builder: (context, state) => const BillingSettingsScreen(),
           ),
           GoRoute(
             path: Routes.adminUsers,

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/result/result.dart';
+import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
@@ -36,11 +37,21 @@ class _UnwritableStore implements PreferencesStore {
       throw StateError('unavailable');
 }
 
+class _SignedInConnected extends SessionController {
+  @override
+  SessionState build() => const SignedIn(
+    role: Role.accountOwner,
+    mode: AppMode.connected,
+    subjectReference: 'subject',
+  );
+}
+
 Future<ProviderContainer> pumpSettings(
   WidgetTester tester, {
   PreferencesStore? store,
   bool paymentsEnabled = false,
   bool subscribed = false,
+  bool signedInThroughHeimdall = false,
   Result<List<SupportedCurrency>> currencies = const Success([
     SupportedCurrency(code: 'USD', name: 'US Dollar', minorUnitDigits: 2),
     SupportedCurrency(code: 'BRL', name: 'Brazilian Real', minorUnitDigits: 2),
@@ -72,6 +83,8 @@ Future<ProviderContainer> pumpSettings(
               )
             : null,
       ),
+      if (signedInThroughHeimdall)
+        sessionProvider.overrideWith(_SignedInConnected.new),
       currencyRepositoryProvider.overrideWithValue(_Currencies(currencies)),
     ],
   );
@@ -182,5 +195,32 @@ void main() {
 
       expect(find.byKey(const Key('settings.plans')), findsNothing);
     });
+
+    testWidgets('GivenSignedInThroughHeimdallWithPaymentsOn_WhenShown_'
+        'ThenBillingSection (UC-51)', (tester) async {
+      await pumpSettings(
+        tester,
+        paymentsEnabled: true,
+        subscribed: true,
+        signedInThroughHeimdall: true,
+      );
+
+      expect(find.byKey(const Key('settings.billing')), findsOneWidget);
+    });
+
+    testWidgets(
+      'GivenPaymentsOffOrNotSignedIn_WhenShown_ThenNoBillingSection',
+      (tester) async {
+        await pumpSettings(
+          tester,
+          paymentsEnabled: false,
+          signedInThroughHeimdall: true,
+        );
+        expect(find.byKey(const Key('settings.billing')), findsNothing);
+
+        await pumpSettings(tester, paymentsEnabled: true);
+        expect(find.byKey(const Key('settings.billing')), findsNothing);
+      },
+    );
   });
 }

@@ -341,6 +341,9 @@ String _bytes(int bytes) {
 /// The price in the locale's currency (BRL for Portuguese, otherwise USD),
 /// the other currency when it is the only one listed, or "Price at
 /// checkout". Amounts are minor units, shown through the money formatter.
+String formatPlanPrice(List<PlanPrice>? prices, Locale locale) =>
+    _price(prices, locale);
+
 String _price(List<PlanPrice>? prices, Locale locale) {
   if (prices == null || prices.isEmpty) return _priceAtCheckout;
   final wanted = locale.languageCode == 'pt' ? 'BRL' : 'USD';
