@@ -36,7 +36,7 @@ enum SubscriptionNoticeKind {
 
 @immutable
 class SubscriptionWatch {
-  const SubscriptionWatch(this.kind, [this.status]);
+  const SubscriptionWatch(this.kind, [this.status, this.subject]);
 
   static const none = SubscriptionWatch(SubscriptionNoticeKind.none);
 
@@ -44,6 +44,9 @@ class SubscriptionWatch {
 
   /// The subscription as read; `null` for an account that has none.
   final SubscriptionStatus? status;
+
+  /// The session subject this was read for: it is shown to no other.
+  final String? subject;
 
   /// An ended subscription whose data the server still keeps.
   bool get endedAndKept =>
@@ -54,47 +57,64 @@ class SubscriptionWatch {
 
 final subscriptionWatchProvider = FutureProvider.autoDispose<SubscriptionWatch>(
   (ref) async {
-    // One `402` anywhere reads it again.
-    ref.watch(paymentRequiredSignalProvider);
-    final session = ref.watch(sessionProvider);
-    if (session is! SignedIn ||
-        session.mode == AppMode.local ||
-        session.role != Role.accountOwner) {
-      return SubscriptionWatch.none;
+    // One `402` anywhere reads it again, unless a read is already under way:
+    // a burst of them is one read.
+    var reading = true;
+    ref.listen(paymentRequiredSignalProvider, (_, _) {
+      if (!reading) ref.invalidateSelf();
+    });
+    try {
+      return await _read(ref);
+    } finally {
+      reading = false;
     }
-
-    // The instance may have switched payments off since the last read, and
-    // the offer is not read again by anything else: read it now, and say
-    // nothing unless it takes payments (FR-BL-02, BR-43).
-    ref.invalidate(offerProvider);
-    final offer = await ref.read(offerProvider.future);
-    if (offer == null || !offer.paymentsEnabled) return SubscriptionWatch.none;
-
-    final result = await ref.read(billingRepositoryProvider).subscription();
-    return switch (result) {
-      Success(:final value) => _watchOf(value),
-      // An account with no subscription is not admitted (AF-04).
-      Failure(kind: FailureKind.notFound) => const SubscriptionWatch(
-        SubscriptionNoticeKind.gate,
-      ),
-      // Unknown says nothing.
-      Failure() => SubscriptionWatch.none,
-    };
   },
 );
 
-SubscriptionWatch _watchOf(SubscriptionStatus status) {
+Future<SubscriptionWatch> _read(Ref ref) async {
+  final session = ref.watch(sessionProvider);
+  if (session is! SignedIn ||
+      session.mode == AppMode.local ||
+      session.role != Role.accountOwner) {
+    return SubscriptionWatch.none;
+  }
+  final subject = session.subjectReference;
+
+  // The instance may have switched payments off since the last read, and
+  // the offer is not read again by anything else: read it now, and say
+  // nothing unless it takes payments (FR-BL-02, BR-43).
+  ref.invalidate(offerProvider);
+  final offer = await ref.read(offerProvider.future);
+  if (offer == null || !offer.paymentsEnabled) return SubscriptionWatch.none;
+
+  final result = await ref.read(billingRepositoryProvider).subscription();
+  return switch (result) {
+    Success(:final value) => _watchOf(value, subject),
+    // An account with no subscription is not admitted (AF-04).
+    Failure(kind: FailureKind.notFound) => SubscriptionWatch(
+      SubscriptionNoticeKind.gate,
+      null,
+      subject,
+    ),
+    // Unknown says nothing.
+    Failure() => SubscriptionWatch.none,
+  };
+}
+
+SubscriptionWatch _watchOf(SubscriptionStatus status, String subject) {
   if (!status.admitsServer) {
-    return SubscriptionWatch(SubscriptionNoticeKind.gate, status);
+    return SubscriptionWatch(SubscriptionNoticeKind.gate, status, subject);
   }
   return switch (status.state) {
     SubscriptionStateKind.pastDue => SubscriptionWatch(
       SubscriptionNoticeKind.pastDue,
       status,
+      subject,
     ),
     SubscriptionStateKind.suspended => SubscriptionWatch(
       SubscriptionNoticeKind.suspended,
       status,
+      subject,
     ),
     _ => SubscriptionWatch.none,
   };

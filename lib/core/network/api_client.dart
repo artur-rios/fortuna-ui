@@ -393,7 +393,11 @@ final dioProvider = Provider<Dio>((ref) {
     onUnauthenticated: () =>
         unawaited(ref.read(sessionProvider.notifier).rejectedByApi()),
     // UC-52: a 402 anywhere has the subscription read again.
-    onPaymentRequired: () =>
-        ref.read(paymentRequiredSignalProvider.notifier).signal(),
+    // Not once this client has been replaced and its ref disposed.
+    onPaymentRequired: () {
+      if (ref.mounted) {
+        ref.read(paymentRequiredSignalProvider.notifier).signal();
+      }
+    },
   ).create();
 });

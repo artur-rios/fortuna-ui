@@ -18,6 +18,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/routes.dart';
 import '../../../core/format/supported_locales.dart';
+import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
 import '../../preferences/state/preferences_controller.dart';
 import '../domain/subscription.dart';
@@ -84,8 +85,16 @@ class _SubscriptionNoticeState extends ConsumerState<SubscriptionNotice> {
 
   @override
   Widget build(BuildContext context) {
-    final watch =
-        ref.watch(subscriptionWatchProvider).value ?? SubscriptionWatch.none;
+    // What was read for another account, while this one's is read, is
+    // nothing: a gate or a banner never follows a user to another account.
+    final subject = switch (ref.watch(sessionProvider)) {
+      SignedIn(:final subjectReference) => subjectReference,
+      _ => null,
+    };
+    final read = ref.watch(subscriptionWatchProvider).value;
+    final watch = read != null && read.subject == subject
+        ? read
+        : SubscriptionWatch.none;
     final location = widget.location;
     final open = staysOpenBehindGate(location);
 

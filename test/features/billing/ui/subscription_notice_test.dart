@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/app/routes.dart';
@@ -47,10 +49,12 @@ class _Repository implements BillingRepository {
 
   Result<SubscriptionStatus> status;
   int reads = 0;
+  Completer<void>? hold;
 
   @override
   Future<Result<SubscriptionStatus>> subscription() async {
     reads++;
+    await hold?.future;
     return status;
   }
 
@@ -92,6 +96,8 @@ class _Session extends SessionController {
 
   @override
   SessionState build() => session;
+
+  void become(SessionState next) => state = next;
 }
 
 const _owner = SignedIn(
@@ -371,6 +377,59 @@ void main() {
 
       expect(rig.repository.reads, before + 1);
       expect(_key('billing.notice.gate'), findsOneWidget);
+    });
+
+    testWidgets('GivenSeveral402sWhileReading_WhenSignalled_ThenOneRead', (
+      tester,
+    ) async {
+      final rig = await _pump(tester, Success(_status()));
+      final before = rig.repository.reads;
+      final hold = Completer<void>();
+      rig.repository.hold = hold;
+
+      final signal = rig.container.read(paymentRequiredSignalProvider.notifier);
+      signal.signal();
+      await tester.pump();
+      signal
+        ..signal()
+        ..signal();
+      await tester.pump();
+      hold.complete();
+      await tester.pumpAndSettle();
+
+      expect(rig.repository.reads, before + 1);
+    });
+
+    testWidgets('GivenGateForOneAccount_WhenAnotherSignsIn_ThenNoGateWhile'
+        'ItsSubscriptionIsRead', (tester) async {
+      final rig = await _pump(
+        tester,
+        Success(
+          _status(admitsServer: false, state: SubscriptionStateKind.ended),
+        ),
+      );
+      expect(_key('billing.notice.gate'), findsOneWidget);
+
+      final hold = Completer<void>();
+      rig.repository
+        ..hold = hold
+        ..status = Success(_status());
+      (rig.container.read(sessionProvider.notifier) as _Session).become(
+        const SignedIn(
+          role: Role.accountOwner,
+          mode: AppMode.connected,
+          subjectReference: 'another',
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(_key('billing.notice.gate'), findsNothing);
+      expect(find.text('screen /'), findsOneWidget);
+
+      hold.complete();
+      await tester.pumpAndSettle();
+      expect(_key('billing.notice.gate'), findsNothing);
     });
 
     testWidgets('GivenLocalMode_WhenShown_ThenNoNotice', (tester) async {

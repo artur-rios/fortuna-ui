@@ -23,6 +23,9 @@ typedef BillingRefusalReader = Future<BillingRefusal?> Function(
 final billingRefusalProvider = Provider<BillingRefusalReader>((ref) {
   return (failure) async {
     if (failure.code == null) return null;
+    // Read again, not taken from the cache: the instance may have switched
+    // payments off since, and a stale 402 must not be worded (BR-43).
+    ref.invalidate(offerProvider);
     final offer = await ref.read(offerProvider.future);
     if (offer == null || !offer.paymentsEnabled) return null;
     final tag = SupportedLocales.tagOf(ref.read(preferencesProvider).locale);
