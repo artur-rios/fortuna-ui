@@ -9,6 +9,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Billing, on an instance that takes payments through Moneta (nothing about billing shows on an instance without
+  payments, in local mode, or where payments cannot be read). *Plans* lists the plans with their prices and what each
+  includes. An account owner signed in through Heimdall subscribes to one through Moneta's checkout, in the browser,
+  and returns to the app with the subscription active. *Settings → Billing* shows the subscription and lets the owner
+  change plan, cancel it, and see the payments and their receipts.
+- Moving data between this device and the server: *Move up* sends the data kept on this device to the account on the
+  server, *Join* attaches this device to data already on the server, and *Take my data* downloads it while the server
+  keeps it, including after a subscription has ended.
+- The administrator's *Users* screen lists the users of the instance and grants a plan to a user, or takes the grant
+  back, without a payment.
 - The subscription is told where it matters, on an instance that takes payments and only to an account owner signed in
   through Heimdall (never in local mode, and nothing where payments are off or cannot be read). A subscription the
   server does not admit shows a notice in place of the owner's screens, with the plans, *Take my data* while the server
