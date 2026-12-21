@@ -250,12 +250,17 @@ class SettleHeaders {
 
   /// The settle body: the core refuses unknown keys, so no `range` and no
   /// `observed`.
-  Map<String, Object?> toJson() => {
-    'versions': versions,
-    'purged': purged,
-    'superseded': superseded,
-    'records': records,
-  };
+  Map<String, Object?> toJson() {
+    if (range != null) {
+      throw StateError('A range must be expanded before it is settled.');
+    }
+    return {
+      'versions': versions,
+      'purged': purged,
+      'superseded': superseded,
+      'records': records,
+    };
+  }
 }
 
 Map<String, Object?> _decodeObject(String? text) {

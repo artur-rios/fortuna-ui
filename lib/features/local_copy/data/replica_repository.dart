@@ -99,10 +99,22 @@ class HttpReplicaRepository implements ReplicaRepository {
         code: result.code,
         details: result.details,
       ),
-      Success<Object?>(:final value) => Success(
-        read(value is Map ? value.cast<String, Object?>() : const {}),
-      ),
+      Success<Object?>(:final value) => _parsed(value, read),
     };
+  }
+
+  Result<T> _parsed<T>(
+    Object? value,
+    T Function(Map<String, Object?> data) read,
+  ) {
+    try {
+      if (value is! Map) {
+        throw const FormatException('The core answered without data.');
+      }
+      return Success(read(value.cast<String, Object?>()));
+    } on Object catch (error, stackTrace) {
+      return failureFromUnreadableAnswer<T>(error, stackTrace);
+    }
   }
 
   Future<Result<void>> _done(

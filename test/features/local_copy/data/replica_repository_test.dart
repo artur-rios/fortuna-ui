@@ -113,8 +113,7 @@ void main() {
       expect(headers.versions, isEmpty);
       expect(headers.purged, isEmpty);
       expect(headers.observed, isEmpty);
-      expect(headers.toJson().containsKey('range'), isFalse);
-      expect(headers.toJson().containsKey('observed'), isFalse);
+      expect(headers.toJson, throwsStateError);
     });
 
     test('GivenVersionsBesidesTargetAndCreated_WhenSettled_ThenTheirBodiesAreReadAndSentAsRecords', () async {
@@ -166,6 +165,8 @@ void main() {
         expect(plain.idsToRead(entry), isEmpty);
 
         final change = <String, Object?>{
+          'sequence': 8,
+          'resource': 'transactions',
           'id': id,
           'kind': 'upsert',
           'version': 8,
@@ -183,17 +184,45 @@ void main() {
       },
     );
 
-    test('GivenSupersededAssignedId_WhenIdsRead_ThenItIsRead', () {
+    test('GivenSupersededAssignedId_WhenIdsRead_ThenServerIdIsRead', () {
       final headers = SettleHeaders.fromResponseHeaders(
         _headers({
           'fortuna-versions':
-              '{"versions":{"d":2,"t":3},"purged":[],'
-              '"observed":[]}',
+              '{"versions":{"s":2},"purged":[],"observed":["s"]}',
           'fortuna-superseded': '{"d":"s"}',
         }),
       );
-      final entry = _entry(assigned: {'id': 'd'}, base: {'t': 1});
-      expect(headers.idsToRead(entry), {'d'});
+      final entry = _entry(assigned: {'id': 'd'});
+      expect(headers.idsToRead(entry), {'s'});
+    });
+
+    test('GivenUnexpandedRange_WhenToJson_ThenStateError', () {
+      final headers = SettleHeaders.fromResponseHeaders(
+        _headers({'fortuna-versions': '{"range":{"after":"c","through":3}}'}),
+      );
+      expect(headers.toJson, throwsStateError);
+    });
+
+    test('GivenMalformedEntry_WhenOutboxRead_ThenFailureNoThrow', () async {
+      final stub = ApiStub.data({
+        'entries': [
+          {'replayId': 'x'},
+        ],
+      });
+      expect(await _repo(stub).outbox(), isA<Failure<List<OutboxEntry>>>());
+    });
+
+    test('GivenNonStringIds_WhenRefused_ThenFailureNoThrow', () async {
+      final stub = ApiStub.data({
+        'ids': [1, 2],
+      });
+      final result = await _repo(stub).refuse(1, status: 400, message: 'm');
+      expect(result, isA<Failure<List<String>>>());
+    });
+
+    test('GivenDataNotAnObject_WhenStateRead_ThenFailure', () async {
+      final stub = ApiStub.data(null);
+      expect(await _repo(stub).state(), isA<Failure<ReplicaState>>());
     });
 
     test(
