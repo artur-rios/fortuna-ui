@@ -56,7 +56,17 @@ enum PreferenceKey {
   /// to import job id: while one is stored for the signed-in account, the
   /// job is read again before anything else is offered, so a restart cannot
   /// start a second upload beside it.
-  pendingDataImport('fortuna.preference.pendingDataImport');
+  pendingDataImport('fortuna.preference.pendingDataImport'),
+
+  /// What this device does with the user's data: `keepCopy`, or absent for
+  /// server only. Kept after sign-out (`FR-SY-01`).
+  deviceMode('fortuna.preference.deviceMode'),
+
+  /// The marker of a complete local copy, as JSON `{address, subject}`
+  /// (plus how the copy is being ended, while it is). Written only once a
+  /// copy is complete and removed when it is erased. Opaque references,
+  /// never a credential or a device key.
+  localCopy('fortuna.preference.localCopy');
 
   const PreferenceKey(this.storageKey);
 

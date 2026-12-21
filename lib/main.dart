@@ -18,6 +18,7 @@ import 'core/bindings/core_library.dart';
 import 'core/config/instance_config.dart';
 import 'core/network/offline_capabilities.dart';
 import 'core/session/session_controller.dart';
+import 'core/storage/device_key_store.dart';
 import 'core/storage/preferences_store.dart';
 import 'core/storage/token_store.dart';
 import 'features/session/ui/startup_gate.dart';
@@ -44,6 +45,7 @@ Future<void> main() async {
     overrides: startupOverrides(
       preferences: preferences,
       tokens: SecureTokenStore(),
+      deviceKeys: SecureDeviceKeyStore(),
     ),
   );
 
@@ -79,9 +81,11 @@ Future<void> main() async {
 List<Override> startupOverrides({
   required PreferencesStore preferences,
   required TokenStore tokens,
+  required DeviceKeyStore deviceKeys,
 }) => [
   preferencesStoreProvider.overrideWithValue(preferences),
   tokenStoreProvider.overrideWithValue(tokens),
+  deviceKeyStoreProvider.overrideWithValue(deviceKeys),
   entryLocationProvider.overrideWithValue(
     EntryLocation.opened(
       WidgetsBinding.instance.platformDispatcher.defaultRouteName,
