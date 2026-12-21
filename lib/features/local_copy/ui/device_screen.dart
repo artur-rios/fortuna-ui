@@ -1,0 +1,425 @@
+/// Settings → This device (UC-55, FR-SY-01, FR-SY-02): *Server only* or
+/// *Keep a copy on this device*, a start's progress and questions, and the
+/// copy's sync status.
+///
+/// The choice is offered only where FR-SY-01 admits it; elsewhere, with no
+/// copy held, the screen says why and offers nothing. Leaving the screen
+/// while a start waits on the user (the password, a web save) declines the
+/// question, so the core's session is not held open behind it.
+library;
+
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../app/routes.dart';
+import '../../../core/config/instance_config.dart';
+import '../../../core/network/local_copy_access.dart';
+import '../../../core/session/session.dart';
+import '../../../core/session/session_controller.dart';
+import '../../billing/data/billing_repository.dart';
+import '../../billing/data/data_import_repository.dart';
+import '../state/device_mode.dart';
+import '../state/eligibility.dart';
+import '../state/start_copy_controller.dart';
+import '../state/sync_controller.dart';
+import 'local_copy_texts.dart';
+import 'sync_status_line.dart';
+
+class DeviceScreen extends ConsumerStatefulWidget {
+  const DeviceScreen({super.key});
+
+  @override
+  ConsumerState<DeviceScreen> createState() => _DeviceScreenState();
+}
+
+class _DeviceScreenState extends ConsumerState<DeviceScreen> {
+  final _name = TextEditingController();
+  final _password = TextEditingController();
+  late final StartCopyController _start = ref.read(
+    startCopyControllerProvider.notifier,
+  );
+
+  /// The status text shown last, kept while a cycle runs.
+  String? _status;
+
+  @override
+  void initState() {
+    super.initState();
+    // Read here, so that leaving can still reach it in dispose.
+    _start;
+  }
+
+  @override
+  void dispose() {
+    // Leaving while the start waits on the user is declining: the core's
+    // session closes and the password is forgotten. After the frame:
+    // providers are not changed while the tree is torn down.
+    final start = _start;
+    scheduleMicrotask(start.leaveIfWaiting);
+    _password.clear();
+    _name.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  void _submit() => unawaited(
+    _start.submitPassword(name: _name.text, password: _password.text),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(startCopyControllerProvider, (_, next) {
+      // The password is not kept on screen once the start has it.
+      if (next is! StartNeedsPassword) _password.clear();
+    });
+
+    final start = ref.watch(startCopyControllerProvider);
+    final holds = ref.watch(instanceConfigProvider).holdsLocalCopy;
+    final elsewhere = ref.watch(copyHeldElsewhereProvider);
+    final eligibility = ref.watch(localCopyEligibilityProvider);
+    final starting =
+        start is StartWorking ||
+        start is StartNeedsPassword ||
+        start is StartConfirmSave;
+    final offered = holds || starting || eligibility.value == true;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('This device')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (offered)
+            _ModeChoice(
+              selected: holds || starting
+                  ? DeviceMode.keepCopy
+                  : DeviceMode.serverOnly,
+              enabled: !starting,
+              onChosen: (mode) => _choose(mode, holds: holds),
+            )
+          else if (eligibility.isLoading)
+            const Center(
+              child: CircularProgressIndicator(key: Key('localCopy.loading')),
+            )
+          else
+            Text(_whyNotOffered(ref), key: const Key('localCopy.notOffered')),
+          if (start is! StartIdle) ...[
+            const SizedBox(height: 24),
+            _startSection(start),
+          ],
+          if (holds || elsewhere) ...[
+            const Divider(height: 32),
+            _statusSection(elsewhere: elsewhere),
+          ],
+        ],
+      ),
+    );
+  }
+
+  void _choose(DeviceMode mode, {required bool holds}) {
+    // UC-56, returning a device that holds a copy to server only, is the
+    // turn-off's (Task 13): until then that choice changes nothing.
+    if (mode == DeviceMode.keepCopy && !holds) unawaited(_start.start());
+  }
+
+  Widget _startSection(StartCopyState start) => switch (start) {
+    StartIdle() => const SizedBox.shrink(),
+    StartWorking(:final step, :final storagePersistent) => _Progress(
+      step: step,
+      storagePersistent: storagePersistent,
+    ),
+    StartNeedsPassword() => _PasswordForm(
+      state: start,
+      name: _name,
+      password: _password,
+      onSubmit: _submit,
+      onCancel: _start.cancel,
+    ),
+    StartConfirmSave(:final fileName) => _ConfirmSave(
+      fileName: fileName,
+      onSaved: _start.confirmSaved,
+      onNotSaved: _start.declineSaved,
+    ),
+    StartDone() => _Outcome(
+      text: const Text(copyKeptText, key: Key('localCopy.done')),
+      onDismiss: _start.cancel,
+    ),
+    StartNothingChanged(:final reason) => _Outcome(
+      text: Text(reason, key: const Key('localCopy.nothingChanged')),
+      onDismiss: _start.cancel,
+    ),
+    StartFailed(:final failure) => _Outcome(
+      text: Text(failure.message, key: const Key('localCopy.failed')),
+      // A start whose end is known left the device as it was (AF-02); one
+      // whose end is not known says so in its own words.
+      more: failure.code == importOutcomeUnknownCode
+          ? null
+          : startFailedStaysServerOnly,
+      onDismiss: _start.cancel,
+    ),
+  };
+
+  Widget _statusSection({required bool elsewhere}) {
+    final status = ref.watch(syncControllerProvider);
+    final text = syncStatusText(
+      status,
+      elsewhere: elsewhere,
+      previous: _status,
+    );
+    _status = text;
+    final conflicts = status.conflicts;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (text != null)
+          Semantics(
+            liveRegion: true,
+            child: Text(text, key: const Key('localCopy.status')),
+          ),
+        if (conflicts > 0) ...[
+          const SizedBox(height: 8),
+          Text(conflictsText(conflicts)),
+          const SizedBox(height: 8),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: OutlinedButton(
+              key: const Key('localCopy.seeConflicts'),
+              onPressed: () =>
+                  context.push<void>(Routes.settingsDeviceConflicts),
+              child: const Text(seeConflictsLabel),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Why *Keep a copy on this device* is not offered here (UC-55 AF-03).
+String _whyNotOffered(WidgetRef ref) {
+  final session = ref.watch(sessionProvider);
+  final instance = ref.watch(instanceConfigProvider);
+  if (instance.mode == AppMode.local ||
+      (session is SignedIn && session.mode == AppMode.local)) {
+    return notOfferedInLocalMode;
+  }
+  if (session is! SignedIn || session.server != ServerSession.verified) {
+    return notOfferedUntilVerified;
+  }
+  if (!instance.offlineAvailable) return notOfferedWithoutCore;
+  final offer = ref.watch(offerProvider).value;
+  if (offer == null || !offer.localCopies) return notOfferedByServer;
+  return notOfferedWithoutAdmission;
+}
+
+class _ModeChoice extends StatelessWidget {
+  const _ModeChoice({
+    required this.selected,
+    required this.enabled,
+    required this.onChosen,
+  });
+
+  /// [DeviceMode.keepCopy] while a copy is held or being taken: what the
+  /// device does, not only what was once chosen.
+  final DeviceMode selected;
+  final bool enabled;
+  final void Function(DeviceMode mode) onChosen;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    key: const Key('localCopy.mode'),
+    children: [
+      RadioGroup<DeviceMode>(
+        groupValue: selected,
+        onChanged: (mode) {
+          if (enabled && mode != null) onChosen(mode);
+        },
+        child: Column(
+          children: [
+            RadioListTile<DeviceMode>(
+              key: const Key('localCopy.mode.serverOnly'),
+              value: DeviceMode.serverOnly,
+              enabled: enabled,
+              title: const Text(serverOnlyLabel),
+            ),
+            RadioListTile<DeviceMode>(
+              key: const Key('localCopy.mode.keepCopy'),
+              value: DeviceMode.keepCopy,
+              enabled: enabled,
+              title: const Text(keepCopyLabel),
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
+}
+
+class _Progress extends StatelessWidget {
+  const _Progress({required this.step, required this.storagePersistent});
+
+  final StartStep step;
+  final bool? storagePersistent;
+
+  @override
+  Widget build(BuildContext context) {
+    final persistent = storagePersistent;
+    return Column(
+      key: const Key('localCopy.progress'),
+      children: [
+        const CircularProgressIndicator(),
+        const SizedBox(height: 16),
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            step.label,
+            key: const Key('localCopy.step'),
+            textAlign: TextAlign.center,
+          ),
+        ),
+        // FR-SY-02: on the web, whether the browser keeps the copy.
+        if (persistent != null) ...[
+          const SizedBox(height: 16),
+          Text(
+            persistent ? storageKeptText : storageNotKeptText,
+            key: const Key('localCopy.storage'),
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _PasswordForm extends StatelessWidget {
+  const _PasswordForm({
+    required this.state,
+    required this.name,
+    required this.password,
+    required this.onSubmit,
+    required this.onCancel,
+  });
+
+  final StartNeedsPassword state;
+  final TextEditingController name;
+  final TextEditingController password;
+  final VoidCallback onSubmit;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final error = state.error;
+    return Column(
+      key: const Key('localCopy.passwordForm'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (state.saveFirst)
+          const Text(passwordSavesFirst, key: Key('localCopy.savedFirst'))
+        else
+          const Text(passwordErasesSettled),
+        const SizedBox(height: 16),
+        TextField(
+          key: const Key('localCopy.name'),
+          controller: name,
+          autofillHints: const [AutofillHints.username],
+          decoration: const InputDecoration(labelText: 'Account name'),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          key: const Key('localCopy.password'),
+          controller: password,
+          obscureText: true,
+          autofillHints: const [AutofillHints.password],
+          decoration: const InputDecoration(labelText: 'Secret'),
+          onSubmitted: (_) => onSubmit(),
+        ),
+        if (error != null) ...[
+          const SizedBox(height: 12),
+          Text(
+            error,
+            key: const Key('localCopy.error'),
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        ],
+        const SizedBox(height: 24),
+        FilledButton(
+          key: const Key('localCopy.submit'),
+          onPressed: onSubmit,
+          child: const Text('Continue'),
+        ),
+        TextButton(
+          key: const Key('localCopy.cancel'),
+          onPressed: onCancel,
+          child: const Text('Cancel'),
+        ),
+      ],
+    );
+  }
+}
+
+/// On the web: the browser said nothing about the download.
+class _ConfirmSave extends StatelessWidget {
+  const _ConfirmSave({
+    required this.fileName,
+    required this.onSaved,
+    required this.onNotSaved,
+  });
+
+  final String fileName;
+  final VoidCallback onSaved;
+  final VoidCallback onNotSaved;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    key: const Key('localCopy.confirmSave'),
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(confirmSaveText(fileName)),
+      const SizedBox(height: 24),
+      FilledButton(
+        key: const Key('localCopy.savedConfirm'),
+        onPressed: onSaved,
+        child: Text(savedConfirmLabel(fileName)),
+      ),
+      const SizedBox(height: 8),
+      OutlinedButton(
+        key: const Key('localCopy.savedDecline'),
+        onPressed: onNotSaved,
+        child: const Text(notSavedLabel),
+      ),
+    ],
+  );
+}
+
+/// What a start came to, until the user dismisses it: an outcome left
+/// shown holds back the start on a later sign-in (UC-60 AF-05).
+class _Outcome extends StatelessWidget {
+  const _Outcome({required this.text, required this.onDismiss, this.more});
+
+  final Text text;
+  final String? more;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final more = this.more;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(liveRegion: true, child: text),
+        if (more != null) ...[const SizedBox(height: 8), Text(more)],
+        const SizedBox(height: 16),
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: TextButton(
+            key: const Key('localCopy.dismiss'),
+            onPressed: onDismiss,
+            child: const Text('OK'),
+          ),
+        ),
+      ],
+    );
+  }
+}

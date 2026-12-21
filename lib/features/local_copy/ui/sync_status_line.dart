@@ -1,0 +1,163 @@
+/// The status line (FR-SY-11): sync's state over the owner's screens while
+/// this device keeps a copy, or while another tab keeps it (FR-SY-15).
+///
+/// It says what the last cycle came to, in the fixed copy, with the number
+/// of conflicts beside it. *Sign in* is offered when the server asked for a
+/// sign-in (FR-SY-07), and the conflicts lead to their list (UC-59).
+library;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../app/routes.dart';
+import '../../../core/config/instance_config.dart';
+import '../../../core/network/local_copy_access.dart';
+import '../../../core/session/session.dart';
+import '../../../core/session/session_controller.dart';
+import '../domain/sync_status.dart';
+import '../state/sync_controller.dart';
+import 'local_copy_texts.dart';
+
+/// Sync's text for [status], or `null` while nothing has been said yet.
+///
+/// A running cycle (`syncing`) has no text of its own: it keeps [previous],
+/// the text shown before it. [elsewhere] is another tab keeping the copy.
+String? syncStatusText(
+  SyncStatus status, {
+  bool elsewhere = false,
+  String? previous,
+}) {
+  if (elsewhere) return copyHeldElsewhere;
+  return switch (status.phase) {
+    SyncPhase.idle => null,
+    SyncPhase.syncing => previous,
+    SyncPhase.synced => syncedText,
+    SyncPhase.waiting => changesWaitingText(status.pending),
+    SyncPhase.offline => offlineText,
+    SyncPhase.pausedSignIn => pausedSignInText,
+    SyncPhase.pausedPayment => pausedPaymentText,
+    SyncPhase.freshCopyNeeded => resolveConflictsToCatchUp,
+    SyncPhase.refreshing => takingFreshCopy,
+    SyncPhase.elsewhere => copyHeldElsewhere,
+    SyncPhase.failed => copyCouldNotBeOpened,
+  };
+}
+
+/// Whether sync's state is the signed-in user's to see: an account owner,
+/// on a device keeping a copy, or in a tab beside the one keeping it.
+bool watchesSyncStatus(WidgetRef ref) {
+  final session = ref.watch(sessionProvider);
+  if (session is! SignedIn || session.role != Role.accountOwner) return false;
+  return ref.watch(instanceConfigProvider).holdsLocalCopy ||
+      ref.watch(copyHeldElsewhereProvider);
+}
+
+/// Shows the status line above [child] (the signed-in screens).
+class SyncStatusLine extends ConsumerStatefulWidget {
+  const SyncStatusLine({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  ConsumerState<SyncStatusLine> createState() => _SyncStatusLineState();
+}
+
+class _SyncStatusLineState extends ConsumerState<SyncStatusLine> {
+  /// The text shown last, kept while a cycle runs.
+  String? _shown;
+
+  @override
+  Widget build(BuildContext context) {
+    // Sync is not even built without a copy: nothing of the copy's is
+    // touched on a device that keeps none.
+    final watched = watchesSyncStatus(ref);
+    final status = watched ? ref.watch(syncControllerProvider) : null;
+    final elsewhere = watched && ref.watch(copyHeldElsewhereProvider);
+    final text = status == null
+        ? null
+        : syncStatusText(status, elsewhere: elsewhere, previous: _shown);
+    _shown = text;
+    final conflicts = status?.conflicts ?? 0;
+    final shows = text != null || conflicts > 0;
+
+    return Column(
+      children: [
+        if (shows)
+          _Line(
+            text: text,
+            conflicts: conflicts,
+            signIn: !elsewhere && status?.phase == SyncPhase.pausedSignIn,
+          ),
+        Expanded(
+          // Keyed so the screens keep their state as the line comes and goes.
+          key: const ValueKey('localCopy.statusLine.child'),
+          child: MediaQuery.removePadding(
+            context: context,
+            // The line takes the top inset.
+            removeTop: shows,
+            child: widget.child,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Line extends StatelessWidget {
+  const _Line({
+    required this.text,
+    required this.conflicts,
+    required this.signIn,
+  });
+
+  final String? text;
+  final int conflicts;
+  final bool signIn;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = this.text;
+    return Material(
+      key: const Key('localCopy.statusLine'),
+      color: scheme.secondaryContainer,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  container: true,
+                  liveRegion: true,
+                  child: text == null
+                      ? const SizedBox.shrink()
+                      : Text(
+                          text,
+                          key: const Key('localCopy.statusText'),
+                          style: TextStyle(color: scheme.onSecondaryContainer),
+                        ),
+                ),
+              ),
+              if (conflicts > 0)
+                TextButton(
+                  key: const Key('localCopy.conflicts'),
+                  onPressed: () =>
+                      context.push<void>(Routes.settingsDeviceConflicts),
+                  child: Text(conflictsText(conflicts)),
+                ),
+              if (signIn)
+                TextButton(
+                  key: const Key('localCopy.signIn'),
+                  onPressed: () => context.go(Routes.signIn),
+                  child: const Text(signInLabel),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

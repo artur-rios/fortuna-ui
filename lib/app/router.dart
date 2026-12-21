@@ -53,6 +53,8 @@ import '../features/insight/ui/insight_screen.dart';
 import '../features/insight/ui/projections_screen.dart';
 import '../features/labels/ui/labels_screen.dart';
 import '../features/lifecycle/ui/deleted_records_screen.dart';
+import '../features/local_copy/ui/device_screen.dart';
+import '../features/local_copy/ui/sync_status_line.dart';
 import '../features/planning/ui/budgets_screen.dart';
 import '../features/planning/ui/goals_screen.dart';
 import '../features/preferences/ui/settings_screen.dart';
@@ -233,7 +235,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           // data question and its pending-import notice.
           child: SubscriptionNotice(
             location: state.uri.path,
-            child: NavigationShell(location: state.uri.path, child: child),
+            // Sync's state while this device keeps a copy (FR-SY-11).
+            child: SyncStatusLine(
+              child: NavigationShell(location: state.uri.path, child: child),
+            ),
           ),
         ),
         routes: [
@@ -390,6 +395,12 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: Routes.settingsBilling,
             builder: (context, state) => const BillingSettingsScreen(),
+          ),
+          // This device (UC-55). Its conflict list, at
+          // Routes.settingsDeviceConflicts, is registered with its screen.
+          GoRoute(
+            path: Routes.settingsDevice,
+            builder: (context, state) => const DeviceScreen(),
           ),
           GoRoute(
             path: Routes.adminUsers,

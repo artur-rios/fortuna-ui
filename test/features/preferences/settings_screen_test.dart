@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fortuna_ui/core/bindings/core_library.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session.dart';
@@ -52,6 +53,39 @@ class _Subscriptions extends Fake implements BillingRepository {
   );
 }
 
+class _Admission extends Fake implements BillingRepository {
+  _Admission({required this.admits});
+
+  final bool admits;
+
+  @override
+  Future<Result<SubscriptionStatus>> subscription() async => Success(
+    SubscriptionStatus(
+      admitsServer: admits,
+      holdsData: true,
+      cancelsAtPeriodEnd: false,
+      connections: 0,
+      attachmentBytes: 0,
+    ),
+  );
+}
+
+class _Instance extends InstanceConfigController {
+  _Instance(this.config);
+
+  final InstanceConfig config;
+
+  @override
+  InstanceConfig build() => config;
+}
+
+/// An instance in use on a device whose core can run.
+const _withCore = InstanceConfig(
+  address: 'https://fortuna.example',
+  mode: AppMode.connected,
+  coreLibrary: CoreLibraryAvailability.available,
+);
+
 class _SignedInConnected extends SessionController {
   @override
   SessionState build() => const SignedIn(
@@ -90,6 +124,8 @@ Future<ProviderContainer> pumpSettings(
   bool subscribed = false,
   bool signedInThroughHeimdall = false,
   SessionState? session,
+  bool localCopies = false,
+  InstanceConfig? instance,
   List<Override> overrides = const [],
   Result<List<SupportedCurrency>> currencies = const Success([
     SupportedCurrency(code: 'USD', name: 'US Dollar', minorUnitDigits: 2),
@@ -112,6 +148,7 @@ Future<ProviderContainer> pumpSettings(
         (ref) => ServerOffer(
           paymentsEnabled: paymentsNow?.call() ?? paymentsEnabled,
           plans: const [],
+          localCopies: localCopies,
         ),
       ),
       ownSubscriptionProvider.overrideWith(
@@ -130,6 +167,8 @@ Future<ProviderContainer> pumpSettings(
       else if (signedInThroughHeimdall)
         sessionProvider.overrideWith(_SignedInConnected.new),
       currencyRepositoryProvider.overrideWithValue(_Currencies(currencies)),
+      if (instance != null)
+        instanceConfigProvider.overrideWith(() => _Instance(instance)),
       ...overrides,
     ],
   );
@@ -306,5 +345,111 @@ void main() {
         expect(find.byKey(const Key('settings.billing')), findsNothing);
       },
     );
+    testWidgets('GivenEligibleSubscriber_WhenSettingsShown_ThenThisDevice'
+        'Entry (UC-55, FR-SY-01)', (tester) async {
+      await pumpSettings(
+        tester,
+        paymentsEnabled: true,
+        subscribed: true,
+        signedInThroughHeimdall: true,
+        localCopies: true,
+        instance: _withCore,
+        overrides: [
+          billingRepositoryProvider.overrideWithValue(_Admission(admits: true)),
+        ],
+      );
+
+      expect(find.byKey(const Key('settings.device')), findsOneWidget);
+      expect(find.text('This device'), findsOneWidget);
+    });
+
+    testWidgets('GivenNotAdmittedOrNoLocalCopiesOrNoCoreOrLocalMode_When'
+        'SettingsShown_ThenNoEntry (UC-55 AF-03)', (tester) async {
+      final cases = <String, Future<void> Function()>{
+        'not admitted': () => pumpSettings(
+          tester,
+          paymentsEnabled: true,
+          signedInThroughHeimdall: true,
+          localCopies: true,
+          instance: _withCore,
+          overrides: [
+            billingRepositoryProvider.overrideWithValue(
+              _Admission(admits: false),
+            ),
+          ],
+        ),
+        'no local copies': () => pumpSettings(
+          tester,
+          paymentsEnabled: true,
+          signedInThroughHeimdall: true,
+          instance: _withCore,
+          overrides: [
+            billingRepositoryProvider.overrideWithValue(
+              _Admission(admits: true),
+            ),
+          ],
+        ),
+        'no core': () => pumpSettings(
+          tester,
+          paymentsEnabled: true,
+          signedInThroughHeimdall: true,
+          localCopies: true,
+          instance: const InstanceConfig(
+            address: 'https://fortuna.example',
+            mode: AppMode.connected,
+            coreLibrary: CoreLibraryAvailability.absent,
+          ),
+          overrides: [
+            billingRepositoryProvider.overrideWithValue(
+              _Admission(admits: true),
+            ),
+          ],
+        ),
+        'local mode': () => pumpSettings(
+          tester,
+          session: _localOwner,
+          localCopies: true,
+          instance: const InstanceConfig(
+            address: '',
+            mode: AppMode.local,
+            coreLibrary: CoreLibraryAvailability.available,
+          ),
+        ),
+        'administrator': () => pumpSettings(
+          tester,
+          session: _administrator,
+          localCopies: true,
+          instance: _withCore,
+        ),
+      };
+      for (final MapEntry(key: name, value: pump) in cases.entries) {
+        await pump();
+
+        expect(
+          find.byKey(const Key('settings.device')),
+          findsNothing,
+          reason: name,
+        );
+      }
+    });
+
+    testWidgets('GivenCopyHeldNoLongerEligible_WhenSettingsShown_ThenThis'
+        'DeviceEntry (UC-56)', (tester) async {
+      await pumpSettings(
+        tester,
+        signedInThroughHeimdall: true,
+        instance: const InstanceConfig(
+          address: 'https://fortuna.example',
+          mode: AppMode.connected,
+          coreLibrary: CoreLibraryAvailability.available,
+          localCopy: LocalCopyMarker(
+            address: 'https://fortuna.example',
+            subject: 'subject',
+          ),
+        ),
+      );
+
+      expect(find.byKey(const Key('settings.device')), findsOneWidget);
+    });
   });
 }

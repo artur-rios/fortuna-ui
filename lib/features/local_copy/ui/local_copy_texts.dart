@@ -52,3 +52,99 @@ const resolveConflictsToCatchUp =
 const copyBusyTryAgain =
     "This device's copy is busy, so a fresh copy was not taken. Try again in "
     'a moment.';
+
+// ---------------------------------------------------------------------------
+// The fixed copy (Global Constraints).
+
+const serverOnlyLabel = 'Server only';
+
+const keepCopyLabel = 'Keep a copy on this device';
+
+const syncedText = 'Synced';
+
+/// Changes made on this device not yet on the server.
+String changesWaitingText(int count) =>
+    count == 1 ? '1 change waiting' : '$count changes waiting';
+
+const offlineText = 'Offline';
+
+const pausedSignInText = 'Paused — sign in';
+
+const pausedPaymentText = 'Paused — payment';
+
+/// Changes the server refused, waiting for Redo or Discard.
+String conflictsText(int count) =>
+    count == 1 ? '1 conflict' : '$count conflicts';
+
+/// Another tab holds the core (FR-SY-15).
+const copyHeldElsewhere =
+    "Another tab keeps this device's copy. This tab works on the server.";
+
+const takingFreshCopy = 'Taking a fresh copy of your data…';
+
+// ---------------------------------------------------------------------------
+// Text the fixed copy has none for (Task 11), listed for the owner's review.
+
+/// The status line's way to sign in again (FR-SY-07).
+const signInLabel = 'Sign in';
+
+/// The way to the conflict list (UC-59).
+const seeConflictsLabel = 'See conflicts';
+
+/// On the web, the browser keeps this site's storage (FR-SY-02).
+const storageKeptText =
+    "Kept: this browser will not clear this device's copy on its own.";
+
+/// On the web, the browser may clear this site's storage (FR-SY-02).
+const storageNotKeptText =
+    "Not guaranteed: this browser may clear this device's copy when space "
+    'runs low, and with it any changes not yet sent.';
+
+/// The password of this device's own account, whose data is saved first
+/// (UC-55 AF-01).
+const passwordSavesFirst =
+    "This device holds data of its own that hasn't been saved. Enter its "
+    'account name and secret: its data is saved as an archive where you '
+    'choose, then erased to make room for the copy.';
+
+/// The password of this device's own account, whose data is already saved.
+const passwordErasesSettled =
+    'This device holds an account of its own, whose data is already saved. '
+    'Enter its account name and secret to erase it and make room for the '
+    'copy.';
+
+/// On the web: the browser said nothing about the download of [fileName].
+String confirmSaveText(String fileName) =>
+    'Your browser was asked to download $fileName. Check that it is in your '
+    "downloads before going on: it is what you keep of this device's data, "
+    'which is about to be erased.';
+
+String savedConfirmLabel(String fileName) => 'I have saved $fileName';
+
+const notSavedLabel = 'It was not saved';
+
+/// The start finished: the device keeps a complete copy.
+const copyKeptText =
+    'This device keeps a copy of your data, and works in it offline too.';
+
+/// A start that failed with a known end (UC-55 AF-02).
+const startFailedStaysServerOnly = 'This device stays on the server only.';
+
+/// Why *Keep a copy on this device* is not offered (UC-55 AF-03).
+const notOfferedInLocalMode =
+    'In local mode your data already lives on this device. A copy is kept '
+    'of an account on a server.';
+
+const notOfferedUntilVerified =
+    'Keeping a copy needs your sign-in confirmed by the server. Sign in '
+    'again while online.';
+
+const notOfferedWithoutCore =
+    'This device cannot keep a copy: Fortuna has no local database here.';
+
+const notOfferedByServer =
+    'This server does not offer keeping a copy on a device.';
+
+const notOfferedWithoutAdmission =
+    'Keeping a copy on this device needs your account admitted by the '
+    'server: a subscription, or a grant.';

@@ -679,6 +679,35 @@ void main() {
         );
       });
 
+      test('GivenAdministrator_WhenDeviceOpened_ThenSentHome (FR-SY-01, '
+          'FR-AD-03)', () {
+        for (final location in [
+          Routes.settingsDevice,
+          Routes.settingsDeviceConflicts,
+        ]) {
+          expect(
+            redirect(
+              instance: _configured,
+              session: _admin,
+              location: location,
+            ),
+            Routes.admin,
+            reason: location,
+          );
+        }
+      });
+
+      test('GivenOwner_WhenDeviceOpened_ThenAdmitted (UC-55)', () {
+        expect(
+          redirect(
+            instance: _configured,
+            session: _owner,
+            location: Routes.settingsDevice,
+          ),
+          isNull,
+        );
+      });
+
       test('Given an owner '
           'When Settings billing is opened '
           'Then it is admitted', () {

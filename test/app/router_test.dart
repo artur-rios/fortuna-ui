@@ -41,6 +41,9 @@ import 'package:fortuna_ui/features/billing/domain/subscription.dart';
 import 'package:fortuna_ui/features/billing/state/data_move_controller.dart';
 import 'package:fortuna_ui/features/billing/ui/plans_screen.dart';
 import 'package:fortuna_ui/features/insight/ui/projections_screen.dart';
+import 'package:fortuna_ui/features/local_copy/domain/sync_status.dart';
+import 'package:fortuna_ui/features/local_copy/state/sync_controller.dart';
+import 'package:fortuna_ui/features/local_copy/ui/device_screen.dart';
 import 'package:fortuna_ui/features/preferences/data/currency_repository.dart';
 import 'package:fortuna_ui/features/preferences/ui/settings_screen.dart';
 import 'package:fortuna_ui/features/recurring/ui/recurring_screen.dart';
@@ -58,6 +61,8 @@ import '../features/auth/sign_up_controller_test.dart' show inMode;
 import '../features/auth/two_factor_test.dart' show FakeTwoFactor;
 import '../features/billing/support/data_move_rig.dart'
     show FakeBilling, FakeCore, FakeServerImports, serverSubject;
+import '../features/local_copy/support/fake_controllers.dart' show FakeSync;
+import '../support/copy_instance.dart';
 import '../support/fake_document_navigator.dart';
 
 class _Health implements HealthRepository {
@@ -552,6 +557,62 @@ void main() {
       expect(find.text('Instance health'), findsWidgets);
       expect(find.text('Settings'), findsWidgets);
       expect(find.text('Transactions'), findsNothing);
+    });
+  });
+
+  group('Settings → This device and the status line (UC-55, FR-SY-11)', () {
+    testWidgets('GivenOwner_WhenThisDeviceOpened_ThenItsScreenInTheShell', (
+      tester,
+    ) async {
+      final (_, router) = await pumpApp(
+        tester,
+        session: _owner,
+        at: Routes.settingsDevice,
+      );
+
+      expect(locationOf(router), Routes.settingsDevice);
+      expect(find.byType(DeviceScreen), findsOneWidget);
+    });
+
+    testWidgets('GivenAdministrator_WhenDeviceOpened_ThenSentHome', (
+      tester,
+    ) async {
+      final (_, router) = await pumpApp(
+        tester,
+        session: _admin,
+        at: Routes.settingsDevice,
+      );
+
+      expect(locationOf(router), Routes.admin);
+      expect(find.byType(DeviceScreen), findsNothing);
+    });
+
+    testWidgets('GivenNoCopy_WhenShellShown_ThenNoStatusLine (FR-SY-11)', (
+      tester,
+    ) async {
+      await pumpApp(tester, session: _owner, at: Routes.settings);
+
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      expect(find.byKey(const Key('localCopy.statusLine')), findsNothing);
+    });
+
+    testWidgets('GivenCopyHeld_WhenShellShown_ThenStatusLineOverTheScreens '
+        '(FR-SY-11)', (tester) async {
+      await pumpApp(
+        tester,
+        session: _owner,
+        at: Routes.settings,
+        extra: [
+          instanceConfigProvider.overrideWith(() => CopyInstance('owner')),
+          syncControllerProvider.overrideWith(
+            () => FakeSync(const SyncStatus(SyncPhase.synced)),
+          ),
+        ],
+      );
+
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      expect(find.byKey(const Key('localCopy.statusLine')), findsOneWidget);
+      expect(find.text('Synced'), findsOneWidget);
     });
   });
 

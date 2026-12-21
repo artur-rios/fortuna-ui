@@ -858,6 +858,67 @@ void main() {
       expect(rig.data.core.openSessions, 0);
       expect(rig.keys.value, isNull);
     });
+
+    test('GivenPasswordAsked_WhenLeftWhileWaiting_ThenIdleAndCoreLetGo '
+        '(A9)', () async {
+      final rig = _rig();
+      await rig.controller.start();
+      expect(rig.data.core.openSessions, 1);
+
+      rig.controller.leaveIfWaiting();
+      await pumpEventQueue();
+
+      expect(rig.state, isA<StartIdle>());
+      expect(rig.data.core.openSessions, 0);
+    });
+
+    test('GivenWebSaveAsked_WhenLeftWhileWaiting_ThenNothingChanged '
+        '(UC-55 AF-01)', () async {
+      final rig = _rig(saveUnconfirmed: true);
+      await rig.controller.start();
+      final submitted = rig.controller.submitPassword(
+        name: 'Ana',
+        password: 'correct horse',
+      );
+      await rig.data.until((_) => rig.state is StartConfirmSave);
+
+      rig.controller.leaveIfWaiting();
+      await submitted;
+
+      expect(rig.state, isA<StartNothingChanged>());
+      expect(rig.events, isNot(contains('core.erase')));
+      expect(rig.data.core.openSessions, 0);
+    });
+
+    test('GivenOutcomeShown_WhenLeftWhileWaiting_ThenOutcomeKept', () async {
+      final rig = _rig();
+      rig.data.core.openRefusal = const Failure(
+        message: 'Fortuna is open in another tab.',
+        kind: FailureKind.conflict,
+        code: openElsewhereCode,
+      );
+      await rig.controller.start();
+
+      rig.controller.leaveIfWaiting();
+      await pumpEventQueue();
+
+      expect(rig.state, isA<StartFailed>());
+    });
+
+    test('GivenOutcomeShown_WhenCancelled_ThenDismissedToIdle', () async {
+      final rig = _rig();
+      rig.data.core.openRefusal = const Failure(
+        message: 'Fortuna is open in another tab.',
+        kind: FailureKind.conflict,
+        code: openElsewhereCode,
+      );
+      await rig.controller.start();
+      expect(rig.state, isA<StartFailed>());
+
+      rig.controller.cancel();
+
+      expect(rig.state, isA<StartIdle>());
+    });
   });
 
   group('Who may keep a copy (FR-SY-01)', () {

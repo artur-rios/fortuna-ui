@@ -16,6 +16,7 @@ import '../../../core/session/session_controller.dart';
 import '../../../shared/widgets/money_text.dart';
 import '../../billing/data/billing_repository.dart';
 import '../../billing/state/plans_controller.dart';
+import '../../local_copy/state/eligibility.dart';
 import '../../session/ui/sign_out_action.dart';
 import '../state/currency_providers.dart';
 import '../state/preferences_controller.dart';
@@ -64,6 +65,13 @@ class SettingsScreen extends ConsumerWidget {
     // mode, where there is no subscription) on an instance that takes payments.
     final showsBilling =
         owner && paymentsEnabled && session.mode != AppMode.local;
+
+    // FR-SY-01: This device where a copy may be kept, and wherever one is,
+    // so that it can be returned to server only (UC-56).
+    final showsDevice =
+        owner &&
+        (ref.watch(instanceConfigProvider).holdsLocalCopy ||
+            (ref.watch(localCopyEligibilityProvider).value ?? false));
 
     return Scaffold(
       appBar: AppBar(
@@ -209,6 +217,20 @@ class SettingsScreen extends ConsumerWidget {
               subtitle: const Text('Your subscription, its usage and payments'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => context.push<void>(Routes.settingsBilling),
+            ),
+          ],
+
+          if (showsDevice) ...[
+            const Divider(),
+            ListTile(
+              key: const Key('settings.device'),
+              leading: const Icon(Icons.devices_outlined),
+              title: const Text('This device'),
+              subtitle: const Text(
+                'Server only, or a copy of your data kept on this device',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push<void>(Routes.settingsDevice),
             ),
           ],
 

@@ -317,6 +317,13 @@ class StartCopyController extends Notifier<StartCopyState> {
     state = const StartIdle();
   }
 
+  /// The screen asking is left: a question still open is declined (its
+  /// core session let go); work under way and an outcome stay.
+  void leaveIfWaiting() {
+    if (!ref.mounted) return;
+    if (state is StartNeedsPassword || state is StartConfirmSave) cancel();
+  }
+
   /// UC-60 AF-05: on a device that chose to keep a copy and holds none, the
   /// copy is taken for the account signed in, when it is eligible and the
   /// core is empty. A core holding data is left to the user.

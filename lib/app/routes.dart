@@ -171,6 +171,14 @@ abstract final class Routes {
   /// shared, but only by exact match).
   static const settingsBilling = '$settings/billing';
 
+  /// This device: server only, or a copy kept on it (`UC-55`), and the
+  /// copy's sync status. Owners only: [settings] is shared, but only by
+  /// exact match.
+  static const settingsDevice = '$settings/device';
+
+  /// The changes the server refused, waiting for Redo or Discard (`UC-59`).
+  static const settingsDeviceConflicts = '$settingsDevice/conflicts';
+
   // Instance administrator.
   static const admin = '/admin';
 

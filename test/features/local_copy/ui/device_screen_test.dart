@@ -1,0 +1,566 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fortuna_ui/core/bindings/core_library.dart';
+import 'package:fortuna_ui/core/config/instance_config.dart';
+import 'package:fortuna_ui/core/result/result.dart';
+import 'package:fortuna_ui/core/session/session.dart';
+import 'package:fortuna_ui/core/session/session_controller.dart';
+import 'package:fortuna_ui/core/storage/preferences_store.dart';
+import 'package:fortuna_ui/features/billing/data/billing_repository.dart';
+import 'package:fortuna_ui/features/billing/data/data_import_repository.dart';
+import 'package:fortuna_ui/features/billing/domain/plans.dart';
+import 'package:fortuna_ui/features/local_copy/domain/sync_status.dart';
+import 'package:fortuna_ui/features/local_copy/state/device_mode.dart';
+import 'package:fortuna_ui/features/local_copy/state/eligibility.dart';
+import 'package:fortuna_ui/features/local_copy/state/start_copy_controller.dart';
+import 'package:fortuna_ui/features/local_copy/state/sync_controller.dart';
+import 'package:fortuna_ui/features/local_copy/ui/device_screen.dart';
+import 'package:fortuna_ui/features/local_copy/ui/local_copy_texts.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../support/copy_instance.dart';
+import '../support/fake_controllers.dart';
+
+const _owner = SignedIn(
+  role: Role.accountOwner,
+  mode: AppMode.connected,
+  subjectReference: 'subject-1',
+);
+
+const _connected = InstanceConfig(
+  address: copyAddress,
+  mode: AppMode.connected,
+  coreLibrary: CoreLibraryAvailability.available,
+);
+
+class _Instance extends InstanceConfigController {
+  _Instance(this.config);
+
+  final InstanceConfig config;
+
+  @override
+  InstanceConfig build() => config;
+}
+
+class _Screen {
+  _Screen(this.container, this.start, this.sync, this.preferences);
+
+  final ProviderContainer container;
+  final FakeStart start;
+  final FakeSync sync;
+  final InMemoryPreferencesStore preferences;
+
+  Future<DeviceMode> get deviceMode =>
+      container.read(deviceModeProvider.future);
+}
+
+Future<_Screen> _pump(
+  WidgetTester tester, {
+  SessionState session = _owner,
+  InstanceConfig instance = _connected,
+  bool holdsCopy = false,
+  bool eligible = true,
+  ServerOffer? offer = const ServerOffer(
+    paymentsEnabled: true,
+    plans: [],
+    localCopies: true,
+  ),
+  StartCopyState startState = const StartIdle(),
+  SyncStatus status = const SyncStatus(SyncPhase.synced),
+  InMemoryPreferencesStore? preferences,
+}) async {
+  tester.view.physicalSize = const Size(1200, 2400);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+
+  final start = FakeStart(startState);
+  final sync = FakeSync(status);
+  final store = preferences ?? InMemoryPreferencesStore();
+  final container = ProviderContainer(
+    overrides: [
+      sessionProvider.overrideWith(() => FixedSession(session)),
+      instanceConfigProvider.overrideWith(
+        holdsCopy ? CopyInstance.new : () => _Instance(instance),
+      ),
+      preferencesStoreProvider.overrideWithValue(store),
+      localCopyEligibilityProvider.overrideWith((ref) async => eligible),
+      offerProvider.overrideWith((ref) async => offer),
+      startCopyControllerProvider.overrideWith(() => start),
+      syncControllerProvider.overrideWith(() => sync),
+    ],
+  );
+  addTearDown(container.dispose);
+
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: const MaterialApp(home: DeviceScreen()),
+    ),
+  );
+  // Not settled: a start under way spins for as long as it is shown. Two
+  // frames take in the eligibility and the offer.
+  await tester.pump();
+  await tester.pump();
+  return _Screen(container, start, sync, store);
+}
+
+Finder _key(String name) => find.byKey(Key('localCopy.$name'));
+
+RadioGroup<DeviceMode> _modes(WidgetTester tester) =>
+    tester.widget<RadioGroup<DeviceMode>>(
+      find.descendant(
+        of: _key('mode'),
+        matching: find.byType(RadioGroup<DeviceMode>),
+      ),
+    );
+
+void main() {
+  group('Settings → This device (UC-55, FR-SY-01, FR-SY-02)', () {
+    testWidgets('GivenServerOnly_WhenKeepCopyChosen_ThenStartRunsAndSteps'
+        'Shown (UC-55 main flow)', (tester) async {
+      final screen = await _pump(tester);
+      screen.start.onStart = (start) =>
+          start.become(const StartWorking(StartStep.checking));
+
+      expect(_key('mode'), findsOneWidget);
+      expect(find.text('Server only'), findsOneWidget);
+      expect(find.text('Keep a copy on this device'), findsOneWidget);
+      expect(_modes(tester).groupValue, DeviceMode.serverOnly);
+
+      await tester.tap(_key('mode.keepCopy'));
+      await tester.pump();
+
+      expect(screen.start.calls, ['start']);
+      expect(_key('step'), findsOneWidget);
+      expect(find.text("Checking this device's data…"), findsOneWidget);
+      expect(_modes(tester).groupValue, DeviceMode.keepCopy);
+
+      screen.start.become(const StartWorking(StartStep.downloading));
+      await tester.pump();
+
+      expect(find.text('Downloading your data…'), findsOneWidget);
+      expect(find.text("Checking this device's data…"), findsNothing);
+    });
+
+    testWidgets('GivenEachStep_WhenWorking_ThenItsOwnText (UC-55 step 4)', (
+      tester,
+    ) async {
+      final screen = await _pump(tester);
+
+      for (final step in StartStep.values) {
+        screen.start.become(StartWorking(step));
+        await tester.pump();
+
+        expect(
+          tester.widget<Text>(_key('step')).data,
+          step.label,
+          reason: step.name,
+        );
+      }
+    });
+
+    testWidgets('GivenStartUnderWay_WhenShown_ThenChoiceCannotChange', (
+      tester,
+    ) async {
+      final screen = await _pump(
+        tester,
+        startState: const StartWorking(StartStep.downloading),
+      );
+
+      await tester.tap(_key('mode.serverOnly'));
+      await tester.pump();
+
+      expect(screen.start.calls, isEmpty);
+      expect(_modes(tester).groupValue, DeviceMode.keepCopy);
+    });
+
+    testWidgets('GivenWebStorageRefused_WhenStarting_ThenSaysNotKeptAndGoesOn '
+        '(FR-SY-02)', (tester) async {
+      final screen = await _pump(
+        tester,
+        startState: const StartWorking(
+          StartStep.makingServerCopy,
+          storagePersistent: false,
+        ),
+      );
+
+      expect(tester.widget<Text>(_key('storage')).data, storageNotKeptText);
+      expect(find.text(StartStep.makingServerCopy.label), findsOneWidget);
+
+      screen.start.become(
+        const StartWorking(StartStep.downloading, storagePersistent: false),
+      );
+      await tester.pump();
+
+      expect(find.text(StartStep.downloading.label), findsOneWidget);
+      expect(tester.widget<Text>(_key('storage')).data, storageNotKeptText);
+    });
+
+    testWidgets('GivenWebStorageGranted_WhenStarting_ThenSaysKept (FR-SY-02)', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        startState: const StartWorking(
+          StartStep.downloading,
+          storagePersistent: true,
+        ),
+      );
+
+      expect(tester.widget<Text>(_key('storage')).data, storageKeptText);
+    });
+
+    testWidgets('GivenNoBrowserAnswer_WhenStarting_ThenNothingAboutStorage', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        startState: const StartWorking(StartStep.downloading),
+      );
+
+      expect(_key('storage'), findsNothing);
+    });
+
+    testWidgets('GivenCoreHoldsUnsettledData_WhenStarting_ThenPasswordForm'
+        'SaysSavedFirst (UC-55 AF-01)', (tester) async {
+      final screen = await _pump(tester);
+      screen.start.onStart = (start) =>
+          start.become(const StartNeedsPassword(saveFirst: true));
+
+      await tester.tap(_key('mode.keepCopy'));
+      await tester.pump();
+
+      expect(_key('passwordForm'), findsOneWidget);
+      expect(tester.widget<Text>(_key('savedFirst')).data, passwordSavesFirst);
+      expect(_key('name'), findsOneWidget);
+      expect(_key('password'), findsOneWidget);
+    });
+
+    testWidgets('GivenCoreHoldsSettledData_WhenPasswordAsked_ThenNothingSaid'
+        'AboutSaving (UC-55 AF-01)', (tester) async {
+      await _pump(
+        tester,
+        startState: const StartNeedsPassword(saveFirst: false),
+      );
+
+      expect(_key('savedFirst'), findsNothing);
+      expect(find.text(passwordErasesSettled), findsOneWidget);
+    });
+
+    testWidgets('GivenPasswordForm_WhenSubmitted_ThenNameAndPasswordSent', (
+      tester,
+    ) async {
+      final screen = await _pump(
+        tester,
+        startState: const StartNeedsPassword(saveFirst: true),
+      );
+
+      await tester.enterText(_key('name'), 'Ana');
+      await tester.enterText(_key('password'), 'correct horse');
+      await tester.tap(_key('submit'));
+      await tester.pump();
+
+      expect(screen.start.calls, ['submit:Ana:correct horse']);
+    });
+
+    testWidgets('GivenWrongPassword_WhenAnswered_ThenTheCoresWordsUnderThe'
+        'Form', (tester) async {
+      await _pump(
+        tester,
+        startState: const StartNeedsPassword(
+          saveFirst: false,
+          error: 'The name or the secret is not right.',
+        ),
+      );
+
+      expect(
+        tester.widget<Text>(_key('error')).data,
+        'The name or the secret is not right.',
+      );
+      expect(_key('passwordForm'), findsOneWidget);
+    });
+
+    testWidgets('GivenPasswordForm_WhenCancelled_ThenStartCancelled', (
+      tester,
+    ) async {
+      final screen = await _pump(
+        tester,
+        startState: const StartNeedsPassword(saveFirst: false),
+      );
+
+      await tester.tap(_key('cancel'));
+      await tester.pump();
+
+      expect(screen.start.calls, ['cancel']);
+      expect(_key('passwordForm'), findsNothing);
+    });
+
+    testWidgets('GivenWebSaveUnconfirmed_WhenAsked_ThenTheSaveQuestionAnd'
+        'ItsAnswers (UC-55 AF-01, FR-BL-15)', (tester) async {
+      final screen = await _pump(
+        tester,
+        startState: const StartConfirmSave('fortuna-this-device-data.zip'),
+      );
+
+      expect(_key('confirmSave'), findsOneWidget);
+      expect(
+        find.text(confirmSaveText('fortuna-this-device-data.zip')),
+        findsOneWidget,
+      );
+
+      await tester.tap(_key('savedConfirm'));
+      await tester.tap(_key('savedDecline'));
+      await tester.pump();
+
+      expect(screen.start.calls, ['confirmSaved', 'declineSaved']);
+    });
+
+    testWidgets('GivenNothingChanged_WhenShown_ThenTheReasonAndDismissed'
+        'ToIdle', (tester) async {
+      final screen = await _pump(
+        tester,
+        startState: const StartNothingChanged(
+          'fortuna-this-device-data.zip was not saved.',
+        ),
+      );
+
+      expect(
+        tester.widget<Text>(_key('nothingChanged')).data,
+        'fortuna-this-device-data.zip was not saved.',
+      );
+
+      await tester.tap(_key('dismiss'));
+      await tester.pump();
+
+      expect(screen.start.calls, ['cancel']);
+      expect(_key('nothingChanged'), findsNothing);
+      expect(_modes(tester).groupValue, DeviceMode.serverOnly);
+    });
+
+    testWidgets('GivenStartFailed_WhenShown_ThenTheMessageServerOnlyAnd'
+        'Dismissed (UC-55 AF-02)', (tester) async {
+      final screen = await _pump(
+        tester,
+        startState: const StartFailed(
+          Failure(
+            message: 'The server could not be reached.',
+            kind: FailureKind.unreachable,
+          ),
+        ),
+      );
+
+      expect(
+        tester.widget<Text>(_key('failed')).data,
+        'The server could not be reached.',
+      );
+      expect(find.text(startFailedStaysServerOnly), findsOneWidget);
+
+      await tester.tap(_key('dismiss'));
+      await tester.pump();
+
+      expect(screen.start.calls, ['cancel']);
+      expect(_key('failed'), findsNothing);
+    });
+
+    testWidgets('GivenStartWhoseEndIsUnknown_WhenFailed_ThenNotSaidServer'
+        'Only', (tester) async {
+      await _pump(
+        tester,
+        startState: const StartFailed(
+          Failure(
+            message: copyStartNotFinished,
+            kind: FailureKind.unreachable,
+            code: importOutcomeUnknownCode,
+          ),
+        ),
+      );
+
+      expect(tester.widget<Text>(_key('failed')).data, copyStartNotFinished);
+      expect(find.text(startFailedStaysServerOnly), findsNothing);
+    });
+
+    testWidgets('GivenStartDone_WhenShown_ThenSaidAndDismissedToIdle', (
+      tester,
+    ) async {
+      final screen = await _pump(
+        tester,
+        holdsCopy: true,
+        startState: const StartDone(),
+      );
+
+      expect(find.text(copyKeptText), findsOneWidget);
+
+      await tester.tap(_key('dismiss'));
+      await tester.pump();
+
+      expect(screen.start.calls, ['cancel']);
+      expect(_key('done'), findsNothing);
+      expect(_modes(tester).groupValue, DeviceMode.keepCopy);
+    });
+
+    for (final (name, question) in [
+      ('PasswordAsked', const StartNeedsPassword(saveFirst: true)),
+      ('WebSaveAsked', const StartConfirmSave('a.zip')),
+    ]) {
+      testWidgets('Given${name}_WhenScreenLeft_ThenStartCancelled (A9: the '
+          "core's session is let go)", (tester) async {
+        final screen = await _pump(tester, startState: question);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: screen.container,
+            child: const MaterialApp(home: Text('elsewhere')),
+          ),
+        );
+        await tester.pump();
+
+        expect(screen.start.calls, ['cancel']);
+      });
+    }
+
+    for (final (name, state) in [
+      ('Working', const StartWorking(StartStep.downloading)),
+      (
+        'Failed',
+        const StartFailed(
+          Failure(message: 'No.', kind: FailureKind.unreachable),
+        ),
+      ),
+      ('Done', const StartDone()),
+    ]) {
+      testWidgets('Given${name}_WhenScreenLeft_ThenNotCancelled', (
+        tester,
+      ) async {
+        final screen = await _pump(tester, startState: state);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: screen.container,
+            child: const MaterialApp(home: Text('elsewhere')),
+          ),
+        );
+        await tester.pump();
+
+        expect(screen.start.calls, isEmpty);
+      });
+    }
+
+    testWidgets('GivenCopyHeld_WhenShown_ThenKeepSelectedWithTheStatusAnd'
+        'SeeConflicts (FR-SY-11, UC-59)', (tester) async {
+      final screen = await _pump(
+        tester,
+        holdsCopy: true,
+        eligible: false,
+        status: const SyncStatus(SyncPhase.waiting, pending: 3, conflicts: 2),
+      );
+
+      expect(_modes(tester).groupValue, DeviceMode.keepCopy);
+      expect(tester.widget<Text>(_key('status')).data, '3 changes waiting');
+      expect(find.text('2 conflicts'), findsOneWidget);
+      expect(_key('seeConflicts'), findsOneWidget);
+      expect(find.text('See conflicts'), findsOneWidget);
+
+      screen.sync.become(const SyncStatus(SyncPhase.synced));
+      await tester.pump();
+
+      expect(tester.widget<Text>(_key('status')).data, 'Synced');
+      expect(_key('seeConflicts'), findsNothing);
+    });
+
+    testWidgets('GivenNoCopy_WhenShown_ThenNoStatus', (tester) async {
+      await _pump(tester);
+
+      expect(_key('status'), findsNothing);
+      expect(_key('seeConflicts'), findsNothing);
+    });
+
+    group('Not offered, and no copy (UC-55 AF-03)', () {
+      for (final (name, session, instance, offer, why) in [
+        (
+          'LocalMode',
+          const SignedIn(
+            role: Role.accountOwner,
+            mode: AppMode.local,
+            subjectReference: 'local',
+          ),
+          const InstanceConfig(
+            address: '',
+            mode: AppMode.local,
+            coreLibrary: CoreLibraryAvailability.available,
+          ),
+          const ServerOffer(
+            paymentsEnabled: true,
+            plans: [],
+            localCopies: true,
+          ),
+          notOfferedInLocalMode,
+        ),
+        (
+          'SessionNotVerified',
+          const SignedIn(
+            role: Role.accountOwner,
+            mode: AppMode.connected,
+            subjectReference: 'subject-1',
+            server: ServerSession.unverified,
+          ),
+          _connected,
+          const ServerOffer(
+            paymentsEnabled: true,
+            plans: [],
+            localCopies: true,
+          ),
+          notOfferedUntilVerified,
+        ),
+        (
+          'NoCore',
+          _owner,
+          const InstanceConfig(
+            address: copyAddress,
+            mode: AppMode.connected,
+            coreLibrary: CoreLibraryAvailability.absent,
+          ),
+          const ServerOffer(
+            paymentsEnabled: true,
+            plans: [],
+            localCopies: true,
+          ),
+          notOfferedWithoutCore,
+        ),
+        (
+          'NoLocalCopies',
+          _owner,
+          _connected,
+          const ServerOffer(paymentsEnabled: true, plans: []),
+          notOfferedByServer,
+        ),
+        (
+          'NotAdmitted',
+          _owner,
+          _connected,
+          const ServerOffer(
+            paymentsEnabled: true,
+            plans: [],
+            localCopies: true,
+          ),
+          notOfferedWithoutAdmission,
+        ),
+      ]) {
+        testWidgets('Given${name}_WhenShown_ThenSaysWhyAndOffersNoChoice', (
+          tester,
+        ) async {
+          await _pump(
+            tester,
+            session: session,
+            instance: instance,
+            offer: offer,
+            eligible: false,
+          );
+
+          expect(tester.widget<Text>(_key('notOffered')).data, why);
+          expect(_key('mode'), findsNothing);
+          expect(find.text('Keep a copy on this device'), findsNothing);
+        });
+      }
+    });
+  });
+}
