@@ -13,6 +13,7 @@ import 'package:fortuna_ui/core/network/api_client.dart';
 import 'package:fortuna_ui/core/network/copy_transport.dart';
 import 'package:fortuna_ui/core/network/local_copy_access.dart';
 import 'package:fortuna_ui/core/result/result.dart';
+import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/core/storage/device_key_store.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
@@ -640,4 +641,40 @@ void main() {
       expect(dio.options.baseUrl, _address);
     });
   });
+
+  group('serverSessionVerifiedProvider', () {
+    SignedIn signedIn(ServerSession server) => SignedIn(
+      role: Role.accountOwner,
+      mode: AppMode.connected,
+      subjectReference: 's1',
+      server: server,
+    );
+
+    bool verifiedWith(SessionState session) {
+      final c = ProviderContainer(
+        overrides: [sessionProvider.overrideWith(() => _FixedSession(session))],
+      );
+      addTearDown(c.dispose);
+      return c.read(serverSessionVerifiedProvider);
+    }
+
+    test('GivenUnverifiedSession_WhenAsked_ThenNotVerified', () {
+      expect(verifiedWith(signedIn(ServerSession.unverified)), isFalse);
+      expect(verifiedWith(signedIn(ServerSession.ended)), isFalse);
+      expect(verifiedWith(const SignedOut()), isFalse);
+    });
+
+    test('GivenVerifiedSession_WhenAsked_ThenVerified', () {
+      expect(verifiedWith(signedIn(ServerSession.verified)), isTrue);
+    });
+  });
+}
+
+class _FixedSession extends SessionController {
+  _FixedSession(this._session);
+
+  final SessionState _session;
+
+  @override
+  SessionState build() => _session;
 }

@@ -8,6 +8,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
 
+import '../config/instance_config.dart';
 import '../storage/token_store.dart';
 import 'session.dart';
 import 'session_teardown.dart';
@@ -51,6 +52,43 @@ class SessionController extends Notifier<SessionState> {
   @override
   SessionState build() => const SignedOut();
 
+  /// The copy's session, set aside while a sign-in attempt replaces it, so a
+  /// failed attempt gives it back (FR-SY-06).
+  SignedIn? _aside;
+
+  /// The copy's session in [candidate], where this device holds a copy and
+  /// [candidate] is the copy's own subject's.
+  SignedIn? _copySession(SessionState candidate) {
+    final copy = ref.read(instanceConfigProvider);
+    if (!copy.holdsLocalCopy || candidate is! SignedIn) return null;
+    return candidate.subjectReference == copy.localCopy!.subject
+        ? candidate
+        : null;
+  }
+
+  void _setAside() {
+    final copy = _copySession(state);
+    if (copy != null) _aside = copy;
+  }
+
+  /// Opens the copy's session without a granted token: restored as unverified
+  /// or ended, or verified again. With [clearToken] the stored token goes.
+  Future<void> openCopySession(
+    SignedIn session, {
+    bool clearToken = false,
+  }) async {
+    if (clearToken) await _clearToken();
+    state = session;
+  }
+
+  Future<void> _clearToken() async {
+    try {
+      await ref.read(tokenStoreProvider).clear();
+    } on Object {
+      // The session ends regardless, as in [rejectedByApi].
+    }
+  }
+
   /// Restores a session at start-up (`UC-11`).
   ///
   /// [verify] asks the API whether the stored token is still good. The session
@@ -78,10 +116,16 @@ class SessionController extends Notifier<SessionState> {
   }
 
   /// Records that credentials have been submitted.
-  void beginAuthentication() => state = const Authenticating();
+  void beginAuthentication() {
+    _setAside();
+    state = const Authenticating();
+  }
 
   /// Records that the API answered with a two-factor challenge (`UC-04`).
-  void challenge(ChallengePending pending) => state = pending;
+  void challenge(ChallengePending pending) {
+    _setAside();
+    state = pending;
+  }
 
   /// Returns to signed out from an authentication that did not complete.
   ///
@@ -89,12 +133,19 @@ class SessionController extends Notifier<SessionState> {
   /// challenge (`UC-04 AF-03`). Named for what it means rather than reusing
   /// [signOut], which tears down caches and view state that a failed sign-in
   /// never built.
-  void challengeAbandoned({String? reason}) =>
-      state = SignedOut(reason: reason);
+  ///
+  /// Where a copy's session was set aside, it comes back instead: a failed
+  /// sign-in does not end the copy's offline session (FR-SY-06).
+  void challengeAbandoned({String? reason}) {
+    final aside = _aside;
+    _aside = null;
+    state = aside ?? SignedOut(reason: reason);
+  }
 
   /// Grants a session and persists its token.
   Future<void> grant({required String token, required SignedIn session}) async {
     await ref.read(tokenStoreProvider).write(token);
+    _aside = null;
     state = session;
   }
 
@@ -114,6 +165,7 @@ class SessionController extends Notifier<SessionState> {
     }
 
     await ref.read(sessionTeardownProvider).runAll();
+    _aside = null;
     state = const SignedOut();
     return const SignedOutCleanly();
   }
@@ -132,10 +184,20 @@ class SessionController extends Notifier<SessionState> {
   Future<void> rejectedByApi({
     String reason = 'Your session expired. Please sign in again.',
   }) async {
-    try {
-      await ref.read(tokenStoreProvider).clear();
-    } on Object {
-      // Deliberately swallowed: see above. The session ends regardless.
+    await _clearToken();
+
+    // A copy outlives the server session (FR-SY-07): the token goes and the
+    // session ends on the server's side only, with nothing torn down. While a
+    // sign-in attempt holds the copy's session aside, that one ends instead.
+    final copy = _copySession(state);
+    if (copy != null) {
+      state = copy.copyWith(server: ServerSession.ended);
+      return;
+    }
+    final aside = _aside;
+    if (aside != null && state is! SignedIn) {
+      _aside = aside.copyWith(server: ServerSession.ended);
+      return;
     }
 
     await ref.read(sessionTeardownProvider).runAll();

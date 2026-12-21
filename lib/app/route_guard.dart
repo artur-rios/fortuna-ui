@@ -105,6 +105,13 @@ String? resolveRedirect({
 
   final signedIn = session as SignedIn;
 
+  // A copy stays open while the server session is unverified or ended; signing
+  // in again is how it is verified, so the sign-in screens stay reachable.
+  if (signedIn.server != ServerSession.verified &&
+      (location == Routes.signIn || location == Routes.twoFactor)) {
+    return null;
+  }
+
   // An authenticated user has no business on the anonymous routes — but if they
   // arrived carrying a remembered destination, that is where they were going.
   if (Routes.anonymous.contains(location)) {

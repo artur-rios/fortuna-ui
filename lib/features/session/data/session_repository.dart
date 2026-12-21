@@ -9,6 +9,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fortuna_api_client/api.dart';
 
+import '../../../core/config/instance_config.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/result/result.dart';
 
@@ -78,7 +79,16 @@ class HttpSessionRepository implements SessionRepository {
 
 /// The repository the application uses, built on the shared client.
 ///
+/// Where the device holds a copy, the session is the server's to vouch for and
+/// the shared client would answer from the copy, so it goes to the server.
+///
 /// Overridden in tests with a fake, which is the seam `FR-DA-01` exists for.
-final sessionRepositoryProvider = Provider<SessionRepository>(
-  (ref) => HttpSessionRepository.fromDio(ref.watch(dioProvider)),
-);
+final sessionRepositoryProvider = Provider<SessionRepository>((ref) {
+  final copy = ref.watch(
+    instanceConfigProvider.select((instance) => instance.holdsLocalCopy),
+  );
+
+  return HttpSessionRepository.fromDio(
+    ref.watch(copy ? serverDioProvider : dioProvider),
+  );
+});

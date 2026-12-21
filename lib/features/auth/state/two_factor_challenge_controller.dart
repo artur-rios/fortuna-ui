@@ -13,6 +13,7 @@ import '../../../core/result/result.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
 import '../../../core/time/clock.dart';
+import '../../local_copy/ui/local_copy_texts.dart';
 import '../data/credentials_repository.dart';
 import 'sign_in_controller.dart';
 
@@ -56,6 +57,15 @@ final class ChallengeInvalid extends ChallengeFormState {
 @immutable
 final class ChallengeRefused extends ChallengeFormState {
   const ChallengeRefused(this.reason);
+
+  final String reason;
+}
+
+/// The account that answered is not the one whose copy this device keeps
+/// (UC-60 AF-04): the sign-in is held, not granted.
+@immutable
+final class ChallengeHeldByCopy extends ChallengeFormState {
+  const ChallengeHeldByCopy([this.reason = signInHeldByCopy]);
 
   final String reason;
 }
@@ -128,7 +138,9 @@ class TwoFactorChallengeController extends Notifier<ChallengeFormState> {
         // Step 5: the session replaces the challenge, which is thereby
         // discarded, and the guard routes onward.
         if (!await grantSession(ref, value.token) && ref.mounted) {
-          state = const ChallengeRefused(unreadableSession);
+          state = isHeldByCopy(ref, value.token)
+              ? const ChallengeHeldByCopy()
+              : const ChallengeRefused(unreadableSession);
         }
     }
   }

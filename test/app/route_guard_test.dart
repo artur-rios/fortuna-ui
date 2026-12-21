@@ -714,4 +714,51 @@ void main() {
       });
     });
   });
+
+  group('resolveRedirect with a server session that is not verified', () {
+    SignedIn owner(ServerSession server) => SignedIn(
+      role: Role.accountOwner,
+      mode: AppMode.connected,
+      subjectReference: 'subject-1',
+      server: server,
+    );
+
+    test('GivenEndedServerSession_WhenSignInOpened_ThenAdmitted', () {
+      for (final server in [ServerSession.ended, ServerSession.unverified]) {
+        for (final location in [Routes.signIn, Routes.twoFactor]) {
+          expect(
+            redirect(
+              instance: _configured,
+              session: owner(server),
+              location: location,
+            ),
+            isNull,
+            reason: '$server $location',
+          );
+        }
+      }
+    });
+
+    test('GivenVerified_WhenSignInOpened_ThenSentHome', () {
+      expect(
+        redirect(
+          instance: _configured,
+          session: owner(ServerSession.verified),
+          location: Routes.signIn,
+        ),
+        Routes.home,
+      );
+    });
+
+    test('GivenEndedServerSession_WhenAProtectedRouteOpened_ThenAdmitted', () {
+      expect(
+        redirect(
+          instance: _configured,
+          session: owner(ServerSession.ended),
+          location: Routes.home,
+        ),
+        isNull,
+      );
+    });
+  });
 }

@@ -92,7 +92,17 @@ class SessionRestoreController extends Notifier<SessionRestoreState> {
 
     // AF-01. No token is the ordinary case on a first run, and is not a
     // failure — the router sends them to sign in.
+    final instance = ref.read(instanceConfigProvider);
+    final marker = instance.holdsLocalCopy ? instance.localCopy : null;
+
     if (token == null || token.isEmpty) {
+      // A copy stays open without a token: its session is the server's
+      // having ended, and signing in again verifies it (FR-SY-06).
+      if (marker != null) {
+        await ref
+            .read(sessionProvider.notifier)
+            .openCopySession(_copySession(marker, ServerSession.ended));
+      }
       state = const SessionRestoreComplete();
       return;
     }
@@ -115,6 +125,10 @@ class SessionRestoreController extends Notifier<SessionRestoreState> {
       return;
     }
 
+    // The copy's own subject holds the token (FR-SY-06): what the server
+    // cannot say leaves the copy open instead of keeping the user out.
+    final ofCopy = marker != null && claims?.subject == marker.subject;
+
     final result = await ref
         .read(sessionRepositoryProvider)
         .verifyCurrentToken();
@@ -135,6 +149,26 @@ class SessionRestoreController extends Notifier<SessionRestoreState> {
                 mode: mode,
                 subjectReference: claims?.subject ?? localSubjectReference,
               ),
+            );
+        state = const SessionRestoreComplete();
+
+      case Failure<VerifiedProfile>(:final kind)
+          when ofCopy && _isUnconfirmed(kind):
+        await ref
+            .read(sessionProvider.notifier)
+            .openCopySession(_copySession(marker, ServerSession.unverified));
+        state = const SessionRestoreComplete();
+
+      // FR-SY-07: the server refused the token, the copy stays.
+      case Failure<VerifiedProfile>(:final kind)
+          when ofCopy &&
+              (kind == FailureKind.unauthenticated ||
+                  kind == FailureKind.forbidden):
+        await ref
+            .read(sessionProvider.notifier)
+            .openCopySession(
+              _copySession(marker, ServerSession.ended),
+              clearToken: true,
             );
         state = const SessionRestoreComplete();
 
@@ -190,5 +224,55 @@ class SessionRestoreController extends Notifier<SessionRestoreState> {
         .read(sessionProvider.notifier)
         .rejectedByApi(reason: reason ?? 'Please sign in again.');
     state = const SessionRestoreComplete();
+  }
+
+  static bool _isUnconfirmed(FailureKind kind) =>
+      kind == FailureKind.unreachable || kind == FailureKind.serverError;
+
+  /// The copy owner's session, as the account owner (the marker names no role).
+  SignedIn _copySession(LocalCopyMarker marker, ServerSession server) =>
+      SignedIn(
+        role: Role.accountOwner,
+        mode: ref.read(instanceConfigProvider).mode,
+        subjectReference: marker.subject,
+        server: server,
+      );
+
+  /// Asks the server again about a session that is [ServerSession.unverified]:
+  /// accepted makes it verified, refused ends it, and anything else leaves it.
+  Future<void> reverify() async {
+    final session = ref.read(sessionProvider);
+    if (session is! SignedIn || session.server != ServerSession.unverified) {
+      return;
+    }
+
+    final result = await ref
+        .read(sessionRepositoryProvider)
+        .verifyCurrentToken();
+    if (!ref.mounted) return;
+
+    // The session may have moved on while the server was asked.
+    final current = ref.read(sessionProvider);
+    if (current is! SignedIn || current.server != ServerSession.unverified) {
+      return;
+    }
+
+    switch (result) {
+      case Success<VerifiedProfile>():
+        await ref
+            .read(sessionProvider.notifier)
+            .openCopySession(current.copyWith(server: ServerSession.verified));
+      case Failure<VerifiedProfile>(:final kind)
+          when kind == FailureKind.unauthenticated ||
+              kind == FailureKind.forbidden:
+        await ref
+            .read(sessionProvider.notifier)
+            .openCopySession(
+              current.copyWith(server: ServerSession.ended),
+              clearToken: true,
+            );
+      case Failure<VerifiedProfile>():
+        break;
+    }
   }
 }

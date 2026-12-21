@@ -1,8 +1,12 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fortuna_ui/core/config/instance_config.dart';
+import 'package:fortuna_ui/core/network/api_client.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/features/session/data/session_repository.dart';
 
 import '../../../support/api_stub.dart';
+import '../../../support/copy_instance.dart';
 
 void main() {
   group('HttpSessionRepository.verifyCurrentToken', () {
@@ -111,6 +115,41 @@ void main() {
             kind: FailureKind.unreachable,
           ),
         );
+      },
+    );
+  });
+
+  group('sessionRepositoryProvider', () {
+    Future<(ApiStub, ApiStub)> verifyWith({required bool copy}) async {
+      final shared = ApiStub.data({'id': 'u1'});
+      final server = ApiStub.data({'id': 'u1'});
+      final container = ProviderContainer(
+        overrides: [
+          if (copy) instanceConfigProvider.overrideWith(CopyInstance.new),
+          dioProvider.overrideWithValue(shared.dio),
+          serverDioProvider.overrideWithValue(server.dio),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(sessionRepositoryProvider).verifyCurrentToken();
+      return (shared, server);
+    }
+
+    test('GivenCopy_WhenSessionVerified_ThenAskedOfTheServer', () async {
+      final (shared, server) = await verifyWith(copy: true);
+
+      expect(server.request.path, '/api/me');
+      expect(shared.requests, isEmpty);
+    });
+
+    test(
+      'GivenNoCopy_WhenSessionVerified_ThenAskedThroughTheSharedClient',
+      () async {
+        final (shared, server) = await verifyWith(copy: false);
+
+        expect(shared.request.path, '/api/me');
+        expect(server.requests, isEmpty);
       },
     );
   });

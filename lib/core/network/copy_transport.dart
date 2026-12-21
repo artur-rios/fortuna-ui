@@ -43,10 +43,13 @@ class LocalWriteSignal extends Notifier<int> {
 /// Whether the server session is verified, so the server may be asked for
 /// what the device lacks.
 ///
-/// Until the session tells a verified server session from a stored one, a
-/// signed-in session counts as the server's.
+/// True only for a signed-in session the server has verified: an unverified
+/// or ended one (a copy held offline) leaves the server alone.
 final serverSessionVerifiedProvider = Provider<bool>(
-  (ref) => ref.watch(sessionProvider) is SignedIn,
+  (ref) => switch (ref.watch(sessionProvider)) {
+    SignedIn(:final server) => server == ServerSession.verified,
+    _ => false,
+  },
 );
 
 /// The adapter that carries a copy's server-bound requests; a test stands in.
