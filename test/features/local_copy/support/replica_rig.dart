@@ -1,0 +1,557 @@
+/// In-memory stand-ins for the copy's core and the server's sync routes, for
+/// the sync cycle's tests.
+///
+/// [FakeReplica] models what the cycle depends on in the core's replica store
+/// (`native/fortuna-core/src/persistence/replica_store.rs` and
+/// `replica_store/conflicts.rs`):
+/// - `settle` applies the settlement in the core's order (superseded,
+///   records, versions of the target and unsuperseded assigned ids only,
+///   purged, dropped assigned ids) and removes the entry; an unknown sequence
+///   is a 404;
+/// - `refuse` moves the entry and every later entry naming one of the moved
+///   entries' records (transitively) to the conflicts, puts their records in
+///   `toRefresh` and answers them, sorted;
+/// - `applyRecords` answers 409 `outbox-not-empty` when a pending entry names
+///   one of the ids, and applies nothing; otherwise applies verbatim and
+///   removes the ids from `toRefresh`;
+/// - `applyChanges` answers 409 `outbox-not-empty` while any entry is pending;
+///   otherwise applies verbatim and stores the page's cursor.
+library;
+
+import 'dart:collection';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:fortuna_ui/core/result/result.dart';
+import 'package:fortuna_ui/features/local_copy/data/replica_repository.dart';
+import 'package:fortuna_ui/features/local_copy/data/sync_server_repository.dart';
+import 'package:fortuna_ui/features/local_copy/domain/replica.dart';
+
+const outboxNotEmpty = 'outbox-not-empty';
+const coreUnreachableMessage = "This device's copy could not be opened.";
+
+/// A change of the feed or of `/api/sync/records` (contract section 3).
+Map<String, Object?> upsert(
+  String id,
+  int version, {
+  String resource = 'transactions',
+  Map<String, Object?>? record,
+}) => {
+  'sequence': version,
+  'resource': resource,
+  'id': id,
+  'kind': 'upsert',
+  'version': version,
+  'record': record ?? {'id': id, 'v': version},
+};
+
+Map<String, Object?> purge(String id, int sequence) => {
+  'sequence': sequence,
+  'resource': 'transactions',
+  'id': id,
+  'kind': 'purge',
+  'version': sequence,
+  'record': null,
+};
+
+/// What `/api/sync/records` answers for an id the account doesn't have.
+Map<String, Object?> unknownRecord(String id) => {
+  'sequence': 0,
+  'resource': null,
+  'id': id,
+  'kind': 'purge',
+  'version': 0,
+  'record': null,
+};
+
+Map<String, Object?> feedPage(
+  List<Map<String, Object?>> changes, {
+  required String cursor,
+  bool hasMore = false,
+}) => {
+  'changes': changes,
+  'rates': const <Object?>[],
+  'cursor': cursor,
+  'hasMore': hasMore,
+};
+
+Failure<T> failure<T>(FailureKind kind, {String? code, String message = 'x'}) =>
+    Failure<T>(message: message, kind: kind, code: code);
+
+/// Both fakes, writing to one log so a test can read the order of calls.
+class ReplicaRig {
+  ReplicaRig() {
+    replica = FakeReplica(log);
+    server = FakeSyncServer(log);
+  }
+
+  final List<String> log = [];
+  late final FakeReplica replica;
+  late final FakeSyncServer server;
+
+  /// The calls whose log line starts with one of [prefixes], in order.
+  List<String> only(List<String> prefixes) => [
+    for (final line in log)
+      if (prefixes.any(line.startsWith)) line,
+  ];
+}
+
+class FakeConflict {
+  FakeConflict({
+    required this.entry,
+    required this.status,
+    required this.code,
+    required this.message,
+    required this.dependsOn,
+  });
+
+  final OutboxEntry entry;
+  final int status;
+  final String? code;
+  final String message;
+  final int? dependsOn;
+}
+
+class FakeReplica implements ReplicaRepository {
+  FakeReplica(this.log);
+
+  final List<String> log;
+
+  final List<OutboxEntry> pending = [];
+
+  /// The records each entry touched (the core's `touched_json`), by sequence;
+  /// the entry's target when absent.
+  final Map<int, Set<String>> touched = {};
+
+  final List<FakeConflict> conflictList = [];
+
+  /// The stored records, id → the change that stored it.
+  final Map<String, Map<String, Object?>> records = {};
+
+  /// Each stored record's `sync_version`.
+  final Map<String, int> versions = {};
+
+  final SplayTreeSet<String> toRefresh = SplayTreeSet();
+  String cursor = 'c0';
+
+  /// Missing attachment files, newest first.
+  final List<String> missing = [];
+  final Map<String, Uint8List> files = {};
+
+  /// Each settle's body, by sequence.
+  final Map<int, Map<String, Object?>> settledWith = {};
+
+  /// Each page `applyChanges` applied, as it was handed over.
+  final List<Map<String, Object?>> appliedPages = [];
+
+  /// Each `applyRecords` call that applied, as handed over.
+  final List<List<Map<String, Object?>>> appliedRecords = [];
+
+  /// When false, every call fails as an unreachable core does.
+  bool reachable = true;
+
+  /// Failures answered by the next settles, in order.
+  final List<Failure<void>> settleFailures = [];
+
+  int _nextSequence = 1;
+
+  /// Adds a pending entry, as a write made on the device does.
+  OutboxEntry write({
+    String method = 'POST',
+    String? route,
+    Object? body,
+    Map<String, String> assignedIds = const {},
+    Map<String, int> baseVersions = const {},
+    int? ifMatch,
+    Set<String>? touches,
+  }) {
+    final sequence = _nextSequence++;
+    final entry = OutboxEntry(
+      sequence: sequence,
+      replayId: 'r$sequence',
+      method: method,
+      route: route ?? '/api/transactions',
+      query: null,
+      body: body,
+      upload: null,
+      assignedIds: assignedIds,
+      baseVersions: baseVersions,
+      ifMatch: ifMatch,
+      madeAt: '2026-12-21T10:00:00Z',
+    );
+    pending.add(entry);
+    if (touches != null) touched[sequence] = touches;
+    return entry;
+  }
+
+  Failure<T> _unreachable<T>() => Failure<T>(
+    message: coreUnreachableMessage,
+    kind: FailureKind.serverError,
+  );
+
+  Set<String> _recordsOf(OutboxEntry entry) => {
+    ...entry.assignedIds.values,
+    ...?touched[entry.sequence],
+    if (!touched.containsKey(entry.sequence)) ...entry.baseVersions.keys,
+  };
+
+  /// The core's `entry_names_any`: the route, query or body text holds one
+  /// of [ids], or its assigned ids, touched records or target do.
+  bool _names(OutboxEntry entry, Set<String> ids) {
+    final text = [
+      entry.route,
+      jsonEncode(entry.query),
+      jsonEncode(entry.body),
+    ].join('\n').toLowerCase();
+    final own = {
+      ...entry.assignedIds.values,
+      ...?touched[entry.sequence],
+      ...entry.baseVersions.keys,
+    };
+    return ids.any((id) => text.contains(id.toLowerCase()) || own.contains(id));
+  }
+
+  void _apply(Map<String, Object?> change) {
+    final id = change['id']! as String;
+    if (change['kind'] == 'upsert') {
+      records[id] = change;
+      versions[id] = (change['version']! as num).toInt();
+    } else {
+      records.remove(id);
+      versions.remove(id);
+    }
+  }
+
+  @override
+  Future<Result<ReplicaState>> state() async {
+    if (!reachable) return _unreachable();
+    log.add('state');
+    return Success(
+      ReplicaState(
+        serverAddress: 'https://fortuna.test',
+        subject: 'subject',
+        cursor: cursor,
+        pending: pending.length,
+        conflicts: conflictList.length,
+        missingAttachments: missing.length,
+        toRefresh: toRefresh.toList(),
+      ),
+    );
+  }
+
+  @override
+  Future<Result<List<OutboxEntry>>> outbox({int limit = 100}) async {
+    if (!reachable) return _unreachable();
+    return Success(pending.take(limit).toList());
+  }
+
+  @override
+  Future<Result<void>> settle(int sequence, SettleHeaders headers) async {
+    // The real client builds the body first, and refuses an unexpanded range.
+    final body = headers.toJson();
+    if (!reachable) return _unreachable();
+    if (settleFailures.isNotEmpty) {
+      log.add('settle $sequence failed');
+      return settleFailures.removeAt(0);
+    }
+    final index = pending.indexWhere((e) => e.sequence == sequence);
+    if (index < 0) {
+      return failure(FailureKind.notFound, message: 'No such entry.');
+    }
+    final entry = pending[index];
+    log.add('settle $sequence');
+    settledWith[sequence] = body;
+
+    final carried = {
+      for (final r in headers.records)
+        if (r['kind'] == 'upsert') r['id']! as String,
+    };
+    final inRecords = {for (final r in headers.records) r['id']! as String};
+    // 1. Superseded: re-keyed only when no body is carried for the server id.
+    for (final MapEntry(key: device, value: server)
+        in headers.superseded.entries) {
+      final record = records.remove(device);
+      final version = versions.remove(device);
+      if (!carried.contains(server) && record != null) {
+        records[server] = record;
+        if (version != null) versions[server] = version;
+      }
+    }
+    // 2. Records, verbatim, each at its own version.
+    headers.records.forEach(_apply);
+    // 3. Versions of the target and the unsuperseded assigned ids only, never
+    //    of an id in records; substituted into later entries.
+    final created = {
+      for (final id in entry.assignedIds.values)
+        if (!headers.superseded.containsKey(id)) id,
+    };
+    final substituted = {
+      for (final e in headers.versions.entries)
+        if ((entry.baseVersions.containsKey(e.key) ||
+                created.contains(e.key)) &&
+            !inRecords.contains(e.key))
+          e.key: e.value,
+    };
+    versions.addAll(substituted);
+    for (var i = index + 1; i < pending.length; i++) {
+      pending[i] = _substituted(pending[i], substituted);
+    }
+    // 4. Purged.
+    for (final id in headers.purged) {
+      records.remove(id);
+      versions.remove(id);
+    }
+    // 5. Assigned ids neither versioned nor superseded are dropped.
+    for (final id in entry.assignedIds.values) {
+      if (!headers.versions.containsKey(id) &&
+          !headers.superseded.containsKey(id)) {
+        records.remove(id);
+        versions.remove(id);
+      }
+    }
+    // 6. The entry.
+    pending.removeAt(index);
+    return const Success(null);
+  }
+
+  OutboxEntry _substituted(OutboxEntry entry, Map<String, int> versions) {
+    if (!entry.baseVersions.keys.any(versions.containsKey)) return entry;
+    final base = {
+      for (final e in entry.baseVersions.entries)
+        e.key: versions[e.key] ?? e.value,
+    };
+    return OutboxEntry(
+      sequence: entry.sequence,
+      replayId: entry.replayId,
+      method: entry.method,
+      route: entry.route,
+      query: entry.query,
+      body: entry.body,
+      upload: entry.upload,
+      assignedIds: entry.assignedIds,
+      baseVersions: base,
+      ifMatch: entry.ifMatch == null ? null : base.values.first,
+      madeAt: entry.madeAt,
+    );
+  }
+
+  @override
+  Future<Result<List<String>>> refuse(
+    int sequence, {
+    required int status,
+    String? code,
+    required String message,
+  }) async {
+    if (!reachable) return _unreachable();
+    log.add('refuse $sequence');
+    final start = pending.indexWhere((e) => e.sequence == sequence);
+    if (start < 0) {
+      return failure(FailureKind.notFound, message: 'No such entry.');
+    }
+    final refused = _recordsOf(pending[start]);
+    final moved = <(OutboxEntry, Set<String>, int?)>[
+      (pending[start], {...refused}, null),
+    ];
+    for (final entry in pending.skip(start + 1)) {
+      if (!_names(entry, refused)) continue;
+      final dependsOn = moved
+          .firstWhere((m) => _names(entry, m.$2))
+          .$1
+          .sequence;
+      final own = _recordsOf(entry);
+      refused.addAll(own);
+      moved.add((entry, own, dependsOn));
+    }
+    for (final (entry, _, dependsOn) in moved) {
+      conflictList.add(
+        FakeConflict(
+          entry: entry,
+          status: status,
+          code: dependsOn == null ? code : 'depends-on-refused-change',
+          message: dependsOn == null ? message : 'depends on a refused change',
+          dependsOn: dependsOn,
+        ),
+      );
+      pending.remove(entry);
+    }
+    toRefresh.addAll(refused);
+    return Success(refused.toList()..sort());
+  }
+
+  @override
+  Future<Result<void>> applyRecords(List<Map<String, Object?>> records) async {
+    if (!reachable) return _unreachable();
+    final ids = {for (final r in records) r['id']! as String};
+    if (pending.any((e) => _names(e, ids))) {
+      log.add('applyRecords 409');
+      return failure(FailureKind.conflict, code: outboxNotEmpty);
+    }
+    log.add('applyRecords ${records.length}');
+    appliedRecords.add(records);
+    records.forEach(_apply);
+    toRefresh.removeAll(ids);
+    return const Success(null);
+  }
+
+  @override
+  Future<Result<void>> applyChanges(Map<String, Object?> page) async {
+    if (!reachable) return _unreachable();
+    if (pending.isNotEmpty) {
+      log.add('applyChanges 409');
+      return failure(FailureKind.conflict, code: outboxNotEmpty);
+    }
+    log.add('applyChanges ${page['cursor']}');
+    appliedPages.add(page);
+    for (final change in (page['changes']! as List)) {
+      _apply((change as Map).cast<String, Object?>());
+    }
+    cursor = page['cursor']! as String;
+    return const Success(null);
+  }
+
+  @override
+  Future<Result<List<ReplicaConflict>>> conflicts() async => Success([
+    for (final (i, c) in conflictList.indexed)
+      ReplicaConflict(
+        entry: c.entry,
+        id: 'conflict-$i',
+        refusedAt: '2026-12-21T10:00:00Z',
+        status: c.status,
+        code: c.code,
+        message: c.message,
+        dependsOn: c.dependsOn,
+      ),
+  ]);
+
+  @override
+  Future<Result<void>> discard(String conflictId) async => const Success(null);
+
+  @override
+  Future<Result<void>> refusedAgain(
+    String conflictId, {
+    required int status,
+    String? code,
+    required String message,
+  }) async => const Success(null);
+
+  @override
+  Future<Result<List<String>>> missingAttachments({int limit = 20}) async {
+    if (!reachable) return _unreachable();
+    log.add('missing $limit');
+    return Success(missing.take(limit).toList());
+  }
+
+  @override
+  Future<Result<void>> storeAttachment(String id, Uint8List content) async {
+    if (!reachable) return _unreachable();
+    log.add('store $id');
+    files[id] = content;
+    missing.remove(id);
+    return const Success(null);
+  }
+
+  @override
+  Future<Result<void>> end({required bool keep}) async => const Success(null);
+}
+
+class FakeSyncServer implements SyncServerRepository {
+  FakeSyncServer(this.log);
+
+  final List<String> log;
+
+  /// Scripted answers per sequence, used in order; past them, the server
+  /// applies the change and answers the target's and assigned ids' versions.
+  final Map<int, List<SendOutcome>> answers = {};
+
+  /// The server's receipts: a replay id it applied, and what it answered.
+  final Map<String, SettleHeaders> receipts = {};
+
+  /// The replay ids the server applied, once each.
+  final List<String> applied = [];
+
+  /// Each send's replay id, in order.
+  final List<String> sentReplayIds = [];
+
+  /// The server's records, for `/api/sync/records`.
+  final Map<String, Map<String, Object?>> bodies = {};
+
+  /// Each `records` call's ids.
+  final List<List<String>> recordReads = [];
+
+  /// Failures answered by the next `records` calls, in order.
+  final List<Failure<List<Map<String, Object?>>>> recordsFailures = [];
+
+  /// The feed: a page or a failure per `after` cursor. An unknown cursor
+  /// answers an empty last page.
+  final Map<String?, Result<Map<String, Object?>>> feed = {};
+
+  /// Runs when the feed is read, before it answers: a write made meanwhile.
+  void Function()? onChanges;
+
+  final Map<String, Uint8List> files = {};
+
+  /// Failures answered for a file, instead of its bytes.
+  final Map<String, Failure<Uint8List>> attachmentFailures = {};
+
+  int _nextVersion = 100;
+
+  @override
+  Future<SendOutcome> send(
+    OutboxEntry entry, {
+    String? replayId,
+    int? baseVersion,
+  }) async {
+    final id = replayId ?? entry.replayId;
+    log.add('send ${entry.sequence}');
+    sentReplayIds.add(id);
+    final receipt = receipts[id];
+    if (receipt != null) return SendSettled(receipt, replayed: true);
+    final scripted = answers[entry.sequence];
+    final outcome = scripted != null && scripted.isNotEmpty
+        ? scripted.removeAt(0)
+        : SendSettled(
+            SettleHeaders(
+              versions: {
+                for (final id in {
+                  ...entry.baseVersions.keys,
+                  ...entry.assignedIds.values,
+                })
+                  id: _nextVersion++,
+              },
+            ),
+          );
+    if (outcome is SendSettled) {
+      receipts[id] = outcome.headers;
+      applied.add(id);
+    }
+    return outcome;
+  }
+
+  @override
+  Future<Result<Map<String, Object?>>> changes({
+    String? after,
+    int limit = 500,
+  }) async {
+    log.add('changes $after');
+    onChanges?.call();
+    return feed[after] ?? Success(feedPage(const [], cursor: after ?? 'c0'));
+  }
+
+  @override
+  Future<Result<List<Map<String, Object?>>>> records(List<String> ids) async {
+    log.add('records ${ids.length}');
+    recordReads.add(ids);
+    if (recordsFailures.isNotEmpty) return recordsFailures.removeAt(0);
+    return Success([for (final id in ids) bodies[id] ?? unknownRecord(id)]);
+  }
+
+  @override
+  Future<Result<Uint8List>> attachment(String id) async {
+    log.add('attachment $id');
+    final refused = attachmentFailures[id];
+    if (refused != null) return refused;
+    final file = files[id];
+    if (file == null) return failure(FailureKind.notFound);
+    return Success(file);
+  }
+}
