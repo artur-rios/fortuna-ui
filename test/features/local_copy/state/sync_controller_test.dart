@@ -1065,6 +1065,43 @@ void main() {
     });
   });
 
+  group('serially (I2)', () {
+    test(
+      'GivenACycleRunning_WhenWorkRunSerially_ThenItWaitsForTheCycle',
+      () async {
+        final rig = await _held();
+        final held = rig.cycle.hold = Completer<void>();
+        unawaited(rig.controller.requestCycle());
+        await pumpEventQueue();
+        expect(rig.cycle.running, 1);
+
+        // What the work saw as it ran: cycles running, and cycles run.
+        (int, int)? seen;
+        final work = rig.controller.serially(
+          () async => seen = (rig.cycle.running, rig.cycle.runs.length),
+        );
+        await pumpEventQueue();
+        expect(seen, isNull, reason: 'not while the cycle runs');
+
+        rig.cycle.hold = null;
+        held.complete();
+        await work;
+
+        expect(seen, (0, 1), reason: 'after the cycle, never during it');
+      },
+    );
+
+    test('GivenWorkRunSerially_WhenItEnds_ThenTheCopyIsNotHeld', () async {
+      final rig = await _held();
+
+      await rig.controller.serially(() async {});
+      await rig.controller.requestCycle();
+
+      expect(rig.controller.held, isFalse);
+      expect(rig.cycle.runs, [false], reason: 'a cycle runs afterwards');
+    });
+  });
+
   group('fix round 1', () {
     test('GivenExclusiveWork_WhenTokenRenewedDuringIt_ThenStillHeld', () async {
       final rig = await _held();
