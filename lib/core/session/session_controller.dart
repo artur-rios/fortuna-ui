@@ -73,11 +73,21 @@ class SessionController extends Notifier<SessionState> {
 
   /// Opens the copy's session without a granted token: restored as unverified
   /// or ended, or verified again. With [clearToken] the stored token goes.
+  ///
+  /// Not where the copy is gone, or marked for its account's erasure (A68):
+  /// a start that raced the erase is signed out instead, and the copy never
+  /// opens without a password for an account that no longer exists.
   Future<void> openCopySession(
     SignedIn session, {
     bool clearToken = false,
   }) async {
     if (clearToken) await _clearToken();
+    final copy = ref.read(instanceConfigProvider);
+    if (!copy.holdsLocalCopy ||
+        copy.localCopy?.ending == LocalCopyEnding.eraseAccount) {
+      if (state is! SignedOut) state = const SignedOut();
+      return;
+    }
     state = session;
   }
 

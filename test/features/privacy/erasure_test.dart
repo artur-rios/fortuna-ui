@@ -180,7 +180,7 @@ void main() {
 
     await container.read(erasureControllerProvider.notifier).finish();
 
-    expect(log, ['marker:erase', 'end keep:false', 'marker:none']);
+    expect(log, ['marker:eraseAccount', 'end keep:false', 'marker:none']);
     expect(await keys.read(), isNull, reason: 'the device key is cleared');
     expect(container.read(instanceConfigProvider).localCopy, isNull);
     final session = container.read(sessionProvider);
@@ -208,8 +208,8 @@ void main() {
     expect((session as SignedOut).reason, accountErasedCopyNotYet);
     expect(
       container.read(instanceConfigProvider).localCopy?.ending,
-      LocalCopyEnding.erase,
-      reason: 'the next start finishes the erase (A8a)',
+      LocalCopyEnding.eraseAccount,
+      reason: 'the next start finishes the erase, unsent or not (A8a, A68)',
     );
     expect(await keys.read(), 'k1', reason: 'the end still needs the key');
   });

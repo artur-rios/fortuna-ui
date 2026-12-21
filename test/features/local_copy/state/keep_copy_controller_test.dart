@@ -31,6 +31,8 @@ import 'package:fortuna_ui/features/local_copy/state/sync_controller.dart';
 import 'package:fortuna_ui/features/local_copy/state/sync_cycle.dart';
 import 'package:fortuna_ui/features/local_copy/ui/local_copy_host.dart';
 import 'package:fortuna_ui/features/local_copy/ui/local_copy_texts.dart';
+import 'package:fortuna_ui/features/privacy/data/erasure_repository.dart';
+import 'package:fortuna_ui/features/privacy/state/erasure_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/fake_sync_timers.dart';
@@ -401,6 +403,13 @@ class _Cycle implements SyncCycle {
   }
 }
 
+/// The server's erasure of the account: always erased.
+class _Erasure implements ErasureRepository {
+  @override
+  Future<Result<ErasureReport>> erase(String confirmation) async =>
+      const Success(ErasureReport(erased: {}, revokedConnections: 0));
+}
+
 /// One start of the app: the same storage and core across restarts.
 class _Device {
   final log = <String>[];
@@ -444,6 +453,7 @@ class _Rig {
         deviceKeyStoreProvider.overrideWithValue(this.device.keys),
         localAccountRepositoryProvider.overrideWithValue(localSignIn),
         dataMoveWaitProvider.overrideWithValue((_) async {}),
+        erasureRepositoryProvider.overrideWithValue(_Erasure()),
         coreDispatcherProvider.overrideWith((ref) {
           final instance = ref.watch(instanceConfigProvider);
           if (instance.mode == AppMode.local) return this.device.localCore;
@@ -1490,6 +1500,108 @@ void main() {
         expect(rig.device.keys.value, 'k1');
         expect(rig.state, const KeepCopyIdle());
       }
+    });
+
+    test('GivenAccountErasedOnServer_WhenReportShown_ThenEndingEraseAccount'
+        'BeforeTheReport (UC-44, C1, A68)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      final erasure = rig.container.read(erasureControllerProvider.notifier);
+      final seen = <LocalCopyEnding?>[];
+      rig.container.listen(erasureControllerProvider, (_, next) {
+        if (next is ErasureDone) seen.add(rig.instance.localCopy?.ending);
+      });
+
+      await erasure.erase('ERASE');
+
+      expect(seen, [LocalCopyEnding.eraseAccount]);
+      expect(rig.replica.ends, isEmpty, reason: 'erased once the report goes');
+    });
+
+    for (final replica in [true, false]) {
+      test('GivenAppKilledOnErasureReport_WhenStarted_ThenCopyErasedAndSigned'
+          'Out (replica: $replica, UC-44, C1, A68)', () async {
+        final device = _Device();
+        final first = _Rig(device);
+        await first.holdCopy();
+        first.replica.write();
+        await first.container
+            .read(erasureControllerProvider.notifier)
+            .erase('ERASE');
+        first.container.dispose();
+        device.core.replica = replica;
+
+        final rig = _Rig(device);
+        rig.replica.write();
+        await rig.restore();
+        await rig.access.open();
+        await rig.resolver.resolve();
+
+        expect(rig.replica.ends, replica ? [false] : isEmpty);
+        expect(rig.instance.localCopy, isNull);
+        expect(rig.device.keys.value, isNull);
+        expect(rig.container.read(sessionProvider), isA<SignedOut>());
+      });
+    }
+
+    test('GivenEraseFailsWithChangesPending_WhenNextStart_ThenErasedAnyway '
+        '(UC-44, C1, A68)', () async {
+      final device = _Device();
+      final first = _Rig(device);
+      await first.holdCopy();
+      first.replica
+        ..write()
+        ..endFailure = const Failure(
+          message: 'The core could not end the copy.',
+          kind: FailureKind.serverError,
+        );
+      final erasure = first.container.read(erasureControllerProvider.notifier);
+      await erasure.erase('ERASE');
+      await erasure.finish();
+      expect(
+        (first.container.read(sessionProvider) as SignedOut).reason,
+        accountErasedCopyNotYet,
+      );
+      expect(first.instance.localCopy?.ending, LocalCopyEnding.eraseAccount);
+      first.container.dispose();
+
+      final rig = _Rig(device);
+      rig.replica.write();
+      await rig.restore();
+      await rig.access.open();
+      await rig.resolver.resolve();
+
+      expect(rig.replica.ends, [false], reason: 'pending changes or not');
+      expect(rig.instance.localCopy, isNull);
+      expect(rig.container.read(sessionProvider), isA<SignedOut>());
+    });
+
+    test('GivenEraseOutcomeUnknown_WhenAccountErased_ThenTrueTextAndNext'
+        'StartErases (UC-44, C1, A68)', () async {
+      final device = _Device();
+      final first = _Rig(device);
+      await first.holdCopy();
+      first.replica
+        ..throwBeforeEnding = true
+        ..unreadableAfterThrow = true;
+      final erasure = first.container.read(erasureControllerProvider.notifier);
+      await erasure.erase('ERASE');
+      await erasure.finish();
+      expect(
+        (first.container.read(sessionProvider) as SignedOut).reason,
+        accountErasedCopyNotYet,
+      );
+      expect(first.instance.localCopy?.ending, LocalCopyEnding.eraseAccount);
+      first.container.dispose();
+
+      final rig = _Rig(device);
+      rig.replica.write();
+      await rig.restore();
+      await rig.access.open();
+      await rig.resolver.resolve();
+
+      expect(rig.replica.ends, [false]);
+      expect(rig.instance.localCopy, isNull);
     });
   });
 }

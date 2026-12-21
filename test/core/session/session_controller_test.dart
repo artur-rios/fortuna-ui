@@ -4,6 +4,7 @@ import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/core/session/session_teardown.dart';
+import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
 
 import '../../support/copy_instance.dart';
@@ -283,6 +284,29 @@ void main() {
           );
       return (container, store, teardown);
     }
+
+    test('GivenCopyMarkedForAccountErasure_WhenCopySessionOpened_ThenSigned'
+        'Out (UC-44, C1, A68)', () async {
+      final container = ProviderContainer(
+        overrides: [
+          instanceConfigProvider.overrideWith(CopyInstance.new),
+          preferencesStoreProvider.overrideWithValue(
+            InMemoryPreferencesStore(),
+          ),
+          tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container
+          .read(instanceConfigProvider.notifier)
+          .markLocalCopyEnding(LocalCopyEnding.eraseAccount);
+
+      await container
+          .read(sessionProvider.notifier)
+          .openCopySession(_session.copyWith(server: ServerSession.ended));
+
+      expect(container.read(sessionProvider), isA<SignedOut>());
+    });
 
     test('GivenCopy_When401_ThenTokenClearedServerEndedNoTeardown (FR-SY-07, UC-57 AF-03)', () async {
       final (container, store, teardown) = await open();

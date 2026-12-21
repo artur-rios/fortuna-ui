@@ -57,8 +57,9 @@ Future<EndOutcome> endOutcome(Ref ref) async {
 /// [LocalCopyAccess.reset], which ends the hold and opens the gate.
 ///
 /// In order:
-/// 1. The marker is marked `ending: erase` (A8a): a crash from here on
-///    leaves a marker that the next start finishes as an erase.
+/// 1. The marker is marked with [ending], `erase` unless given (A8a): a
+///    crash from here on leaves a marker that the next start finishes as an
+///    erase. Account erasure marks `eraseAccount` (A68).
 /// 2. The gate closes (A54): gated requests are refused with
 ///    [copyClosingMessage], and those already past it are waited for, up to
 ///    [drainBound]. On timeout nothing else is changed.
@@ -82,6 +83,7 @@ Future<Result<void>> eraseLocalCopy(
   Future<bool> Function()? mayEnd,
   Future<void> Function()? ended,
   bool keepEndingOnFailure = false,
+  LocalCopyEnding ending = LocalCopyEnding.erase,
 }) async {
   final markers = ref.read(instanceConfigProvider.notifier);
   final access = ref.read(localCopyAccessProvider.notifier);
@@ -103,7 +105,7 @@ Future<Result<void>> eraseLocalCopy(
 
   try {
     if (marker != null) {
-      await markers.markLocalCopyEnding(LocalCopyEnding.erase);
+      await markers.markLocalCopyEnding(ending);
     }
     access.beginClosing();
     if (!await drainedWithin(access, timers, drainBound)) {

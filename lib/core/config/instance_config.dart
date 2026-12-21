@@ -45,7 +45,7 @@ final coreLibraryProbeProvider = Provider<CoreLibraryProbe>(
 /// [kept] follows [keep] once the local account that now owns the records
 /// has had its recovery codes confirmed (UC-61, A63): what is left is only
 /// to hand the device over to local mode.
-enum LocalCopyEnding { keep, erase, refresh, kept }
+enum LocalCopyEnding { keep, erase, refresh, kept, eraseAccount }
 
 /// The mark of a complete local copy on this device: the instance it was taken
 /// from and the account it belongs to.

@@ -690,6 +690,40 @@ void main() {
       expect(rig.access.closing, isFalse, reason: 'the gate is open again');
     });
 
+    test('GivenEraseOutcomeUnknown_WhenSigningOut_ThenStillSignedInWith'
+        'TrueTextAndEndingErase (UC-60, BR-50, C1)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      // The core's answer to the end says nothing, and then it can't be
+      // asked whether the copy is still there.
+      rig.replica
+        ..endFailure = const Failure(
+          message: 'The core stopped.',
+          kind: FailureKind.serverError,
+        )
+        ..onState = (_) {
+          if (rig.log.contains('end refused')) rig.replica.reachable = false;
+        };
+
+      await rig.controller.begin();
+
+      expect(
+        rig.state,
+        isA<CopySignOutFailed>().having(
+          (s) => s.reason,
+          'reason',
+          eraseOutcomeUnknown,
+        ),
+      );
+      expect(rig.session, isA<SignedIn>(), reason: 'BR-50');
+      expect(
+        rig.container.read(instanceConfigProvider).localCopy?.ending,
+        LocalCopyEnding.erase,
+        reason: 'the next start checks (A55)',
+      );
+      expect(rig.keys.value, 'k1');
+    });
+
     test('GivenRequestInFlight_WhenSigningOut_ThenStillSignedInWithBusy'
         'Reason (UC-60, BR-50, A54)', () async {
       final rig = _Rig();

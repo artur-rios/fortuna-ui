@@ -258,8 +258,14 @@ const copyBusyNotErased =
 /// Erasing the copy failed for a reason of this app's own, not the core's.
 const copyNotErased = "This device's copy could not be erased.";
 
+/// The account was erased on the server, and this device's copy of it with
+/// it (UC-44 step 6).
+const accountErasedText =
+    'Your account was erased. Nothing of it remains here.';
+
 /// The account was erased on the server, and this device's copy of it could
-/// not be: the marker keeps `ending: erase`, so the next start finishes it.
+/// not be: the marker keeps `ending: eraseAccount`, so the next start
+/// finishes it whatever is unsent (A68).
 const accountErasedCopyNotYet =
     "Your account was erased. This device's copy of it could not be erased "
     'yet: Fortuna erases it the next time it starts.';
@@ -381,7 +387,10 @@ const keepCopyEndUnknown =
     "Fortuna could not tell whether this device's copy was ended. It finds "
     'out the next time it starts.';
 
-/// The end of an erase could not be told: the next start finishes it.
+/// The end of an erase could not be told: the next start checks, and
+/// erases the copy only with nothing unsent (A55). Account erasure says
+/// [accountErasedCopyNotYet] instead, since it erases whatever is unsent.
 const eraseOutcomeUnknown =
     "Fortuna could not tell whether this device's copy was erased. It "
-    'finishes the next time it starts.';
+    'checks the next time it starts: the copy is erased then if every '
+    'change made here has reached the server, and kept otherwise.';

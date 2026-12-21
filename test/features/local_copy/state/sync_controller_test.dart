@@ -15,6 +15,7 @@ import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/core/storage/device_key_store.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
+import 'package:fortuna_ui/core/storage/token_store.dart';
 import 'package:fortuna_ui/features/local_copy/data/replica_providers.dart';
 import 'package:fortuna_ui/features/local_copy/data/sync_server_repository.dart';
 import 'package:fortuna_ui/features/local_copy/domain/sync_status.dart';
@@ -1031,7 +1032,9 @@ void main() {
   group('a copy erased, another taken (UC-60 AF-04, AF-05)', () {
     test('GivenPausedForSignIn_WhenCopyErasedAndAnotherSubjectTakesACopy_'
         'ThenItSyncs (UC-60 AF-04, AF-05)', () async {
-      final rig = await _held();
+      final rig = await _held(
+        extra: [tokenStoreProvider.overrideWithValue(InMemoryTokenStore())],
+      );
       rig.cycle.outcomes.add(
         const CycleStopped(
           SyncStop.signIn,
@@ -1060,7 +1063,13 @@ void main() {
       // B is granted, then takes a copy of their own (AF-05): B's sign-in
       // comes while no copy is held.
       rig.statuses.clear();
-      await rig.signIn(_session(subject: 'other'));
+      // Granted, as a sign-in is: a copy's session opens only over a copy.
+      await rig.container
+          .read(sessionProvider.notifier)
+          .grant(
+            token: 't',
+            session: _session(subject: 'other'),
+          );
       const other = LocalCopyMarker(address: _address, subject: 'other');
       await rig.container
           .read(instanceConfigProvider.notifier)

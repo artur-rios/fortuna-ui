@@ -130,6 +130,10 @@ class ErasureController extends Notifier<ErasureState> {
 
     switch (result) {
       case Success<ErasureReport>(:final value):
+        // A68: the account is gone. Marked before the report shows, so an
+        // app closed on the report still erases the copy at its next start.
+        await _markCopyErased();
+        if (!ref.mounted) return;
         state = ErasureDone(value);
 
       // AF-02 and AF-03. The API rolls back entirely, so the account is
@@ -138,6 +142,27 @@ class ErasureController extends Notifier<ErasureState> {
         state = ErasureRefused(
           '$message Nothing was erased and your account is intact.',
         );
+    }
+  }
+
+  /// Marks the copy, where this device keeps one, `ending: eraseAccount`
+  /// (A68): the start-up resolver then erases it whatever is unsent, and
+  /// signs out. A failed write is reported: [finish] marks it again.
+  Future<void> _markCopyErased() async {
+    try {
+      if (!ref.read(instanceConfigProvider).holdsLocalCopy) return;
+      await ref
+          .read(instanceConfigProvider.notifier)
+          .markLocalCopyEnding(LocalCopyEnding.eraseAccount);
+    } on Object catch (error, stack) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: 'privacy',
+          context: ErrorDescription("while marking this device's copy"),
+        ),
+      );
     }
   }
 
@@ -150,15 +175,22 @@ class ErasureController extends Notifier<ErasureState> {
   /// A device keeping a copy erases it first, under sync's lock (A15, A16),
   /// with nothing sent: the account is gone. If the copy can't be erased the
   /// session still ends, since the account no longer exists, and the user
-  /// is told; the marker keeps `ending: erase`, so the next start finishes
-  /// the erase (A8a) rather than leaving the data on the device unsaid.
+  /// is told; the marker keeps `ending: eraseAccount`, so the next start
+  /// finishes the erase whatever is unsent (A8a, A68) rather than leaving
+  /// the data on the device unsaid.
   Future<void> finish() async {
-    var reason = 'Your account was erased. Nothing of it remains here.';
+    var reason = accountErasedText;
     try {
       if (ref.read(instanceConfigProvider).holdsLocalCopy) {
         final erased = await ref
             .read(syncControllerProvider.notifier)
-            .exclusive(() => eraseLocalCopy(ref, keepEndingOnFailure: true));
+            .exclusive(
+              () => eraseLocalCopy(
+                ref,
+                ending: LocalCopyEnding.eraseAccount,
+                keepEndingOnFailure: true,
+              ),
+            );
         if (erased is Failure<void>) reason = accountErasedCopyNotYet;
       }
     } on Object catch (error, stack) {

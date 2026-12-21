@@ -11,6 +11,7 @@
 ///   - `kept`: the account was made and its codes confirmed: the hand-over
 ///     is finished, with no new codes ([KeepCopyController.codesKept]).
 ///   - `erase`: the erase is finished: the key cleared, the marker removed.
+///   - `eraseAccount`: as `erase`, and the session ended (A68).
 ///   - `refresh`, or none: the copy is left (the marker, then the key), and
 ///     `startIfChosen` takes a fresh one.
 /// - **The copy still opens**: the end never ran.
@@ -18,6 +19,9 @@
 ///     no conflict), under `SyncController.exclusive`, and checked again once
 ///     the copy is drained: otherwise the ending is cleared and the copy
 ///     kept, since a write may have landed while the eraser drained.
+///   - `eraseAccount` is finished whatever is unsent, with no `mayEnd`, and
+///     the session ended: the account is gone (A68). A failed erase keeps
+///     `ending: eraseAccount` for the next start.
 ///   - `keep`, `kept` or `refresh`: the ending is cleared and the copy kept.
 ///
 /// A copy that fails to open because its key is gone, with `keep`, `kept` or
@@ -33,9 +37,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/config/instance_config.dart';
 import '../../../core/network/local_copy_access.dart';
 import '../../../core/result/result.dart';
+import '../../../core/session/session.dart';
+import '../../../core/session/session_controller.dart';
 import '../../../core/storage/device_key_store.dart';
 import '../../billing/data/local_core_session.dart' show notAReplicaCode;
 import '../data/replica_providers.dart';
+import '../ui/local_copy_texts.dart';
 import 'keep_copy_controller.dart';
 import 'local_copy_eraser.dart';
 import 'sync_controller.dart';
@@ -61,6 +68,10 @@ class CopyEndingResolver {
           await _ended(marker);
         case CopyAccessOpen():
           await _stillOpens(marker);
+        // A68: the account is gone, so its session ends even where the
+        // copy can't be reached; the ending stays for the next start.
+        case _ when marker.ending == LocalCopyEnding.eraseAccount:
+          await _endErasedSession(marker, accountErasedCopyNotYet);
         case CopyAccessFailed()
             when marker.ending == LocalCopyEnding.keep ||
                 marker.ending == LocalCopyEnding.kept ||
@@ -97,6 +108,11 @@ class CopyEndingResolver {
         await keys.clear();
         await markers.leaveLocalCopy();
         access.reset();
+      case LocalCopyEnding.eraseAccount:
+        await keys.clear();
+        await markers.leaveLocalCopy();
+        access.reset();
+        await _endErasedSession(marker, accountErasedText);
       case LocalCopyEnding.refresh || null:
         // The marker first: a key left without it is cleared by the next
         // start (Review Focus 4), while a marker without its key never opens.
@@ -115,6 +131,21 @@ class CopyEndingResolver {
           LocalCopyEnding.kept ||
           LocalCopyEnding.refresh:
         await _clearEnding(marker);
+      // A68: the account is gone, so nothing unsent is kept for it.
+      case LocalCopyEnding.eraseAccount:
+        final erased = await _ref
+            .read(syncControllerProvider.notifier)
+            .exclusive(
+              () => eraseLocalCopy(
+                _ref,
+                ending: LocalCopyEnding.eraseAccount,
+                keepEndingOnFailure: true,
+              ),
+            );
+        await _endErasedSession(
+          marker,
+          erased is Success ? accountErasedText : accountErasedCopyNotYet,
+        );
       case LocalCopyEnding.erase:
         final replica = _ref.read(replicaRepositoryProvider);
         final now = await replica.state();
@@ -151,6 +182,17 @@ class CopyEndingResolver {
         // failure leaves `ending: erase` for the next start.
         if (landed) await _clearEnding(marker);
     }
+  }
+
+  /// The erased account's session ends, unless another account's is the
+  /// one signed in (A68).
+  Future<void> _endErasedSession(LocalCopyMarker marker, String reason) async {
+    if (!_ref.mounted) return;
+    final session = _ref.read(sessionProvider);
+    if (session is SignedIn && session.subjectReference != marker.subject) {
+      return;
+    }
+    await _ref.read(sessionProvider.notifier).endSession(reason: reason);
   }
 
   Future<void> _clearEnding(LocalCopyMarker marker) => _ref
