@@ -63,20 +63,20 @@ void main() {
     test(
       'GivenThreeEntries_WhenRun_ThenSentInOrderSettledThenPulled (UC-58)',
       () async {
-        final rig = ReplicaRig();
+        final rig = ReplicaRig()
+          ..seed(_id(2), 5)
+          ..seed(_id(3), 6);
         rig.replica
           ..write(assignedIds: {'id': _id(1)})
           ..write(
             method: 'PUT',
             route: '/api/transactions/${_id(2)}',
             baseVersions: {_id(2): 5},
-            ifMatch: 5,
           )
           ..write(
             method: 'DELETE',
             route: '/api/transactions/${_id(3)}',
             baseVersions: {_id(3): 6},
-            ifMatch: 6,
           );
 
         final outcome = await _cycle(rig).run();
@@ -94,8 +94,87 @@ void main() {
         ]);
         expect(rig.replica.pending, isEmpty);
         expect(rig.server.sentReplayIds, ['r1', 'r2', 'r3']);
+        expect(rig.server.sent, [
+          (sequence: 1, route: '/api/transactions', ifMatch: null),
+          (sequence: 2, route: '/api/transactions/${_id(2)}', ifMatch: 5),
+          (sequence: 3, route: '/api/transactions/${_id(3)}', ifMatch: 6),
+        ]);
       },
     );
+
+    test('GivenCreateThenEditQueued_WhenRun_ThenEditSentWithSettledVersionAndSettled (UC-58)', () async {
+      final rig = ReplicaRig();
+      final a = _id(1);
+      rig.replica
+        ..write(assignedIds: {'id': a}, body: {'amount': '1.00'})
+        ..write(
+          method: 'PUT',
+          route: '/api/transactions/$a',
+          body: {'amount': '2.00'},
+          baseVersions: {a: 0},
+        );
+
+      final outcome = await _cycle(rig).run();
+
+      expect(outcome, _done());
+      // The version the server gave the create, settled before the edit.
+      final created = (rig.replica.settledWith[1]!['versions']! as Map)[a];
+      expect(created, isA<int>());
+      expect(rig.server.sent, [
+        (sequence: 1, route: '/api/transactions', ifMatch: null),
+        (sequence: 2, route: '/api/transactions/$a', ifMatch: created),
+      ]);
+      expect(rig.only(['send', 'settle', 'refuse']), [
+        'send 1',
+        'settle 1',
+        'send 2',
+        'settle 2',
+      ]);
+      expect(rig.replica.conflictList, isEmpty);
+    });
+
+    test('GivenLaterEntryNamesSupersededId_WhenRun_ThenSentWithServerIdAndSettled (UC-58)', () async {
+      final rig = ReplicaRig();
+      final device = _id(1);
+      final serverId = _id(2);
+      final other = _id(3);
+      rig.seed(other, 4);
+      rig.server.versions[serverId] = 7;
+      rig.server.bodies[serverId] = upsert(serverId, 7);
+      rig.replica
+        ..write(
+          route: '/api/counterparties',
+          body: {'name': 'Acme'},
+          assignedIds: {'id': device},
+        )
+        ..write(
+          route: '/api/counterparties/$device/merge',
+          body: {'into': other},
+        );
+      rig.server.answers[1] = [
+        SendSettled(
+          SettleHeaders(
+            versions: {serverId: 7},
+            superseded: {device: serverId},
+          ),
+        ),
+      ];
+
+      final outcome = await _cycle(rig).run();
+
+      expect(outcome, _done());
+      expect(rig.server.sent.map((s) => s.route), [
+        '/api/counterparties',
+        '/api/counterparties/$serverId/merge',
+      ]);
+      expect(rig.only(['send', 'settle', 'refuse']), [
+        'send 1',
+        'settle 1',
+        'send 2',
+        'settle 2',
+      ]);
+      expect(rig.replica.conflictList, isEmpty);
+    });
 
     test('GivenSettleLostBeforeStop_WhenRunAgain_ThenSameReplayIdSettledOnce (Review Focus 1)', () async {
       final rig = ReplicaRig();
@@ -180,14 +259,13 @@ void main() {
     test('GivenRefused412_WhenRun_ThenRecordsFetchedAppliedAndNextEntrySent (UC-58 AF-04)', () async {
       final rig = ReplicaRig();
       final x = _id(1);
-      rig.replica.records[x] = upsert(x, 3);
+      rig.seed(x, 3);
       rig.replica
         ..write(
           method: 'PUT',
           route: '/api/transactions/$x',
           body: {'amount': '2.00'},
           baseVersions: {x: 3},
-          ifMatch: 3,
         )
         ..write(assignedIds: {'id': _id(2)});
       rig.server.answers[1] = [
@@ -230,7 +308,6 @@ void main() {
             method: 'PUT',
             route: '/api/transactions/$a',
             baseVersions: {a: 0},
-            ifMatch: 0,
           )
           ..write(assignedIds: {'id': _id(3)});
         rig.server.answers[1] = [
@@ -319,7 +396,6 @@ void main() {
       rig.replica.write(
         route: '/api/categories/$target/reassign',
         baseVersions: {target: 3},
-        ifMatch: 3,
         assignedIds: {
           'id': named,
           'tag:foo': unnamed,
@@ -390,6 +466,26 @@ void main() {
       expect(rig.replica.cursor, 'c0');
     });
 
+    test('GivenRangeChangeOfUnknownKind_WhenSettled_ThenStoppedUnreadableNothingSettled (contract 3)', () async {
+      final rig = ReplicaRig();
+      rig.replica.write(route: '/api/categories/${_id(1)}/reassign');
+      rig.server.answers[1] = [
+        const SendSettled(
+          SettleHeaders(range: SettleRange(after: 'r0', through: 13)),
+        ),
+      ];
+      rig.server.feed['r0'] = Success(
+        feedPage([
+          {...upsert(_id(2), 12), 'kind': 'restore'},
+        ], cursor: 'r1'),
+      );
+
+      final outcome = await _cycle(rig).run();
+
+      expect(outcome, _stopped(SyncStop.unreachable, pending: 1));
+      expect(rig.only(['settle', 'applyChanges']), isEmpty);
+    });
+
     test('GivenBodyReadUnreachable_WhenSettled_ThenStoppedAndEntryKeptForSafeResend (A11)', () async {
       final rig = ReplicaRig();
       final a = _id(1);
@@ -420,7 +516,6 @@ void main() {
       rig.replica.write(
         route: '/api/categories/${_id(1)}/reassign',
         baseVersions: {_id(1): 3},
-        ifMatch: 3,
       );
       rig.server.answers[1] = [
         const SendSettled(
@@ -438,12 +533,12 @@ void main() {
     test('GivenRefreshAnswersOutboxNotEmpty_WhenRun_ThenSentThenRefreshedOnceTheOutboxIsEmpty (R39)', () async {
       final rig = ReplicaRig();
       final x = _id(1);
+      rig.seed(x, 3);
       rig.replica.toRefresh.add(x);
       rig.replica.write(
         method: 'PUT',
         route: '/api/transactions/$x',
         baseVersions: {x: 3},
-        ifMatch: 3,
       );
       rig.server.bodies[x] = upsert(x, 200);
 
@@ -471,7 +566,6 @@ void main() {
           method: 'PUT',
           route: '/api/transactions/$x',
           baseVersions: {x: 3},
-          ifMatch: 3,
         )
         ..write(assignedIds: {'id': _id(2)});
       rig.server.answers[1] = [
@@ -632,7 +726,6 @@ void main() {
         method: 'PUT',
         route: '/api/transactions/${_id(1)}',
         baseVersions: {_id(1): 3},
-        ifMatch: 3,
       );
       rig.server.answers[1] = [
         const SendRefused(status: 412, code: 'changed-since', message: 'x'),

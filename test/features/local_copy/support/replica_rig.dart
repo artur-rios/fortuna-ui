@@ -28,6 +28,11 @@ import 'package:fortuna_ui/features/local_copy/data/sync_server_repository.dart'
 import 'package:fortuna_ui/features/local_copy/domain/replica.dart';
 
 const outboxNotEmpty = 'outbox-not-empty';
+
+final _guid = RegExp(
+  '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}',
+  caseSensitive: false,
+);
 const coreUnreachableMessage = "This device's copy could not be opened.";
 
 /// A change of the feed or of `/api/sync/records` (contract section 3).
@@ -89,6 +94,13 @@ class ReplicaRig {
   late final FakeReplica replica;
   late final FakeSyncServer server;
 
+  /// A record both sides hold at [version], as a copy's start leaves it.
+  void seed(String id, int version) {
+    replica.records[id] = upsert(id, version);
+    replica.versions[id] = version;
+    server.versions[id] = version;
+  }
+
   /// The calls whose log line starts with one of [prefixes], in order.
   List<String> only(List<String> prefixes) => [
     for (final line in log)
@@ -105,7 +117,7 @@ class FakeConflict {
     required this.dependsOn,
   });
 
-  final OutboxEntry entry;
+  OutboxEntry entry;
   final int status;
   final String? code;
   final String message;
@@ -122,6 +134,10 @@ class FakeReplica implements ReplicaRepository {
   /// The records each entry touched (the core's `touched_json`), by sequence;
   /// the entry's target when absent.
   final Map<int, Set<String>> touched = {};
+
+  /// Each entry's target (the core's `target_id`), by sequence: the record
+  /// its `ifMatch` is read from.
+  final Map<int, String> targets = {};
 
   final List<FakeConflict> conflictList = [];
 
@@ -162,10 +178,11 @@ class FakeReplica implements ReplicaRepository {
     Object? body,
     Map<String, String> assignedIds = const {},
     Map<String, int> baseVersions = const {},
-    int? ifMatch,
     Set<String>? touches,
   }) {
     final sequence = _nextSequence++;
+    final target = baseVersions.keys.firstOrNull;
+    if (target != null) targets[sequence] = target;
     final entry = OutboxEntry(
       sequence: sequence,
       replayId: 'r$sequence',
@@ -176,7 +193,7 @@ class FakeReplica implements ReplicaRepository {
       upload: null,
       assignedIds: assignedIds,
       baseVersions: baseVersions,
-      ifMatch: ifMatch,
+      ifMatch: target == null ? null : baseVersions[target],
       madeAt: '2026-12-21T10:00:00Z',
     );
     pending.add(entry);
@@ -270,6 +287,7 @@ class FakeReplica implements ReplicaRepository {
     // 1. Superseded: re-keyed only when no body is carried for the server id.
     for (final MapEntry(key: device, value: server)
         in headers.superseded.entries) {
+      _rewriteEntries(sequence, device, server);
       final record = records.remove(device);
       final version = versions.remove(device);
       if (!carried.contains(server) && record != null) {
@@ -287,8 +305,7 @@ class FakeReplica implements ReplicaRepository {
     };
     final substituted = {
       for (final e in headers.versions.entries)
-        if ((entry.baseVersions.containsKey(e.key) ||
-                created.contains(e.key)) &&
+        if ((targets[sequence] == e.key || created.contains(e.key)) &&
             !inRecords.contains(e.key))
           e.key: e.value,
     };
@@ -314,23 +331,90 @@ class FakeReplica implements ReplicaRepository {
     return const Success(null);
   }
 
+  /// The core's `substitute_base_versions`: a later entry takes a settled
+  /// version where its base names the id or the id is its target; its
+  /// `ifMatch` is read from its target's base again.
   OutboxEntry _substituted(OutboxEntry entry, Map<String, int> versions) {
-    if (!entry.baseVersions.keys.any(versions.containsKey)) return entry;
-    final base = {
-      for (final e in entry.baseVersions.entries)
-        e.key: versions[e.key] ?? e.value,
-    };
+    final target = targets[entry.sequence];
+    final hit = versions.keys.where(
+      (id) => entry.baseVersions.containsKey(id) || target == id,
+    );
+    if (hit.isEmpty) return entry;
+    return _rebuilt(
+      entry,
+      baseVersions: {
+        ...entry.baseVersions,
+        for (final id in hit) id: versions[id]!,
+      },
+    );
+  }
+
+  /// The core's `rewrite_entries`: every other pending entry and conflict
+  /// naming [from] names [to] instead, in its route, query, body, assigned
+  /// ids, base versions (re-keyed), target and touched records.
+  void _rewriteEntries(int settled, String from, String to) {
+    final pattern = RegExp(RegExp.escape(from), caseSensitive: false);
+    OutboxEntry rewritten(OutboxEntry entry) {
+      final sequence = entry.sequence;
+      if (targets[sequence]?.toLowerCase() == from.toLowerCase()) {
+        targets[sequence] = to;
+      }
+      final touches = touched[sequence];
+      if (touches != null && touches.remove(from)) touches.add(to);
+      Object? json(Object? value) =>
+          jsonDecode(jsonEncode(value).replaceAll(pattern, to));
+      final base = <String, int>{};
+      for (final e in entry.baseVersions.entries) {
+        if (e.key.toLowerCase() == from.toLowerCase()) continue;
+        base[e.key] = e.value;
+      }
+      for (final e in entry.baseVersions.entries) {
+        if (e.key.toLowerCase() == from.toLowerCase()) {
+          base.putIfAbsent(to, () => e.value);
+        }
+      }
+      return _rebuilt(
+        entry,
+        route: entry.route.replaceAll(pattern, to),
+        query: json(entry.query),
+        body: json(entry.body),
+        assignedIds: {
+          for (final e in entry.assignedIds.entries)
+            e.key: e.value.toLowerCase() == from.toLowerCase() ? to : e.value,
+        },
+        baseVersions: base,
+      );
+    }
+
+    for (var i = 0; i < pending.length; i++) {
+      if (pending[i].sequence != settled) pending[i] = rewritten(pending[i]);
+    }
+    for (final conflict in conflictList) {
+      conflict.entry = rewritten(conflict.entry);
+    }
+  }
+
+  OutboxEntry _rebuilt(
+    OutboxEntry entry, {
+    String? route,
+    Object? query,
+    Object? body,
+    Map<String, String>? assignedIds,
+    Map<String, int>? baseVersions,
+  }) {
+    final base = baseVersions ?? entry.baseVersions;
+    final target = targets[entry.sequence];
     return OutboxEntry(
       sequence: entry.sequence,
       replayId: entry.replayId,
       method: entry.method,
-      route: entry.route,
-      query: entry.query,
-      body: entry.body,
+      route: route ?? entry.route,
+      query: query ?? entry.query,
+      body: body ?? entry.body,
       upload: entry.upload,
-      assignedIds: entry.assignedIds,
+      assignedIds: assignedIds ?? entry.assignedIds,
       baseVersions: base,
-      ifMatch: entry.ifMatch == null ? null : base.values.first,
+      ifMatch: target == null ? null : base[target],
       madeAt: entry.madeAt,
     );
   }
@@ -459,7 +543,16 @@ class FakeSyncServer implements SyncServerRepository {
 
   final List<String> log;
 
-  /// Scripted answers per sequence, used in order; past them, the server
+  /// The server's version of each record it holds.
+  final Map<String, int> versions = {};
+
+  /// What each send carried: the route and the `If-Match` value (null when
+  /// none is sent), in order.
+  final List<({int sequence, String route, int? ifMatch})> sent = [];
+
+  /// Scripted answers per sequence, used in order. Past them, the server
+  /// refuses a route naming a record it doesn't hold (404) and an `If-Match`
+  /// lower than the target's version (412 `changed-since`); otherwise it
   /// applies the change and answers the target's and assigned ids' versions.
   final Map<int, List<SendOutcome>> answers = {};
 
@@ -502,25 +595,44 @@ class FakeSyncServer implements SyncServerRepository {
     int? baseVersion,
   }) async {
     final id = replayId ?? entry.replayId;
+    // As the real client: If-Match only when the entry has one.
+    final match = entry.ifMatch == null ? null : baseVersion ?? entry.ifMatch;
     log.add('send ${entry.sequence}');
     sentReplayIds.add(id);
+    sent.add((sequence: entry.sequence, route: entry.route, ifMatch: match));
     final receipt = receipts[id];
     if (receipt != null) return SendSettled(receipt, replayed: true);
     final scripted = answers[entry.sequence];
-    final outcome = scripted != null && scripted.isNotEmpty
-        ? scripted.removeAt(0)
-        : SendSettled(
-            SettleHeaders(
-              versions: {
-                for (final id in {
-                  ...entry.baseVersions.keys,
-                  ...entry.assignedIds.values,
-                })
-                  id: _nextVersion++,
-              },
-            ),
-          );
+    final SendOutcome outcome;
+    if (scripted != null && scripted.isNotEmpty) {
+      outcome = scripted.removeAt(0);
+    } else {
+      final named = [
+        for (final m in _guid.allMatches(entry.route)) m[0]!.toLowerCase(),
+      ];
+      final unknown = named.where((n) => !versions.containsKey(n));
+      if (unknown.isNotEmpty) {
+        return const SendRefused(status: 404, message: 'Not found.');
+      }
+      final target = named.firstOrNull;
+      if (match != null && target != null && versions[target]! > match) {
+        return const SendRefused(
+          status: 412,
+          code: 'changed-since',
+          message: 'This record changed since.',
+        );
+      }
+      outcome = SendSettled(
+        SettleHeaders(
+          versions: {
+            for (final id in {?target, ...entry.assignedIds.values})
+              id: _nextVersion++,
+          },
+        ),
+      );
+    }
     if (outcome is SendSettled) {
+      versions.addAll(outcome.headers.versions);
       receipts[id] = outcome.headers;
       applied.add(id);
     }

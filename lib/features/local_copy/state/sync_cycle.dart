@@ -77,7 +77,6 @@ const maxCycleRounds = 3;
 /// `/api/sync/records` takes at most 200 ids (R31).
 const recordsChunk = 200;
 
-const _outboxLimit = 100;
 const _feedLimit = 500;
 const _attachmentsLimit = 20;
 
@@ -221,41 +220,45 @@ class SyncCycle {
   }
 
   /// Sends the outbox until it is empty: null, or why the cycle ends.
+  ///
+  /// Only the head of a fresh read is ever sent. Each settle changes the
+  /// entries after it in the core: their base versions (and so `ifMatch`)
+  /// take the settled versions, and a superseded device id is rewritten to
+  /// the server's in their route, body and base. An entry read before that
+  /// would be sent stale, a false 412 or 404. Each refusal also takes its
+  /// dependants out. The read is a local call.
   Future<CycleOutcome?> _sendAll() async {
     while (true) {
-      final read = await _replica.outbox(limit: _outboxLimit);
-      final List<OutboxEntry> entries;
+      final read = await _replica.outbox(limit: 1);
+      final OutboxEntry entry;
       switch (read) {
         case Failure<List<OutboxEntry>>(:final message):
           return CycleFailed(message);
+        case Success<List<OutboxEntry>>(:final value) when value.isEmpty:
+          return null;
         case Success<List<OutboxEntry>>(:final value):
-          entries = value;
+          entry = value.first;
       }
-      if (entries.isEmpty) return null;
 
-      for (final entry in entries) {
-        final outcome = await _server.send(entry);
-        switch (outcome) {
-          case SendStopped(:final reason, :final message):
-            return _stopped(reason, message);
-          case SendSettled(:final headers):
-            if (await _settle(entry, headers) case final stop?) return stop;
-          case SendRefused(:final status, :final code, :final message):
-            final refused = await _replica.refuse(
-              entry.sequence,
-              status: status,
-              code: code,
-              message: message,
-            );
-            switch (refused) {
-              case Failure<List<String>>(:final message):
-                return CycleFailed(message);
-              case Success<List<String>>(:final value):
-                if (await _refresh(value) case final stop?) return stop;
-            }
-        }
-        // The refusal took its dependants out of the outbox: read it again.
-        if (outcome is SendRefused) break;
+      final outcome = await _server.send(entry);
+      switch (outcome) {
+        case SendStopped(:final reason, :final message):
+          return _stopped(reason, message);
+        case SendSettled(:final headers):
+          if (await _settle(entry, headers) case final stop?) return stop;
+        case SendRefused(:final status, :final code, :final message):
+          final refused = await _replica.refuse(
+            entry.sequence,
+            status: status,
+            code: code,
+            message: message,
+          );
+          switch (refused) {
+            case Failure<List<String>>(:final message):
+              return CycleFailed(message);
+            case Success<List<String>>(:final value):
+              if (await _refresh(value) case final stop?) return stop;
+          }
       }
     }
   }
@@ -302,6 +305,12 @@ class SyncCycle {
   /// range can't name (the entry's assigned ids it doesn't name, the server
   /// ids in `Fortuna-Superseded`) are read by id, as observed ids are. The
   /// feed is only read here: nothing is applied and the cursor stays.
+  ///
+  /// The server's journal keeps one row per record, so a record this request
+  /// wrote that another writer changed afterwards has moved past `through`
+  /// and isn't named. That is safe: it takes no version without its body,
+  /// and a target left without a version keeps its base, so a later edit of
+  /// it gets a legitimate 412 instead of overwriting the other change.
   Future<_Expanded> _expandRange(
     OutboxEntry entry,
     SettleHeaders headers,
@@ -336,13 +345,17 @@ class SyncCycle {
           change['sequence'],
           change['version'],
         );
-        if (id is! String || sequence is! num || version is! num) {
+        final kind = change['kind'];
+        if (id is! String ||
+            sequence is! num ||
+            version is! num ||
+            (kind != 'upsert' && kind != 'purge')) {
           return _ExpansionEnded(await _unreadable());
         }
         if (sequence > range.through) break pages;
         named.add(id);
         // Each id ends as its last change in the range left it.
-        if (change['kind'] == 'purge') {
+        if (kind == 'purge') {
           versions.remove(id);
           records.remove(id);
           purged.add(id);
@@ -374,11 +387,15 @@ class SyncCycle {
           return _ExpansionEnded(await _stoppedBy(read));
         case Success<List<Map<String, Object?>>>(:final value):
           for (final change in value) {
-            final (id, version) = (change['id'], change['version']);
+            final (id, version, kind) = (
+              change['id'],
+              change['version'],
+              change['kind'],
+            );
             // A purge here is an id the server doesn't hold: the settle
             // drops or re-keys it.
-            if (change['kind'] != 'upsert') continue;
-            if (id is! String || version is! num) {
+            if (kind == 'purge') continue;
+            if (id is! String || version is! num || kind != 'upsert') {
               return _ExpansionEnded(await _unreadable());
             }
             versions[id] = version.toInt();
