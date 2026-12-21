@@ -16,6 +16,7 @@
 /// the sync controller (Task 10) turns it into a status and a retry.
 library;
 
+import 'dart:developer' as developer;
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -64,8 +65,8 @@ final class CycleNeedsFreshCopy extends CycleOutcome {
   final int conflicts;
 }
 
-/// The copy's core failed: it couldn't be reached, or it refused a settle,
-/// a refusal or an apply.
+/// The copy's core failed: it couldn't be reached, or it refused a settle
+/// (and its fallbacks), a refusal or an apply.
 final class CycleFailed extends CycleOutcome {
   const CycleFailed(this.message);
 
@@ -119,6 +120,9 @@ Future<bool> attachmentStorageLeft({
   }
 }
 
+void _logToDeveloper(String message) =>
+    developer.log(message, name: 'fortuna.sync');
+
 /// What the pull came to.
 sealed class _Pulled {
   const _Pulled();
@@ -151,9 +155,13 @@ sealed class _Expanded {
 }
 
 final class _Lists extends _Expanded {
-  const _Lists(this.headers);
+  const _Lists(this.headers, {this.safe = false});
 
   final SettleHeaders headers;
+
+  /// Whether these are the safe settlement's lists (see
+  /// [SyncCycle._safeSettlement]).
+  final bool safe;
 }
 
 final class _ExpansionEnded extends _Expanded {
@@ -167,11 +175,16 @@ class SyncCycle {
     required this._replica,
     required this._server,
     required this._storageLeft,
-  });
+    void Function(String message)? log,
+  }) : _log = log ?? _logToDeveloper;
 
   final ReplicaRepository _replica;
   final SyncServerRepository _server;
   final Future<bool> Function() _storageLeft;
+
+  /// Where the settle's fallbacks are noted: the entry's sequence and the
+  /// refusal's kind and code, never a record's body.
+  final void Function(String message) _log;
 
   /// [yieldTo] is asked between attachment files: `true` ends the
   /// attachment step there, so work waiting on the sync lock (a sign-out,
@@ -272,19 +285,23 @@ class SyncCycle {
   }
 
   /// Reads the bodies the settle needs (R41), expanding a range answer into
-  /// the list form, and settles the entry.
+  /// the list form, and settles the entry. A range the feed can no longer
+  /// read, and a settlement the core refuses, fall back as A38 says (see
+  /// [_settleRefused]); the list form is read as before.
   Future<CycleOutcome?> _settle(
     OutboxEntry entry,
     SettleHeaders headers,
   ) async {
     final SettleHeaders complete;
+    var safe = false;
     if (headers.range case final range?) {
       final expanded = await _expandRange(entry, headers, range);
       switch (expanded) {
         case _ExpansionEnded(:final outcome):
           return outcome;
-        case _Lists(:final headers):
+        case _Lists(:final headers, safe: final wasSafe):
           complete = headers;
+          safe = wasSafe;
       }
     } else {
       final ids = headers.idsToRead(entry);
@@ -303,16 +320,135 @@ class SyncCycle {
 
     final settled = await _replica.settle(entry.sequence, complete);
     return switch (settled) {
-      Failure<void>(:final message) => CycleFailed(message),
       Success<void>() => null,
+      Failure<void>() when _refusedByCore(settled) => _settleRefused(
+        entry,
+        headers,
+        settled,
+        safeTried: safe,
+      ),
+      Failure<void>(:final message) => CycleFailed(message),
     };
   }
+
+  /// The core refused the settlement (A38): once with the safe settlement,
+  /// unless it was the one refused, then with nothing, which drops the
+  /// records the entry created for the feed to bring back. Only when that is
+  /// refused too does the cycle fail.
+  Future<CycleOutcome?> _settleRefused(
+    OutboxEntry entry,
+    SettleHeaders headers,
+    Failure<void> refused, {
+    required bool safeTried,
+  }) async {
+    var last = refused;
+    if (!safeTried) {
+      _log(
+        'The copy refused the settle of entry ${entry.sequence} '
+        '(${_described(last)}): settling it with the records read by id.',
+      );
+      final safe = await _safeSettlement(entry, headers);
+      switch (safe) {
+        case _ExpansionEnded(:final outcome):
+          return outcome;
+        case _Lists(:final headers):
+          final settled = await _replica.settle(entry.sequence, headers);
+          switch (settled) {
+            case Success<void>():
+              return null;
+            case Failure<void>() when _refusedByCore(settled):
+              last = settled;
+            case Failure<void>(:final message):
+              return CycleFailed(message);
+          }
+      }
+    }
+    _log(
+      'The copy refused the safe settle of entry ${entry.sequence} '
+      '(${_described(last)}): settling it with nothing; the records it '
+      'created are dropped for the feed to bring back.',
+    );
+    final settled = await _replica.settle(
+      entry.sequence,
+      const SettleHeaders(),
+    );
+    return switch (settled) {
+      Success<void>() => null,
+      Failure<void>(:final message) => CycleFailed(message),
+    };
+  }
+
+  /// The safe settlement (A38): the target, the entry's assigned ids and the
+  /// server ids in `Fortuna-Superseded`, read by id. Each `upsert` goes into
+  /// both `versions` and `records`, so the core stores it at its own version
+  /// and substitutes nothing into later entries (R38a). An id answered
+  /// `purge` is left out of both lists and of `purged`: the settle drops or
+  /// re-keys it.
+  Future<_Expanded> _safeSettlement(
+    OutboxEntry entry,
+    SettleHeaders headers,
+  ) async {
+    final ids = {
+      ...entry.baseVersions.keys,
+      ...entry.assignedIds.values,
+      ...headers.superseded.values,
+    }.toList();
+    final versions = <String, int>{};
+    final records = <String, Map<String, Object?>>{};
+    for (var i = 0; i < ids.length; i += recordsChunk) {
+      final end = i + recordsChunk < ids.length ? i + recordsChunk : ids.length;
+      final read = await _server.records(ids.sublist(i, end));
+      switch (read) {
+        case Failure<List<Map<String, Object?>>>():
+          return _ExpansionEnded(await _stoppedBy(read));
+        case Success<List<Map<String, Object?>>>(:final value):
+          for (final change in value) {
+            final (id, version, kind) = (
+              change['id'],
+              change['version'],
+              change['kind'],
+            );
+            if (kind == 'purge') continue;
+            if (id is! String || version is! num || kind != 'upsert') {
+              return _ExpansionEnded(await _unreadable());
+            }
+            versions[id] = version.toInt();
+            records[id] = change;
+          }
+      }
+    }
+    return _Lists(
+      SettleHeaders(
+        versions: versions,
+        superseded: headers.superseded,
+        records: records.values.toList(),
+      ),
+      safe: true,
+    );
+  }
+
+  /// Whether the core refused [failure]'s settlement: a 4xx. A 5xx (the
+  /// core's own failure, or a 501), an answer that couldn't be read, or no
+  /// answer at all is not a refusal, and has no fallback.
+  bool _refusedByCore(Failure<void> failure) => switch (failure.kind) {
+    FailureKind.serverError ||
+    FailureKind.unreachable ||
+    FailureKind.unavailableOffline => false,
+    _ => true,
+  };
+
+  /// A refusal's kind and code, for a log line: never its message, which
+  /// may quote a record.
+  String _described(Failure<void> failure) =>
+      [failure.kind.name, ?failure.code].join(' ');
 
   /// The range form (contract section 2): the feed's changes after
   /// `range.after` up to `range.through` become the lists, and the ids the
   /// range can't name (the entry's assigned ids it doesn't name, the server
   /// ids in `Fortuna-Superseded`) are read by id, as observed ids are. The
-  /// feed is only read here: nothing is applied and the cursor stays.
+  /// feed is only read here: nothing is applied and the cursor stays. A feed
+  /// that answers `cursor-expired` or `invalid-cursor` while it is paged
+  /// gives the safe settlement instead (A38).
   ///
   /// The server's journal keeps one row per record, so a record this request
   /// wrote that another writer changed afterwards has moved past `through`
@@ -340,6 +476,13 @@ class SyncCycle {
       final read = await _server.changes(after: after, limit: _feedLimit);
       final Map<String, Object?> page;
       switch (read) {
+        case Failure<Map<String, Object?>>(:final code)
+            when code == _cursorExpired || code == _invalidCursor:
+          _log(
+            'The feed range of entry ${entry.sequence} could not be read '
+            '($code): settling it with the records read by id.',
+          );
+          return _safeSettlement(entry, headers);
         case Failure<Map<String, Object?>>():
           return _ExpansionEnded(await _stoppedBy(read));
         case Success<Map<String, Object?>>(:final value):

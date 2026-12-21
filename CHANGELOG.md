@@ -48,7 +48,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   (conflicts included), and erasing the account erases the device's copy too. A copy that needs a fresh start takes
   one from the server, but only once every change has been sent or settled. A copy whose key is lost from the device
   can be discarded, so the device works on the server again, and the copy is erased from the device with it. A change
-  made in another tab while the sign-out question is open is always noticed, and the question asked again.
+  made in another tab while the sign-out question is open is always noticed, and the question asked again. A change
+  the server accepted is settled on the device even when the server can no longer list everything it changed, or the
+  device's copy can't take that list, instead of stopping the sync: the records are read again from the server.
 
 ### Fixed
 
