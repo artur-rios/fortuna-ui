@@ -78,6 +78,7 @@ class _CategoriesClient extends CategoriesClient {
     Options? options,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     required CreateCategoryCommand body,
   }) async {
     final _extra = <String, dynamic>{};
@@ -89,6 +90,7 @@ class _CategoriesClient extends CategoriesClient {
       r'Content-Type': 'application/json',
       r'Fortuna-Assigned-Ids': fortunaAssignedIds,
       r'Fortuna-Replay-Id': fortunaReplayId,
+      r'Fortuna-Copy-Cursor': fortunaCopyCursor,
     };
     _headers.removeWhere((k, v) => v == null);
     final _data = <String, dynamic>{};
@@ -180,6 +182,7 @@ class _CategoriesClient extends CategoriesClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
     required UpdateCategoryCommand body,
   }) async {
@@ -192,6 +195,7 @@ class _CategoriesClient extends CategoriesClient {
       r'Content-Type': 'application/json',
       r'Fortuna-Assigned-Ids': fortunaAssignedIds,
       r'Fortuna-Replay-Id': fortunaReplayId,
+      r'Fortuna-Copy-Cursor': fortunaCopyCursor,
       r'If-Match': ifMatch,
     };
     _headers.removeWhere((k, v) => v == null);
@@ -241,6 +245,7 @@ class _CategoriesClient extends CategoriesClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
   }) async {
     final _extra = <String, dynamic>{};
@@ -251,6 +256,7 @@ class _CategoriesClient extends CategoriesClient {
       r'Accept': 'application/json',
       r'Fortuna-Assigned-Ids': fortunaAssignedIds,
       r'Fortuna-Replay-Id': fortunaReplayId,
+      r'Fortuna-Copy-Cursor': fortunaCopyCursor,
       r'If-Match': ifMatch,
     };
     _headers.removeWhere((k, v) => v == null);
@@ -294,6 +300,7 @@ class _CategoriesClient extends CategoriesClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
   }) async {
     final _extra = <String, dynamic>{};
@@ -304,6 +311,7 @@ class _CategoriesClient extends CategoriesClient {
       r'Accept': 'application/json',
       r'Fortuna-Assigned-Ids': fortunaAssignedIds,
       r'Fortuna-Replay-Id': fortunaReplayId,
+      r'Fortuna-Copy-Cursor': fortunaCopyCursor,
       r'If-Match': ifMatch,
     };
     _headers.removeWhere((k, v) => v == null);
@@ -347,6 +355,7 @@ class _CategoriesClient extends CategoriesClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
     required ReassignCategoryTransactionsCommand body,
   }) async {
@@ -359,6 +368,7 @@ class _CategoriesClient extends CategoriesClient {
       r'Content-Type': 'application/json',
       r'Fortuna-Assigned-Ids': fortunaAssignedIds,
       r'Fortuna-Replay-Id': fortunaReplayId,
+      r'Fortuna-Copy-Cursor': fortunaCopyCursor,
       r'If-Match': ifMatch,
     };
     _headers.removeWhere((k, v) => v == null);
@@ -411,6 +421,7 @@ class _CategoriesClient extends CategoriesClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
   }) async {
     final _extra = <String, dynamic>{};
@@ -421,6 +432,7 @@ class _CategoriesClient extends CategoriesClient {
       r'Accept': 'application/json',
       r'Fortuna-Assigned-Ids': fortunaAssignedIds,
       r'Fortuna-Replay-Id': fortunaReplayId,
+      r'Fortuna-Copy-Cursor': fortunaCopyCursor,
       r'If-Match': ifMatch,
     };
     _headers.removeWhere((k, v) => v == null);

@@ -407,14 +407,15 @@ stays the real one: a change the server refuses goes to a conflict list, and not
 | FR-SY-07 | The system shall, when the API rejects the token on a device holding a local copy, end the server session and keep the copy open: the token is discarded, sync and the server-only operations pause, and sign-in is offered from the status line. |
 | FR-SY-08 | The system shall run sync application-wide while the application is open and a local copy is kept: at start, when the application returns to the foreground, a few seconds after a local write, and every 5 minutes, one cycle at a time and without blocking the interface. |
 | FR-SY-09 | The system shall, in each sync cycle, send the whole outbox in order, then take in the server's changes page by page until the server reports no more, then download the attachment files the device lacks; when the server no longer serves the device's cursor, it shall send the outbox and then take a fresh copy. |
-| FR-SY-10 | The system shall act on the server's answer to each change it sends: a 2xx settles the change (the record versions stored, the ids the server superseded rewritten, the records it dropped removed); an unreachable server, a timeout or a 5xx stops the cycle and retries it with backoff from 5 seconds, doubling to 5 minutes; a 401 stops sync until the same subject signs in again (FR-SE-36); a 402 stops sync and shows the billing notice (FR-BL-11 … FR-BL-13); a 400, 403, 404, 409, 412, 413 or 422 moves the change to the conflict list with the server's message, together with every later pending change that names a record it touched or created (its route or body holds that record's id, transitively), unsent, with the reason "depends on a refused change"; then takes the server's current state of those records, and goes on with the next change. |
-| FR-SY-11 | The system shall show, across the owner's application while a local copy is kept, a status line with sync's state: synced, the number of changes waiting, offline, paused (sign in, or payment), or the number of conflicts. |
+| FR-SY-10 | The system shall act on the server's answer to each change it sends: a 2xx settles the change (the record versions stored, the ids the server superseded rewritten, the records it dropped removed); an unreachable server, a timeout or a 5xx stops the cycle and retries it with backoff from 5 seconds, doubling to 5 minutes; a 401 stops sync until the same subject signs in again (FR-SE-36); a 402 stops sync and shows the billing notice (FR-BL-11 … FR-BL-13); a 400 with the code `invalid-cursor` (the app's own `Fortuna-Copy-Cursor` refused) stops the cycle as a server it can't go on with and retries it with the same backoff; a 409 with the code `copy-account-erased` stops sync as FR-SY-18 says; any other 400, 403, 404, 409, 412, 413 or 422 moves the change to the conflict list with the server's message, together with every later pending change that names a record it touched or created (its route or body holds that record's id, transitively), unsent, with the reason "depends on a refused change"; then takes the server's current state of those records, and goes on with the next change. |
+| FR-SY-11 | The system shall show, across the owner's application while a local copy is kept, a status line with sync's state: synced, the number of changes waiting, offline, paused (sign in, or payment), stopped because the copy belongs to an account that was erased (FR-SY-18), or the number of conflicts. |
 | FR-SY-12 | The system shall present the conflict list, oldest first, with each refused change: what it was, in words, when it was made, and the server's reason. |
 | FR-SY-13 | The system shall let the user redo or discard a conflict. *Redo*, online only, sends the change straight to the server against its current data, not through the core: a new replay id, the same body and assigned ids, and the server's current version as the base; on success the records it touched arrive through the next pull of the feed (which waits for an empty outbox), and a second refusal keeps it in the list with the new reason. *Discard* removes it. A conflict shall leave the list in no other way. |
 | FR-SY-14 | The system shall download a local copy's attachment files in the background after a catch-up, within the plan's 1 GB of attachments and the device's storage; open a file not yet downloaded only online; send a file uploaded offline through the outbox with its bytes; and treat a refusal over the storage allowance as a conflict. |
 | FR-SY-15 | The system shall, on the web, open the local copy and sync it only in the tab that holds the core; another tab of the same application shall work server only, online, and its changes reach the first tab through the feed. |
 | FR-SY-16 | The system shall, when the user signs out of a device holding a local copy with changes that have not reached the server, say how many, conflicts included, and let the user send them (online), save the whole copy as a personal-data archive where they choose and sign out, or cancel. Signing out shall erase the copy and its device key; the device keeps its choice, and the next sign-in on it downloads the copy again. |
 | FR-SY-17 | The system shall, once the subscription no longer admits the server, keep a device's local copy as its free local data: the changes not sent stay applied on the device, the outbox and the conflict list are dropped after the system says how many changes will not reach the server, and the user sets a local-account password (UC-06) to go on in local mode. |
+| FR-SY-18 | The app shall send the copy's feed cursor with every change it sends from the outbox and every Redo, and when the server answers that the copy belongs to an account that was erased (409 `copy-account-erased`) it shall stop syncing that copy, keep its pending changes and conflicts, never take it fresh (while the app runs; after a restart the first send is refused again), and offer to keep the copy as local data or to sign out. |
 
 ---
 
@@ -720,7 +721,7 @@ that the audit trail survives without identifying the user.
 | Privacy and data rights | `PR` | FR-PR-01 … FR-PR-12 |
 | Administration | `AD` | FR-AD-01 … FR-AD-07 |
 | Plans and billing | `BL` | FR-BL-01 … FR-BL-18 |
-| Local copy and sync | `SY` | FR-SY-01 … FR-SY-17 |
+| Local copy and sync | `SY` | FR-SY-01 … FR-SY-18 |
 
 ### 9.2 Feature to requirements
 
@@ -745,7 +746,7 @@ that the audit trail survives without identifying the user.
 | F-17 Administration | FR-AD-01 through FR-AD-07 |
 | F-18 Presentation | FR-PS-01 through FR-PS-13 |
 | F-19 Plans and billing | FR-BL-01 through FR-BL-18 |
-| F-20 Local copy synced with the server | FR-SY-01 through FR-SY-17, FR-SE-36 |
+| F-20 Local copy synced with the server | FR-SY-01 through FR-SY-18, FR-SE-36 |
 
 The `DA` area realizes no single feature: it is the layer every feature is built on, and it is
 traced by business rule below and exercised by the use cases that cross it.
@@ -801,6 +802,6 @@ traced by business rule below and exercised by the use cases that cross it.
 | BR-45 Prices are Moneta's | FR-BL-01, FR-BL-03, FR-BL-09 |
 | BR-46 Data moves whole, and the side replaced is saved first | FR-BL-14 … FR-BL-17 |
 | BR-47 The server's copy is the real one | FR-SY-05, FR-SY-10, FR-SY-13 |
-| BR-48 Nothing made on the device is dropped silently | FR-SY-03, FR-SY-09, FR-SY-10, FR-SY-12, FR-SY-13, FR-SY-14, FR-SY-16, FR-SY-17 |
+| BR-48 Nothing made on the device is dropped silently | FR-SY-03, FR-SY-09, FR-SY-10, FR-SY-12, FR-SY-13, FR-SY-14, FR-SY-16, FR-SY-17, FR-SY-18 |
 | BR-49 Changes are sent only under their own subject | FR-SE-36, FR-SY-06, FR-SY-07, FR-SY-10 |
 | BR-50 Signing out takes the copy away | FR-SY-04, FR-SY-16, FR-SE-21 |

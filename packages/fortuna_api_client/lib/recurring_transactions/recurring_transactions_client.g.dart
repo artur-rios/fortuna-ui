@@ -93,6 +93,7 @@ class _RecurringTransactionsClient extends RecurringTransactionsClient {
     Options? options,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     required DefineRecurringTransactionCommand body,
   }) async {
     final _extra = <String, dynamic>{};
@@ -104,6 +105,7 @@ class _RecurringTransactionsClient extends RecurringTransactionsClient {
       r'Content-Type': 'application/json',
       r'Fortuna-Assigned-Ids': fortunaAssignedIds,
       r'Fortuna-Replay-Id': fortunaReplayId,
+      r'Fortuna-Copy-Cursor': fortunaCopyCursor,
     };
     _headers.removeWhere((k, v) => v == null);
     final _data = <String, dynamic>{};
@@ -154,6 +156,7 @@ class _RecurringTransactionsClient extends RecurringTransactionsClient {
     Options? options,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     required MaterializeRecurringTransactionsCommand body,
   }) async {
     final _extra = <String, dynamic>{};
@@ -165,6 +168,7 @@ class _RecurringTransactionsClient extends RecurringTransactionsClient {
       r'Content-Type': 'application/json',
       r'Fortuna-Assigned-Ids': fortunaAssignedIds,
       r'Fortuna-Replay-Id': fortunaReplayId,
+      r'Fortuna-Copy-Cursor': fortunaCopyCursor,
     };
     _headers.removeWhere((k, v) => v == null);
     final _data = <String, dynamic>{};
@@ -262,6 +266,7 @@ class _RecurringTransactionsClient extends RecurringTransactionsClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
     required UpdateRecurringTransactionCommand body,
   }) async {
@@ -274,6 +279,7 @@ class _RecurringTransactionsClient extends RecurringTransactionsClient {
       r'Content-Type': 'application/json',
       r'Fortuna-Assigned-Ids': fortunaAssignedIds,
       r'Fortuna-Replay-Id': fortunaReplayId,
+      r'Fortuna-Copy-Cursor': fortunaCopyCursor,
       r'If-Match': ifMatch,
     };
     _headers.removeWhere((k, v) => v == null);
@@ -326,6 +332,7 @@ class _RecurringTransactionsClient extends RecurringTransactionsClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
   }) async {
     final _extra = <String, dynamic>{};
@@ -336,6 +343,7 @@ class _RecurringTransactionsClient extends RecurringTransactionsClient {
       r'Accept': 'application/json',
       r'Fortuna-Assigned-Ids': fortunaAssignedIds,
       r'Fortuna-Replay-Id': fortunaReplayId,
+      r'Fortuna-Copy-Cursor': fortunaCopyCursor,
       r'If-Match': ifMatch,
     };
     _headers.removeWhere((k, v) => v == null);

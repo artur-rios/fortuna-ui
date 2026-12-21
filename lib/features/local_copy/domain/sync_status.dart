@@ -45,6 +45,11 @@ enum SyncPhase {
   /// M2: the server answered in a way sync can't go on with; [SyncStatus.
   /// message] says how. Retried with the backoff.
   serverProblem,
+
+  /// FR-SY-18: the server said the copy belongs to an account that was
+  /// erased. Nothing is tried again, and the copy is never taken fresh: it
+  /// waits to be kept as local data or ended by a sign-out.
+  accountErased,
 }
 
 @immutable

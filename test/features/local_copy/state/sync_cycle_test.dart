@@ -247,6 +247,51 @@ void main() {
       },
     );
 
+    test(
+      'GivenACopyCursor_WhenRun_ThenEachSendCarriesTheCopysCurrentCursor',
+      () async {
+        final rig = ReplicaRig();
+        rig.replica
+          ..cursor = 'c7'
+          ..write(assignedIds: {'id': _id(1)});
+        rig.server.feed['c7'] = Success(
+          feedPage(const [], cursor: 'c8', hasMore: true),
+        );
+        var reads = 0;
+        rig.server.onChanges = () {
+          // A write made while the second page is read: sent from c8.
+          if (++reads == 2) rig.replica.write(assignedIds: {'id': _id(2)});
+        };
+
+        final outcome = await _cycle(rig).run();
+
+        expect(outcome, _done());
+        expect(rig.only(['send']), ['send 1', 'send 2']);
+        expect(rig.server.sentCursors, ['c7', 'c8']);
+      },
+    );
+
+    test('GivenCopyAccountErased_WhenRun_ThenStoppedEntryPendingNothing'
+        'SettledOrRefused', () async {
+      final rig = ReplicaRig();
+      rig.replica
+        ..write(assignedIds: {'id': _id(1)})
+        ..write(assignedIds: {'id': _id(2)});
+      rig.server.answers[1] = [
+        const SendStopped(
+          SyncStop.accountErased,
+          'This copy belongs to an account that was erased.',
+        ),
+      ];
+
+      final outcome = await _cycle(rig).run();
+
+      expect(outcome, _stopped(SyncStop.accountErased, pending: 2));
+      expect(rig.only([..._sendAndSettle, ..._pull]), ['send 1']);
+      expect(rig.replica.pending, hasLength(2));
+      expect(rig.replica.conflictList, isEmpty);
+    });
+
     test('Given402_WhenRun_ThenStoppedPayment (UC-58 AF-03)', () async {
       final rig = ReplicaRig();
       rig.replica.write(assignedIds: {'id': _id(1)});

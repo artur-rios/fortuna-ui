@@ -37,6 +37,7 @@ class _AttachmentsClient extends AttachmentsClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
   }) async {
     final _extra = <String, dynamic>{};
@@ -47,6 +48,7 @@ class _AttachmentsClient extends AttachmentsClient {
       r'Accept': 'application/json',
       r'Fortuna-Assigned-Ids': fortunaAssignedIds,
       r'Fortuna-Replay-Id': fortunaReplayId,
+      r'Fortuna-Copy-Cursor': fortunaCopyCursor,
       r'If-Match': ifMatch,
     };
     _headers.removeWhere((k, v) => v == null);
@@ -90,6 +92,7 @@ class _AttachmentsClient extends AttachmentsClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
   }) async {
     final _extra = <String, dynamic>{};
@@ -100,6 +103,7 @@ class _AttachmentsClient extends AttachmentsClient {
       r'Accept': 'application/json',
       r'Fortuna-Assigned-Ids': fortunaAssignedIds,
       r'Fortuna-Replay-Id': fortunaReplayId,
+      r'Fortuna-Copy-Cursor': fortunaCopyCursor,
       r'If-Match': ifMatch,
     };
     _headers.removeWhere((k, v) => v == null);

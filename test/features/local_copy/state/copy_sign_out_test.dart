@@ -615,6 +615,11 @@ void main() {
         const SyncStatus(SyncPhase.pausedSignIn, pending: 1),
       ),
       (
+        'AccountErased',
+        _session(),
+        const SyncStatus(SyncPhase.accountErased, pending: 1),
+      ),
+      (
         'SessionNotVerified',
         _session(server: ServerSession.unverified),
         const SyncStatus(SyncPhase.waiting, pending: 1),

@@ -3,8 +3,12 @@
 ///
 /// It says what the last cycle came to, in the fixed copy, with the number
 /// of conflicts beside it. *Sign in* is offered when the server asked for a
-/// sign-in (FR-SY-07), and the conflicts lead to their list (UC-59).
+/// sign-in (FR-SY-07), and the conflicts lead to their list (UC-59). A copy
+/// of an account that was erased offers to keep it as local data (UC-61) or
+/// to sign out (UC-60), which asks about the copy (FR-SY-18).
 library;
+
+import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -16,7 +20,9 @@ import '../../../core/network/local_copy_access.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
 import '../domain/sync_status.dart';
+import '../state/keep_copy_controller.dart';
 import '../state/sync_controller.dart';
+import 'copy_sign_out_dialog.dart';
 import 'local_copy_texts.dart';
 
 /// Sync's text for [status], or `null` while nothing has been said yet.
@@ -43,6 +49,7 @@ String? syncStatusText(
     SyncPhase.failed => copyCouldNotBeOpened,
     SyncPhase.keyLost => copyKeyLostText,
     SyncPhase.serverProblem => syncStoppedText(status.message),
+    SyncPhase.accountErased => copyAccountErasedText,
   };
 }
 
@@ -97,6 +104,8 @@ class _SyncStatusLineState extends ConsumerState<SyncStatusLine> {
             text: text,
             conflicts: conflicts,
             signIn: !elsewhere && status?.phase == SyncPhase.pausedSignIn,
+            accountErased:
+                !elsewhere && status?.phase == SyncPhase.accountErased,
             onDismiss: failure == null
                 ? null
                 : ref.read(freshCopyFailureProvider.notifier).dismiss,
@@ -121,12 +130,17 @@ class _Line extends StatelessWidget {
     required this.text,
     required this.conflicts,
     required this.signIn,
+    required this.accountErased,
     this.onDismiss,
   });
 
   final String? text;
   final int conflicts;
   final bool signIn;
+
+  /// FR-SY-18: the copy's account was erased; keeping the copy and signing
+  /// out are offered.
+  final bool accountErased;
 
   /// Leaves a fresh copy's failure, when one is shown.
   final VoidCallback? onDismiss;
@@ -142,44 +156,80 @@ class _Line extends StatelessWidget {
         bottom: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
-          child: Row(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: Semantics(
-                  container: true,
-                  liveRegion: true,
-                  child: text == null
-                      ? const SizedBox.shrink()
-                      : Text(
-                          text,
-                          key: const Key('localCopy.statusText'),
-                          style: TextStyle(color: scheme.onSecondaryContainer),
-                        ),
-                ),
-              ),
-              if (conflicts > 0)
-                TextButton(
-                  key: const Key('localCopy.conflicts'),
-                  onPressed: () =>
-                      context.push<void>(Routes.settingsDeviceConflicts),
-                  child: Text(conflictsText(conflicts)),
-                ),
-              if (signIn)
-                TextButton(
-                  key: const Key('localCopy.signIn'),
-                  onPressed: () => context.go(Routes.signIn),
-                  child: const Text(signInLabel),
-                ),
-              if (onDismiss case final dismiss?)
-                TextButton(
-                  key: const Key('localCopy.freshCopyFailure.dismiss'),
-                  onPressed: dismiss,
-                  child: const Text(okLabel),
-                ),
+              _row(context, scheme, text),
+              if (accountErased) const _AccountErasedActions(),
             ],
           ),
         ),
       ),
     );
   }
+
+  Widget _row(BuildContext context, ColorScheme scheme, String? text) => Row(
+    children: [
+      Expanded(
+        child: Semantics(
+          container: true,
+          liveRegion: true,
+          child: text == null
+              ? const SizedBox.shrink()
+              : Text(
+                  text,
+                  key: const Key('localCopy.statusText'),
+                  style: TextStyle(color: scheme.onSecondaryContainer),
+                ),
+        ),
+      ),
+      if (conflicts > 0)
+        TextButton(
+          key: const Key('localCopy.conflicts'),
+          onPressed: () => context.push<void>(Routes.settingsDeviceConflicts),
+          child: Text(conflictsText(conflicts)),
+        ),
+      if (signIn)
+        TextButton(
+          key: const Key('localCopy.signIn'),
+          onPressed: () => context.go(Routes.signIn),
+          child: const Text(signInLabel),
+        ),
+      if (onDismiss case final dismiss?)
+        TextButton(
+          key: const Key('localCopy.freshCopyFailure.dismiss'),
+          onPressed: dismiss,
+          child: const Text(okLabel),
+        ),
+    ],
+  );
+}
+
+/// FR-SY-18: the ways on from a copy of an erased account, below the text
+/// so they wrap on a narrow screen: keep the copy as local data (UC-61), or
+/// sign out, which asks about the copy as every sign-out does (UC-60).
+class _AccountErasedActions extends ConsumerWidget {
+  const _AccountErasedActions();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Align(
+    alignment: Alignment.centerRight,
+    child: Wrap(
+      spacing: 8,
+      children: [
+        TextButton(
+          key: const Key('localCopy.accountErased.keep'),
+          onPressed: () =>
+              unawaited(ref.read(keepCopyControllerProvider.notifier).begin()),
+          child: const Text(keepThisDevicesCopyLabel),
+        ),
+        TextButton(
+          key: const Key('localCopy.accountErased.signOut'),
+          onPressed: () => unawaited(signOutOfDevice(context, ref)),
+          child: const Text(signOutLabel),
+        ),
+      ],
+    ),
+  );
 }

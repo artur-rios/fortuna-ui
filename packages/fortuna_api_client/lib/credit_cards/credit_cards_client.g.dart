@@ -90,6 +90,7 @@ class _CreditCardsClient extends CreditCardsClient {
     Options? options,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     required CreateCreditCardCommand body,
   }) async {
     final _extra = <String, dynamic>{};
@@ -101,6 +102,7 @@ class _CreditCardsClient extends CreditCardsClient {
       r'Content-Type': 'application/json',
       r'Fortuna-Assigned-Ids': fortunaAssignedIds,
       r'Fortuna-Replay-Id': fortunaReplayId,
+      r'Fortuna-Copy-Cursor': fortunaCopyCursor,
     };
     _headers.removeWhere((k, v) => v == null);
     final _data = <String, dynamic>{};
@@ -188,6 +190,7 @@ class _CreditCardsClient extends CreditCardsClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
     required UpdateCreditCardCommand body,
   }) async {
@@ -200,6 +203,7 @@ class _CreditCardsClient extends CreditCardsClient {
       r'Content-Type': 'application/json',
       r'Fortuna-Assigned-Ids': fortunaAssignedIds,
       r'Fortuna-Replay-Id': fortunaReplayId,
+      r'Fortuna-Copy-Cursor': fortunaCopyCursor,
       r'If-Match': ifMatch,
     };
     _headers.removeWhere((k, v) => v == null);
@@ -249,6 +253,7 @@ class _CreditCardsClient extends CreditCardsClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
   }) async {
     final _extra = <String, dynamic>{};
@@ -259,6 +264,7 @@ class _CreditCardsClient extends CreditCardsClient {
       r'Accept': 'application/json',
       r'Fortuna-Assigned-Ids': fortunaAssignedIds,
       r'Fortuna-Replay-Id': fortunaReplayId,
+      r'Fortuna-Copy-Cursor': fortunaCopyCursor,
       r'If-Match': ifMatch,
     };
     _headers.removeWhere((k, v) => v == null);
@@ -302,6 +308,7 @@ class _CreditCardsClient extends CreditCardsClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
   }) async {
     final _extra = <String, dynamic>{};
@@ -312,6 +319,7 @@ class _CreditCardsClient extends CreditCardsClient {
       r'Accept': 'application/json',
       r'Fortuna-Assigned-Ids': fortunaAssignedIds,
       r'Fortuna-Replay-Id': fortunaReplayId,
+      r'Fortuna-Copy-Cursor': fortunaCopyCursor,
       r'If-Match': ifMatch,
     };
     _headers.removeWhere((k, v) => v == null);
@@ -355,6 +363,7 @@ class _CreditCardsClient extends CreditCardsClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
   }) async {
     final _extra = <String, dynamic>{};
@@ -365,6 +374,7 @@ class _CreditCardsClient extends CreditCardsClient {
       r'Accept': 'application/json',
       r'Fortuna-Assigned-Ids': fortunaAssignedIds,
       r'Fortuna-Replay-Id': fortunaReplayId,
+      r'Fortuna-Copy-Cursor': fortunaCopyCursor,
       r'If-Match': ifMatch,
     };
     _headers.removeWhere((k, v) => v == null);

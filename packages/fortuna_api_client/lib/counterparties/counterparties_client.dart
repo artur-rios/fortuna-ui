@@ -100,6 +100,7 @@ abstract class CounterpartiesClient {
     Options? options,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     required CreateCounterpartyCommand body,
   }) async {
     final _options = (options ?? Options()).copyWith(
@@ -115,6 +116,7 @@ abstract class CounterpartiesClient {
         if (fortunaAssignedIds != null)
           "Fortuna-Assigned-Ids": fortunaAssignedIds,
         if (fortunaReplayId != null) "Fortuna-Replay-Id": fortunaReplayId,
+        if (fortunaCopyCursor != null) "Fortuna-Copy-Cursor": fortunaCopyCursor,
       },
     );
     final response = await _transport.request<dynamic>(
@@ -144,6 +146,9 @@ abstract class CounterpartiesClient {
 
     /// Names this delivery of the request, so that sending it again after a lost answer applies it once: the second delivery gets the first one's answer, with `Fortuna-Replayed: true`. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; not a GUID is refused (400). While the first delivery is still being applied the answer is 503 with `Retry-After`.
     @Header('Fortuna-Replay-Id') String? fortunaReplayId,
+
+    /// The copy's feed cursor. Required with `Fortuna-Replay-Id` while sync is on; a cursor of another account is refused with 409 `copy-account-erased`.
+    @Header('Fortuna-Copy-Cursor') String? fortunaCopyCursor,
     @Body() required CreateCounterpartyCommand body,
   });
   Future<CounterpartyCommandOutputDataOutput$Response>
@@ -157,6 +162,7 @@ abstract class CounterpartiesClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
     required UpdateCounterpartyCommand body,
   }) async {
@@ -173,6 +179,7 @@ abstract class CounterpartiesClient {
         if (fortunaAssignedIds != null)
           "Fortuna-Assigned-Ids": fortunaAssignedIds,
         if (fortunaReplayId != null) "Fortuna-Replay-Id": fortunaReplayId,
+        if (fortunaCopyCursor != null) "Fortuna-Copy-Cursor": fortunaCopyCursor,
         if (ifMatch != null) "If-Match": ifMatch,
       },
     );
@@ -206,6 +213,9 @@ abstract class CounterpartiesClient {
     /// Names this delivery of the request, so that sending it again after a lost answer applies it once: the second delivery gets the first one's answer, with `Fortuna-Replayed: true`. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; not a GUID is refused (400). While the first delivery is still being applied the answer is 503 with `Retry-After`.
     @Header('Fortuna-Replay-Id') String? fortunaReplayId,
 
+    /// The copy's feed cursor. Required with `Fortuna-Replay-Id` while sync is on; a cursor of another account is refused with 409 `copy-account-erased`.
+    @Header('Fortuna-Copy-Cursor') String? fortunaCopyCursor,
+
     /// The record's version the client's change is based on, a non-negative whole number in quotes (for example `"42"`; 0 for a record never journaled). The write is refused as `changed-since` (412) when the record's current version is greater. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; a malformed value is refused (400).
     @Header('If-Match') String? ifMatch,
     @Body() required UpdateCounterpartyCommand body,
@@ -221,6 +231,7 @@ abstract class CounterpartiesClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
   }) async {
     final _options = (options ?? Options()).copyWith(
@@ -233,6 +244,7 @@ abstract class CounterpartiesClient {
         if (fortunaAssignedIds != null)
           "Fortuna-Assigned-Ids": fortunaAssignedIds,
         if (fortunaReplayId != null) "Fortuna-Replay-Id": fortunaReplayId,
+        if (fortunaCopyCursor != null) "Fortuna-Copy-Cursor": fortunaCopyCursor,
         if (ifMatch != null) "If-Match": ifMatch,
       },
     );
@@ -264,6 +276,9 @@ abstract class CounterpartiesClient {
     /// Names this delivery of the request, so that sending it again after a lost answer applies it once: the second delivery gets the first one's answer, with `Fortuna-Replayed: true`. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; not a GUID is refused (400). While the first delivery is still being applied the answer is 503 with `Retry-After`.
     @Header('Fortuna-Replay-Id') String? fortunaReplayId,
 
+    /// The copy's feed cursor. Required with `Fortuna-Replay-Id` while sync is on; a cursor of another account is refused with 409 `copy-account-erased`.
+    @Header('Fortuna-Copy-Cursor') String? fortunaCopyCursor,
+
     /// The record's version the client's change is based on, a non-negative whole number in quotes (for example `"42"`; 0 for a record never journaled). The write is refused as `changed-since` (412) when the record's current version is greater. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; a malformed value is refused (400).
     @Header('If-Match') String? ifMatch,
   });
@@ -278,6 +293,7 @@ abstract class CounterpartiesClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
     required MergeCounterpartiesCommand body,
   }) async {
@@ -294,6 +310,7 @@ abstract class CounterpartiesClient {
         if (fortunaAssignedIds != null)
           "Fortuna-Assigned-Ids": fortunaAssignedIds,
         if (fortunaReplayId != null) "Fortuna-Replay-Id": fortunaReplayId,
+        if (fortunaCopyCursor != null) "Fortuna-Copy-Cursor": fortunaCopyCursor,
         if (ifMatch != null) "If-Match": ifMatch,
       },
     );
@@ -326,6 +343,9 @@ abstract class CounterpartiesClient {
 
     /// Names this delivery of the request, so that sending it again after a lost answer applies it once: the second delivery gets the first one's answer, with `Fortuna-Replayed: true`. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; not a GUID is refused (400). While the first delivery is still being applied the answer is 503 with `Retry-After`.
     @Header('Fortuna-Replay-Id') String? fortunaReplayId,
+
+    /// The copy's feed cursor. Required with `Fortuna-Replay-Id` while sync is on; a cursor of another account is refused with 409 `copy-account-erased`.
+    @Header('Fortuna-Copy-Cursor') String? fortunaCopyCursor,
 
     /// The record's version the client's change is based on, a non-negative whole number in quotes (for example `"42"`; 0 for a record never journaled). The write is refused as `changed-since` (412) when the record's current version is greater. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; a malformed value is refused (400).
     @Header('If-Match') String? ifMatch,
@@ -415,6 +435,7 @@ class _CounterpartiesClientWithOptions extends _CounterpartiesClient {
     Options? options,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     required CreateCounterpartyCommand body,
   }) {
     return options == null
@@ -424,6 +445,7 @@ class _CounterpartiesClientWithOptions extends _CounterpartiesClient {
             options: options,
             fortunaAssignedIds: fortunaAssignedIds,
             fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
             body: body,
           )
         : _postApiCounterpartiesWithOptions(
@@ -432,6 +454,7 @@ class _CounterpartiesClientWithOptions extends _CounterpartiesClient {
             options: options,
             fortunaAssignedIds: fortunaAssignedIds,
             fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
             body: body,
           );
   }
@@ -448,6 +471,7 @@ class _CounterpartiesClientWithOptions extends _CounterpartiesClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
     required UpdateCounterpartyCommand body,
   }) {
@@ -459,6 +483,7 @@ class _CounterpartiesClientWithOptions extends _CounterpartiesClient {
             id: id,
             fortunaAssignedIds: fortunaAssignedIds,
             fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
             ifMatch: ifMatch,
             body: body,
           )
@@ -469,6 +494,7 @@ class _CounterpartiesClientWithOptions extends _CounterpartiesClient {
             id: id,
             fortunaAssignedIds: fortunaAssignedIds,
             fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
             ifMatch: ifMatch,
             body: body,
           );
@@ -486,6 +512,7 @@ class _CounterpartiesClientWithOptions extends _CounterpartiesClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
   }) {
     return options == null
@@ -496,6 +523,7 @@ class _CounterpartiesClientWithOptions extends _CounterpartiesClient {
             id: id,
             fortunaAssignedIds: fortunaAssignedIds,
             fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
             ifMatch: ifMatch,
           )
         : _deleteApiCounterpartiesByIdWithOptions(
@@ -505,6 +533,7 @@ class _CounterpartiesClientWithOptions extends _CounterpartiesClient {
             id: id,
             fortunaAssignedIds: fortunaAssignedIds,
             fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
             ifMatch: ifMatch,
           );
   }
@@ -521,6 +550,7 @@ class _CounterpartiesClientWithOptions extends _CounterpartiesClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
     required MergeCounterpartiesCommand body,
   }) {
@@ -532,6 +562,7 @@ class _CounterpartiesClientWithOptions extends _CounterpartiesClient {
             id: id,
             fortunaAssignedIds: fortunaAssignedIds,
             fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
             ifMatch: ifMatch,
             body: body,
           )
@@ -542,6 +573,7 @@ class _CounterpartiesClientWithOptions extends _CounterpartiesClient {
             id: id,
             fortunaAssignedIds: fortunaAssignedIds,
             fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
             ifMatch: ifMatch,
             body: body,
           );

@@ -270,6 +270,59 @@ void main() {
       },
     );
 
+    test('GivenACopyCursor_WhenRedone_ThenSentWithTheCopysCurrentCursor '
+        '(FR-SY-18)', () async {
+      final rig = _Rig();
+      rig.replica.cursor = 'c42';
+      final held = rig.conflict(method: 'POST', route: '/api/transactions');
+
+      await rig.controller.redo(await rig.listed(held));
+
+      expect(rig.serverRepo.sentCursors, ['c42']);
+    });
+
+    test('GivenRedoAnsweredCopyAccountErased_WhenRedone_ThenConflictKept'
+        'AndSyncAccountErased (FR-SY-18)', () async {
+      final rig = _Rig();
+      final held = rig.conflict(method: 'POST', route: '/api/transactions');
+      rig.serverRepo.answers[held.entry.sequence] = [
+        const SendStopped(
+          SyncStop.accountErased,
+          'This copy belongs to an account that was erased.',
+        ),
+      ];
+
+      final message = await rig.controller.redo(await rig.listed(held));
+
+      expect(message, copyAccountErasedText);
+      expect(
+        rig.rig.only(['refusedAgain', 'discard', 'conflictSettle', 'cycle']),
+        isEmpty,
+      );
+      final kept = (await rig.read()).single;
+      expect(kept.id, held.id);
+      expect(kept.status, 412);
+      expect(
+        rig.container.read(syncControllerProvider),
+        const SyncStatus(SyncPhase.accountErased, conflicts: 1),
+      );
+    });
+
+    test('GivenSyncStoppedForAnErasedAccount_WhenRedone_ThenSaidAtOnce'
+        'NothingSent (FR-SY-18)', () async {
+      final rig = _Rig();
+      rig.container.read(syncControllerProvider);
+      rig.sync.become(const SyncStatus(SyncPhase.accountErased, conflicts: 1));
+      final held = rig.conflict(method: 'POST', route: '/api/transactions');
+
+      final message = await rig.controller.redo(await rig.listed(held));
+
+      expect(message, copyAccountErasedText);
+      expect(rig.serverRepo.sent, isEmpty);
+      expect(rig.serverRepo.recordReads, isEmpty);
+      expect((await rig.read()).single.id, held.id);
+    });
+
     test(
       'GivenRecordsUnreadable_WhenRedone_ThenNothingSentAndMessage',
       () async {

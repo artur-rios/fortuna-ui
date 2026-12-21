@@ -81,6 +81,7 @@ class _StatementsClient extends StatementsClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
   }) async {
     final _extra = <String, dynamic>{};
@@ -91,6 +92,7 @@ class _StatementsClient extends StatementsClient {
       r'Accept': 'application/json',
       r'Fortuna-Assigned-Ids': fortunaAssignedIds,
       r'Fortuna-Replay-Id': fortunaReplayId,
+      r'Fortuna-Copy-Cursor': fortunaCopyCursor,
       r'If-Match': ifMatch,
     };
     _headers.removeWhere((k, v) => v == null);
@@ -137,6 +139,7 @@ class _StatementsClient extends StatementsClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
     required SettleCreditCardStatementCommand body,
   }) async {
@@ -149,6 +152,7 @@ class _StatementsClient extends StatementsClient {
       r'Content-Type': 'application/json',
       r'Fortuna-Assigned-Ids': fortunaAssignedIds,
       r'Fortuna-Replay-Id': fortunaReplayId,
+      r'Fortuna-Copy-Cursor': fortunaCopyCursor,
       r'If-Match': ifMatch,
     };
     _headers.removeWhere((k, v) => v == null);

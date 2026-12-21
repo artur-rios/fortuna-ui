@@ -84,9 +84,15 @@ SyncServerRepository _repo(ApiStub stub) => HttpSyncServerRepository(stub.dio);
 Future<SendOutcome> _send(
   ApiStub stub,
   OutboxEntry entry, {
+  String copyCursor = 'cursor-1',
   String? replayId,
   int? baseVersion,
-}) => _repo(stub).send(entry, replayId: replayId, baseVersion: baseVersion);
+}) => _repo(stub).send(
+  entry,
+  copyCursor: copyCursor,
+  replayId: replayId,
+  baseVersion: baseVersion,
+);
 
 void main() {
   group('send (FR-SY-10, contract 2)', () {
@@ -113,6 +119,13 @@ void main() {
         expect(r.headers['If-Match'], '"42"');
       },
     );
+
+    test('GivenACopyCursor_WhenSent_ThenFortunaCopyCursorCarriesIt', () async {
+      final stub = ApiStub((_) => _ok(_versions));
+      await _send(stub, _entry(), copyCursor: 'MTIzOjQ1Ng');
+      expect(stub.request.headers['Fortuna-Copy-Cursor'], 'MTIzOjQ1Ng');
+      expect(stub.request.headers['Fortuna-Replay-Id'], 'replay-1');
+    });
 
     test('GivenIfMatch_WhenSent_ThenSentAsGivenNeverFromThePath', () async {
       final stub = ApiStub((_) => _ok(_versions));
@@ -323,6 +336,65 @@ void main() {
         expect(refused.message, 'First reason.');
       });
     }
+
+    test(
+      'GivenA409CopyAccountErased_WhenSent_ThenStoppedAccountErased',
+      () async {
+        final stub = ApiStub(
+          (_) => json(409, {
+            'success': false,
+            'data': {'code': 'copy-account-erased'},
+            'messages': <String>[],
+            'errors': ['This copy belongs to an account that was erased.'],
+          }),
+        );
+        final out = await _send(stub, _entry());
+        expect(out, isA<SendStopped>(), reason: 'never a conflict');
+        final stopped = out as SendStopped;
+        expect(stopped.reason, SyncStop.accountErased);
+        expect(
+          stopped.message,
+          'This copy belongs to an account that was erased.',
+        );
+      },
+    );
+
+    test('GivenA400InvalidCursor_WhenSent_ThenStoppedServerProblemNever'
+        'AConflict', () async {
+      final stub = ApiStub(
+        (_) => json(400, {
+          'success': false,
+          'data': {'code': 'invalid-cursor'},
+          'messages': <String>[],
+          'errors': [
+            'The Fortuna-Copy-Cursor header is missing or is not a cursor.',
+          ],
+        }),
+      );
+      final out = await _send(stub, _entry());
+      expect(out, isA<SendStopped>());
+      final stopped = out as SendStopped;
+      expect(stopped.reason, SyncStop.serverProblem);
+      expect(
+        stopped.message,
+        'The Fortuna-Copy-Cursor header is missing or is not a cursor.',
+      );
+    });
+
+    test('GivenA409WithAnotherCode_WhenSent_ThenStillRefused', () async {
+      final stub = ApiStub(
+        (_) => json(409, {
+          'success': false,
+          'data': {'code': 'id-taken'},
+          'messages': <String>[],
+          'errors': ['This id is taken.'],
+        }),
+      );
+      final refused = await _send(stub, _entry()) as SendRefused;
+      expect(refused.status, 409);
+      expect(refused.code, 'id-taken');
+      expect(refused.message, 'This id is taken.');
+    });
 
     test(
       'GivenRefusedWithBlankFirstError_WhenSent_ThenFailureMessage',

@@ -61,7 +61,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   how many changes the server refused won't be kept. A copy that can't be started because the device already holds
   one it can't open says so before anything is downloaded. On the web, a tab whose account no longer matches the copy
   another tab took signs out and says why, and an account erased from another tab has its copy erased by the tab that
-  keeps it. On Android, an error reading the device's secure storage never erases the key that opens the copy.
+  keeps it. On Android, an error reading the device's secure storage never erases the key that opens the copy. A copy
+  whose account was erased stops syncing, keeps its changes and conflicts, and offers to keep it as local data or to
+  sign out.
 
 ### Fixed
 

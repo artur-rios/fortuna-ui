@@ -2,16 +2,18 @@
 /// refused, oldest first, and their Redo and Discard.
 ///
 /// **Redo** sends the refused change straight to the server, against its
-/// current data, with a new replay id and the same body and assigned ids
-/// (design section 3.5). It does not go back through the core's outbox,
-/// whose data the refusal already reverted. Once the server accepts it, the
+/// current data, with a new replay id, the copy's current cursor
+/// (FR-SY-18) and the same body and assigned ids (design section 3.5). It
+/// does not go back through the core's outbox, whose data the refusal
+/// already reverted. Once the server accepts it, the
 /// bodies its answer names are read from the server and settled into the
 /// core with the conflict (contract section 4, conflict settle; A53): the
 /// redone change shows at once, a device id the server superseded becomes
 /// the server's in every pending entry and other conflict, and the conflict
 /// is gone. Should that read or that settle fail, the conflict is discarded
 /// instead, as before, and the records arrive through the feed. A cycle is
-/// requested either way.
+/// requested either way. A Redo told the copy belongs to an account that was
+/// erased keeps the conflict and stops sync (FR-SY-18).
 ///
 /// **Discard** removes the conflict and nothing else: the device already
 /// holds the server's state of what it touched, taken when it was refused
@@ -49,6 +51,7 @@ import '../data/replica_repository.dart';
 import '../data/sync_server_repository.dart';
 import '../domain/identifiers.dart';
 import '../domain/replica.dart';
+import '../domain/sync_status.dart';
 import '../ui/local_copy_texts.dart';
 import 'settlement_reader.dart';
 import 'sync_controller.dart';
@@ -158,6 +161,10 @@ class ConflictsController extends AsyncNotifier<List<ReplicaConflict>> {
     )) {
       return redoNeedsConnection;
     }
+    // FR-SY-18: the server refuses every send of this copy.
+    if (ref.read(syncControllerProvider).phase == SyncPhase.accountErased) {
+      return copyAccountErasedText;
+    }
     final server = ref.read(syncServerRepositoryProvider);
     final replica = ref.read(replicaRepositoryProvider);
     final entry = conflict.entry;
@@ -190,9 +197,17 @@ class ConflictsController extends AsyncNotifier<List<ReplicaConflict>> {
     }
 
     // 3. Sent as it was made, under a new replay id; no If-Match when the
-    // entry has none.
+    // entry has none. The copy's cursor goes with it (FR-SY-18).
+    final String cursor;
+    switch (await replica.state()) {
+      case Failure<ReplicaState>(:final message):
+        return message;
+      case Success<ReplicaState>(:final value):
+        cursor = value.cursor;
+    }
     final outcome = await server.send(
       entry,
+      copyCursor: cursor,
       replayId: newReplayId(),
       baseVersion: base,
     );
@@ -216,6 +231,10 @@ class ConflictsController extends AsyncNotifier<List<ReplicaConflict>> {
           Failure<void>(:final message) => message,
           Success<void>() => null,
         };
+      // FR-SY-18: never a conflict. It stays, and sync stops for the copy.
+      case SendStopped(reason: SyncStop.accountErased):
+        ref.read(syncControllerProvider.notifier).stopForErasedAccount();
+        return copyAccountErasedText;
       case SendStopped(:final message):
         return message;
     }

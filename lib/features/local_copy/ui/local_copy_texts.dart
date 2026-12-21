@@ -470,3 +470,13 @@ const recoveredNoNewCodes =
     'The account was recovered: its secret is now the new one you chose, '
     'and the code you used no longer works. Enter the new secret to get new '
     'codes.';
+
+// ---------------------------------------------------------------------------
+// Text the fixed copy has none for (erased-account copy refusal), listed for
+// the owner's review.
+
+/// FR-SY-18: the server said this device's copy belongs to an account that
+/// was erased. The copy no longer syncs: it is kept as local data or ended
+/// by a sign-out.
+const copyAccountErasedText =
+    "This device's copy belongs to an account that was erased.";
