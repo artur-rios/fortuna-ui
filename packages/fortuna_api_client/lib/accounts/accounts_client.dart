@@ -106,6 +106,7 @@ abstract class AccountsClient {
     Options? options,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     required CreateFinancialAccountCommand body,
   }) async {
     final _options = (options ?? Options()).copyWith(
@@ -121,6 +122,7 @@ abstract class AccountsClient {
         if (fortunaAssignedIds != null)
           "Fortuna-Assigned-Ids": fortunaAssignedIds,
         if (fortunaReplayId != null) "Fortuna-Replay-Id": fortunaReplayId,
+        if (fortunaCopyCursor != null) "Fortuna-Copy-Cursor": fortunaCopyCursor,
       },
     );
     final response = await _transport.request<dynamic>(
@@ -151,6 +153,9 @@ abstract class AccountsClient {
 
     /// Names this delivery of the request, so that sending it again after a lost answer applies it once: the second delivery gets the first one's answer, with `Fortuna-Replayed: true`. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; not a GUID is refused (400). While the first delivery is still being applied the answer is 503 with `Retry-After`.
     @Header('Fortuna-Replay-Id') String? fortunaReplayId,
+
+    /// The copy's feed cursor. Required with `Fortuna-Replay-Id` while sync is on; a cursor of another account is refused with 409 `copy-account-erased`.
+    @Header('Fortuna-Copy-Cursor') String? fortunaCopyCursor,
     @Body() required CreateFinancialAccountCommand body,
   });
   Future<FinancialAccountOutputDataOutput$Response>
@@ -206,6 +211,7 @@ abstract class AccountsClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
     required UpdateFinancialAccountCommand body,
   }) async {
@@ -222,6 +228,7 @@ abstract class AccountsClient {
         if (fortunaAssignedIds != null)
           "Fortuna-Assigned-Ids": fortunaAssignedIds,
         if (fortunaReplayId != null) "Fortuna-Replay-Id": fortunaReplayId,
+        if (fortunaCopyCursor != null) "Fortuna-Copy-Cursor": fortunaCopyCursor,
         if (ifMatch != null) "If-Match": ifMatch,
       },
     );
@@ -255,6 +262,9 @@ abstract class AccountsClient {
     /// Names this delivery of the request, so that sending it again after a lost answer applies it once: the second delivery gets the first one's answer, with `Fortuna-Replayed: true`. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; not a GUID is refused (400). While the first delivery is still being applied the answer is 503 with `Retry-After`.
     @Header('Fortuna-Replay-Id') String? fortunaReplayId,
 
+    /// The copy's feed cursor. Required with `Fortuna-Replay-Id` while sync is on; a cursor of another account is refused with 409 `copy-account-erased`.
+    @Header('Fortuna-Copy-Cursor') String? fortunaCopyCursor,
+
     /// The record's version the client's change is based on, a non-negative whole number in quotes (for example `"42"`; 0 for a record never journaled). The write is refused as `changed-since` (412) when the record's current version is greater. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; a malformed value is refused (400).
     @Header('If-Match') String? ifMatch,
     @Body() required UpdateFinancialAccountCommand body,
@@ -270,6 +280,7 @@ abstract class AccountsClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
   }) async {
     final _options = (options ?? Options()).copyWith(
@@ -282,6 +293,7 @@ abstract class AccountsClient {
         if (fortunaAssignedIds != null)
           "Fortuna-Assigned-Ids": fortunaAssignedIds,
         if (fortunaReplayId != null) "Fortuna-Replay-Id": fortunaReplayId,
+        if (fortunaCopyCursor != null) "Fortuna-Copy-Cursor": fortunaCopyCursor,
         if (ifMatch != null) "If-Match": ifMatch,
       },
     );
@@ -312,6 +324,9 @@ abstract class AccountsClient {
 
     /// Names this delivery of the request, so that sending it again after a lost answer applies it once: the second delivery gets the first one's answer, with `Fortuna-Replayed: true`. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; not a GUID is refused (400). While the first delivery is still being applied the answer is 503 with `Retry-After`.
     @Header('Fortuna-Replay-Id') String? fortunaReplayId,
+
+    /// The copy's feed cursor. Required with `Fortuna-Replay-Id` while sync is on; a cursor of another account is refused with 409 `copy-account-erased`.
+    @Header('Fortuna-Copy-Cursor') String? fortunaCopyCursor,
 
     /// The record's version the client's change is based on, a non-negative whole number in quotes (for example `"42"`; 0 for a record never journaled). The write is refused as `changed-since` (412) when the record's current version is greater. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; a malformed value is refused (400).
     @Header('If-Match') String? ifMatch,
@@ -368,6 +383,7 @@ abstract class AccountsClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
   }) async {
     final _options = (options ?? Options()).copyWith(
@@ -380,6 +396,7 @@ abstract class AccountsClient {
         if (fortunaAssignedIds != null)
           "Fortuna-Assigned-Ids": fortunaAssignedIds,
         if (fortunaReplayId != null) "Fortuna-Replay-Id": fortunaReplayId,
+        if (fortunaCopyCursor != null) "Fortuna-Copy-Cursor": fortunaCopyCursor,
         if (ifMatch != null) "If-Match": ifMatch,
       },
     );
@@ -411,6 +428,9 @@ abstract class AccountsClient {
     /// Names this delivery of the request, so that sending it again after a lost answer applies it once: the second delivery gets the first one's answer, with `Fortuna-Replayed: true`. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; not a GUID is refused (400). While the first delivery is still being applied the answer is 503 with `Retry-After`.
     @Header('Fortuna-Replay-Id') String? fortunaReplayId,
 
+    /// The copy's feed cursor. Required with `Fortuna-Replay-Id` while sync is on; a cursor of another account is refused with 409 `copy-account-erased`.
+    @Header('Fortuna-Copy-Cursor') String? fortunaCopyCursor,
+
     /// The record's version the client's change is based on, a non-negative whole number in quotes (for example `"42"`; 0 for a record never journaled). The write is refused as `changed-since` (412) when the record's current version is greater. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; a malformed value is refused (400).
     @Header('If-Match') String? ifMatch,
   });
@@ -425,6 +445,7 @@ abstract class AccountsClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
   }) async {
     final _options = (options ?? Options()).copyWith(
@@ -437,6 +458,7 @@ abstract class AccountsClient {
         if (fortunaAssignedIds != null)
           "Fortuna-Assigned-Ids": fortunaAssignedIds,
         if (fortunaReplayId != null) "Fortuna-Replay-Id": fortunaReplayId,
+        if (fortunaCopyCursor != null) "Fortuna-Copy-Cursor": fortunaCopyCursor,
         if (ifMatch != null) "If-Match": ifMatch,
       },
     );
@@ -468,6 +490,9 @@ abstract class AccountsClient {
     /// Names this delivery of the request, so that sending it again after a lost answer applies it once: the second delivery gets the first one's answer, with `Fortuna-Replayed: true`. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; not a GUID is refused (400). While the first delivery is still being applied the answer is 503 with `Retry-After`.
     @Header('Fortuna-Replay-Id') String? fortunaReplayId,
 
+    /// The copy's feed cursor. Required with `Fortuna-Replay-Id` while sync is on; a cursor of another account is refused with 409 `copy-account-erased`.
+    @Header('Fortuna-Copy-Cursor') String? fortunaCopyCursor,
+
     /// The record's version the client's change is based on, a non-negative whole number in quotes (for example `"42"`; 0 for a record never journaled). The write is refused as `changed-since` (412) when the record's current version is greater. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; a malformed value is refused (400).
     @Header('If-Match') String? ifMatch,
   });
@@ -487,6 +512,7 @@ class _AccountsClientWithOptions extends _AccountsClient {
     Options? options,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     required CreateFinancialAccountCommand body,
   }) {
     return options == null
@@ -496,6 +522,7 @@ class _AccountsClientWithOptions extends _AccountsClient {
             options: options,
             fortunaAssignedIds: fortunaAssignedIds,
             fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
             body: body,
           )
         : _postApiAccountsWithOptions(
@@ -504,6 +531,7 @@ class _AccountsClientWithOptions extends _AccountsClient {
             options: options,
             fortunaAssignedIds: fortunaAssignedIds,
             fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
             body: body,
           );
   }
@@ -548,6 +576,7 @@ class _AccountsClientWithOptions extends _AccountsClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
     required UpdateFinancialAccountCommand body,
   }) {
@@ -559,6 +588,7 @@ class _AccountsClientWithOptions extends _AccountsClient {
             id: id,
             fortunaAssignedIds: fortunaAssignedIds,
             fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
             ifMatch: ifMatch,
             body: body,
           )
@@ -569,6 +599,7 @@ class _AccountsClientWithOptions extends _AccountsClient {
             id: id,
             fortunaAssignedIds: fortunaAssignedIds,
             fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
             ifMatch: ifMatch,
             body: body,
           );
@@ -586,6 +617,7 @@ class _AccountsClientWithOptions extends _AccountsClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
   }) {
     return options == null
@@ -596,6 +628,7 @@ class _AccountsClientWithOptions extends _AccountsClient {
             id: id,
             fortunaAssignedIds: fortunaAssignedIds,
             fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
             ifMatch: ifMatch,
           )
         : _deleteApiAccountsByIdWithOptions(
@@ -605,6 +638,7 @@ class _AccountsClientWithOptions extends _AccountsClient {
             id: id,
             fortunaAssignedIds: fortunaAssignedIds,
             fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
             ifMatch: ifMatch,
           );
   }
@@ -650,6 +684,7 @@ class _AccountsClientWithOptions extends _AccountsClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
   }) {
     return options == null
@@ -660,6 +695,7 @@ class _AccountsClientWithOptions extends _AccountsClient {
             id: id,
             fortunaAssignedIds: fortunaAssignedIds,
             fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
             ifMatch: ifMatch,
           )
         : _deleteApiAccountsByIdHardWithOptions(
@@ -669,6 +705,7 @@ class _AccountsClientWithOptions extends _AccountsClient {
             id: id,
             fortunaAssignedIds: fortunaAssignedIds,
             fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
             ifMatch: ifMatch,
           );
   }
@@ -685,6 +722,7 @@ class _AccountsClientWithOptions extends _AccountsClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
   }) {
     return options == null
@@ -695,6 +733,7 @@ class _AccountsClientWithOptions extends _AccountsClient {
             id: id,
             fortunaAssignedIds: fortunaAssignedIds,
             fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
             ifMatch: ifMatch,
           )
         : _postApiAccountsByIdRestoreWithOptions(
@@ -704,6 +743,7 @@ class _AccountsClientWithOptions extends _AccountsClient {
             id: id,
             fortunaAssignedIds: fortunaAssignedIds,
             fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
             ifMatch: ifMatch,
           );
   }

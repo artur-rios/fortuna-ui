@@ -82,6 +82,7 @@ class _CounterpartiesClient extends CounterpartiesClient {
     Options? options,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     required CreateCounterpartyCommand body,
   }) async {
     final _extra = <String, dynamic>{};
@@ -93,6 +94,7 @@ class _CounterpartiesClient extends CounterpartiesClient {
       r'Content-Type': 'application/json',
       r'Fortuna-Assigned-Ids': fortunaAssignedIds,
       r'Fortuna-Replay-Id': fortunaReplayId,
+      r'Fortuna-Copy-Cursor': fortunaCopyCursor,
     };
     _headers.removeWhere((k, v) => v == null);
     final _data = <String, dynamic>{};
@@ -141,6 +143,7 @@ class _CounterpartiesClient extends CounterpartiesClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
     required UpdateCounterpartyCommand body,
   }) async {
@@ -153,6 +156,7 @@ class _CounterpartiesClient extends CounterpartiesClient {
       r'Content-Type': 'application/json',
       r'Fortuna-Assigned-Ids': fortunaAssignedIds,
       r'Fortuna-Replay-Id': fortunaReplayId,
+      r'Fortuna-Copy-Cursor': fortunaCopyCursor,
       r'If-Match': ifMatch,
     };
     _headers.removeWhere((k, v) => v == null);
@@ -202,6 +206,7 @@ class _CounterpartiesClient extends CounterpartiesClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
   }) async {
     final _extra = <String, dynamic>{};
@@ -212,6 +217,7 @@ class _CounterpartiesClient extends CounterpartiesClient {
       r'Accept': 'application/json',
       r'Fortuna-Assigned-Ids': fortunaAssignedIds,
       r'Fortuna-Replay-Id': fortunaReplayId,
+      r'Fortuna-Copy-Cursor': fortunaCopyCursor,
       r'If-Match': ifMatch,
     };
     _headers.removeWhere((k, v) => v == null);
@@ -255,6 +261,7 @@ class _CounterpartiesClient extends CounterpartiesClient {
     required String id,
     String? fortunaAssignedIds,
     String? fortunaReplayId,
+    String? fortunaCopyCursor,
     String? ifMatch,
     required MergeCounterpartiesCommand body,
   }) async {
@@ -267,6 +274,7 @@ class _CounterpartiesClient extends CounterpartiesClient {
       r'Content-Type': 'application/json',
       r'Fortuna-Assigned-Ids': fortunaAssignedIds,
       r'Fortuna-Replay-Id': fortunaReplayId,
+      r'Fortuna-Copy-Cursor': fortunaCopyCursor,
       r'If-Match': ifMatch,
     };
     _headers.removeWhere((k, v) => v == null);
