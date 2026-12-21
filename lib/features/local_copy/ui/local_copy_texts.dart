@@ -420,12 +420,6 @@ const eraseOutcomeUnknown =
 // Text the fixed copy has none for (final fix wave), listed for the owner's
 // review.
 
-/// A69: the account was erased, and this device's copy of it could not be
-/// opened to erase it: its key is gone.
-const accountErasedKeyLostText =
-    "Your account was erased. This device's copy of it can't be opened any "
-    'more, because its key is gone, so it could not be erased.';
-
 /// A69: the core holds this device's copy, and the key that opens it is no
 /// longer on this device (a backup restored without it).
 const copyKeyLostText =

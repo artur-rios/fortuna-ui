@@ -170,15 +170,14 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     );
   }
 
-  /// A69: the copy whose key is lost is discarded. One that is still lost
-  /// afterwards was not dropped (A74): that is said, not left silent. A key
-  /// back meanwhile opens the copy, and nothing is said.
+  /// A69: the copy whose key is lost is discarded. A discard that failed is
+  /// said, not left silent, with the discard offered again. A key back
+  /// meanwhile opens the copy (A74), and nothing is said.
   Future<void> _discardLost() async {
     if (_discardFailed) setState(() => _discardFailed = false);
-    final lost = ref.read(lostCopyProvider);
-    final discarded = await lost.discard();
+    final outcome = await ref.read(lostCopyProvider).discard();
     if (!mounted) return;
-    final failed = !discarded && lost.keyLost;
+    final failed = outcome == LostCopyDiscard.failed;
     if (failed != _discardFailed) setState(() => _discardFailed = failed);
   }
 

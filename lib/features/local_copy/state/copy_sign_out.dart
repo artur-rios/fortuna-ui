@@ -150,6 +150,11 @@ class CopySignOutController extends Notifier<CopySignOutState> {
       if (held) _forAnother = true;
       return;
     }
+    await _begin(held: held);
+  }
+
+  /// [begin] past its guard: also where a discard found the copy opens.
+  Future<void> _begin({required bool held}) async {
     if (!ref.read(instanceConfigProvider).holdsLocalCopy) {
       state = const CopySignOutIdle();
       return;
@@ -293,23 +298,28 @@ class CopySignOutController extends Notifier<CopySignOutState> {
 
   /// A69: the copy whose key is lost is discarded (its marker and key),
   /// then the session ended; for a held sign-in, the held account is then
-  /// signed in. A discard that fails keeps the session (BR-50).
+  /// signed in. A discard that fails keeps the session (BR-50). A copy that
+  /// opens instead (its key back, A74) is signed out of as one that opens:
+  /// the sign-out starts over.
   Future<void> discardLostAndSignOut() async {
     if (state is! CopySignOutKeyLost) return;
     final forAnother = _forAnother;
     state = const CopySignOutWorking();
-    var discarded = false;
+    var outcome = LostCopyDiscard.failed;
     try {
-      discarded = await ref.read(lostCopyProvider).discard();
+      outcome = await ref.read(lostCopyProvider).discard();
     } on Object catch (error, stack) {
       _report(error, stack);
     }
     if (!ref.mounted) return;
-    if (!discarded) {
-      state = const CopySignOutFailed(copyNotDiscarded);
-      return;
+    switch (outcome) {
+      case LostCopyDiscard.discarded:
+        await _signOutOnceErased(forAnother: forAnother);
+      case LostCopyDiscard.opened:
+        await _begin(held: ref.read(heldSignInProvider) != null);
+      case LostCopyDiscard.failed:
+        state = const CopySignOutFailed(copyNotDiscarded);
     }
-    await _signOutOnceErased(forAnother: forAnother);
   }
 
   /// On the web: the user has the archive in hand.

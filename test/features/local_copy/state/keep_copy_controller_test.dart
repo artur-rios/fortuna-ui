@@ -75,6 +75,9 @@ class _Core implements CoreDispatcher {
   /// Whether new recovery codes fail to be made.
   bool regenerateFails = false;
 
+  /// Whether the copy's open fails for a reason of the core's own (500).
+  bool openFails = false;
+
   /// Whether the core holds a local account, and its secret.
   bool accountExists = false;
   String? name;
@@ -98,6 +101,12 @@ class _Core implements CoreDispatcher {
     switch (symbol) {
       case 'fortuna_replica_open':
         log.add('open');
+        if (openFails) {
+          return CoreResponse(
+            status: 500,
+            body: _envelope(null, errors: ['The core failed.']),
+          );
+        }
         final sent =
             ((jsonDecode(requestJson) as Map<String, Object?>)['body']
                 as Map<String, Object?>?)?['deviceKey'];
@@ -1786,7 +1795,7 @@ void main() {
 
       final discarded = await rig.container.read(lostCopyProvider).discard();
 
-      expect(discarded, isTrue);
+      expect(discarded, LostCopyDiscard.discarded);
       expect(rig.instance.localCopy, isNull);
       expect(rig.device.keys.value, isNull);
       expect(rig.accessState, isA<CopyAccessNone>());
@@ -1823,7 +1832,7 @@ void main() {
 
       final discarded = await rig.container.read(lostCopyProvider).discard();
 
-      expect(discarded, isTrue);
+      expect(discarded, LostCopyDiscard.discarded);
       expect(rig.instance.localCopy, isNull);
       expect(rig.device.keys.value, isNull);
     });
@@ -1843,7 +1852,7 @@ void main() {
 
         final discarded = await rig.container.read(lostCopyProvider).discard();
 
-        expect(discarded, isFalse);
+        expect(discarded, LostCopyDiscard.failed);
         expect(rig.instance.localCopy, _marker, reason: 'still offered again');
       },
     );
@@ -1855,7 +1864,7 @@ void main() {
 
         final discarded = await rig.container.read(lostCopyProvider).discard();
 
-        expect(discarded, isFalse);
+        expect(discarded, LostCopyDiscard.opened);
         expect(rig.instance.localCopy, _marker);
         expect(rig.device.keys.value, 'k1');
       },
@@ -1874,7 +1883,7 @@ void main() {
 
       final discarded = await rig.container.read(lostCopyProvider).discard();
 
-      expect(discarded, isTrue);
+      expect(discarded, LostCopyDiscard.discarded);
       expect(rig.instance.localCopy, isNull);
       expect(rig.device.keys.value, isNull);
     });
@@ -1891,8 +1900,9 @@ void main() {
 
       final discarded = await rig.container.read(lostCopyProvider).discard();
 
-      expect(discarded, isFalse);
+      expect(discarded, LostCopyDiscard.opened);
       expect(rig.replica.forgets, 0);
+      expect(rig.container.read(syncControllerProvider.notifier).held, isFalse);
       expect(rig.instance.localCopy, _marker);
       expect(rig.device.keys.value, 'k1');
       expect(rig.accessState, isA<CopyAccessOpen>());
@@ -1928,7 +1938,67 @@ void main() {
       expect(rig.accessState, isA<CopyAccessNone>());
       final session = rig.container.read(sessionProvider);
       expect(session, isA<SignedOut>());
-      expect((session as SignedOut).reason, accountErasedKeyLostText);
+      expect((session as SignedOut).reason, accountErasedText);
+    });
+
+    test('GivenKeyLostEndingEraseAccount_WhenForgetRefused_ThenSignedOut'
+        'CopyNotYetAndEndingKept (A68, A69)', () async {
+      final rig = await started(LocalCopyEnding.eraseAccount);
+      rig.device.keys.value = null;
+      rig.access.reset();
+      await rig.access.open();
+      rig.replica.forgetFailure = const Failure(
+        message: 'This core is busy.',
+        kind: FailureKind.conflict,
+        code: 'core-not-empty',
+      );
+
+      await rig.resolver.resolve();
+
+      expect(rig.instance.localCopy?.ending, LocalCopyEnding.eraseAccount);
+      final session = rig.container.read(sessionProvider);
+      expect(session, isA<SignedOut>());
+      expect((session as SignedOut).reason, accountErasedCopyNotYet);
+    });
+
+    test('GivenKeyLost_WhenForgetRefused_ThenStillKeyLostAndOfferedAgain '
+        '(A69)', () async {
+      final rig = await started(null, pending: 1);
+      rig.device.keys.value = null;
+      rig.access.reset();
+      await rig.access.open();
+      rig.replica.forgetFailure = const Failure(
+        message: 'This core is busy.',
+        kind: FailureKind.conflict,
+        code: 'core-not-empty',
+      );
+
+      await rig.container.read(lostCopyProvider).discard();
+
+      expect(rig.accessState, isA<CopyAccessKeyLost>());
+      expect(rig.container.read(lostCopyProvider).keyLost, isTrue);
+    });
+
+    test('GivenKeyLost_WhenTheReopenUnderTheLockFails_ThenFailedAndStill'
+        'KeyLost (A69, A74)', () async {
+      final rig = await started(null, pending: 1);
+      rig.device.keys.value = null;
+      rig.access.reset();
+      await rig.access.open();
+      rig.device.core.openFails = true;
+
+      final discarded = await rig.container.read(lostCopyProvider).discard();
+
+      expect(discarded, LostCopyDiscard.failed);
+      expect(rig.replica.forgets, 0);
+      expect(rig.instance.localCopy, _marker);
+      expect(rig.accessState, isA<CopyAccessKeyLost>());
+      expect(rig.container.read(lostCopyProvider).keyLost, isTrue);
+      expect(
+        rig.container.read(syncControllerProvider.notifier).held,
+        isFalse,
+        reason: 'a cycle tries the open again',
+      );
     });
   });
 }

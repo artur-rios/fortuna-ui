@@ -21,6 +21,22 @@ import 'sync_controller.dart';
 
 final lostCopyProvider = Provider<LostCopy>(LostCopy.new);
 
+/// What [LostCopy.discard] came to.
+enum LostCopyDiscard {
+  /// The copy is gone: the core forgot it (or held none), and the marker and
+  /// the key went.
+  discarded,
+
+  /// The copy opens with the key this device holds now (A74): nothing was
+  /// dropped, and the copy is used as one that opens.
+  opened,
+
+  /// Nothing was dropped and the copy is still one whose key is lost: the
+  /// core refused to forget it, its open failed, or storage did. The
+  /// discard is offered again.
+  failed,
+}
+
 class LostCopy {
   LostCopy(this._ref);
 
@@ -34,44 +50,50 @@ class LostCopy {
   /// Drops the marker and the key of a copy whose key is lost, under
   /// sync's lock (A15), the key first: a marker left without its key is
   /// lost again and offered again, while a key left without its marker
-  /// would be tried on the next start. Answers whether it was dropped;
-  /// never a copy that opens.
+  /// would be tried on the next start. Never a copy that opens.
   ///
   /// Under the lock the copy is opened again first, with the key the device
   /// holds now (A74): a key restored or written back since the copy was
-  /// found lost opens it, and nothing is dropped.
-  Future<bool> discard() async {
-    if (!keyLost) return false;
+  /// found lost opens it ([LostCopyDiscard.opened]), and nothing is dropped.
+  /// A discard that fails leaves the copy as one whose key is lost, so the
+  /// discard is offered again; one already done (by another discard, say)
+  /// counts as done.
+  ///
+  /// Run with [SyncController.serially], which holds nothing afterwards: the
+  /// copy is either gone (and reset here), open, or lost again.
+  Future<LostCopyDiscard> discard() async {
     final markers = _ref.read(instanceConfigProvider.notifier);
     final keys = _ref.read(deviceKeyStoreProvider);
     final access = _ref.read(localCopyAccessProvider.notifier);
-    return _ref.read(syncControllerProvider.notifier).exclusive(() async {
-      // Whether the open under the lock left the copy other than lost (it
-      // opened, say): that state is kept, not reset.
-      var found = false;
+    return _ref.read(syncControllerProvider.notifier).serially(() async {
+      var outcome = LostCopyDiscard.failed;
       try {
-        if (_ref.read(localCopyAccessProvider) is! CopyAccessKeyLost) {
-          return false;
+        if (!_ref.read(instanceConfigProvider).holdsLocalCopy) {
+          return outcome = LostCopyDiscard.discarded;
         }
-        await access.open();
-        if (!_ref.mounted) return false;
+        if (_ref.read(localCopyAccessProvider) is! CopyAccessOpen) {
+          await access.open();
+          if (!_ref.mounted) return outcome;
+        }
         switch (_ref.read(localCopyAccessProvider)) {
           // Still lost, or gone from the core: forgotten, as below.
           case CopyAccessKeyLost() || CopyAccessNotAReplica():
             break;
+          case CopyAccessOpen():
+            return outcome = LostCopyDiscard.opened;
+          // Not known (the open failed): nothing is dropped.
           default:
-            found = true;
-            return false;
+            return outcome;
         }
         // The core first: a marker dropped before it would leave a copy
         // that nothing on this device can name or erase.
         final forgotten = await _ref.read(replicaRepositoryProvider).forget();
         if (forgotten case Failure(:final code) when code != notAReplicaCode) {
-          return false;
+          return outcome;
         }
         await keys.clear();
         await markers.leaveLocalCopy();
-        return true;
+        return outcome = LostCopyDiscard.discarded;
       } on Object catch (error, stack) {
         FlutterError.reportError(
           FlutterErrorDetails(
@@ -81,9 +103,25 @@ class LostCopy {
             context: ErrorDescription("while discarding this device's copy"),
           ),
         );
-        return false;
+        return outcome = LostCopyDiscard.failed;
       } finally {
-        if (_ref.mounted && !found) access.reset();
+        if (_ref.mounted) {
+          switch (outcome) {
+            // The copy that opens is kept open.
+            case LostCopyDiscard.opened:
+              break;
+            case LostCopyDiscard.discarded:
+              access.reset();
+            // A failure leaves the copy lost, the discard offered again,
+            // unless its marker is gone meanwhile.
+            case LostCopyDiscard.failed:
+              if (_ref.read(instanceConfigProvider).holdsLocalCopy) {
+                access.markKeyLost();
+              } else {
+                access.reset();
+              }
+          }
+        }
       }
     });
   }

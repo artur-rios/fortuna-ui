@@ -64,11 +64,15 @@ class _Access extends LocalCopyAccess {
   int opens = 0;
   int resets = 0;
 
+  /// The lost key is back: the next open opens the copy (A74).
+  bool keyBack = false;
+
   @override
   Future<void> open() async {
     opens++;
-    // A lost key stays lost: it isn't back when asked again (A74).
-    if (state is CopyAccessKeyLost) return;
+    // A lost key stays lost: it isn't back when asked again (A74), unless
+    // the test puts it back.
+    if (state is CopyAccessKeyLost && !keyBack) return;
     state = CopyAccessOpen(token: 'core-token', expiresAt: DateTime.utc(2027));
   }
 
@@ -317,6 +321,50 @@ void main() {
       expect(rig.keys.value, isNull);
       expect(rig.replica.ends, isEmpty);
       expect(await rig.deviceMode, DeviceMode.serverOnly);
+    });
+
+    test('GivenKeyLost_WhenTheKeyIsBackBeforeTheDiscard_ThenIdleAndCopy'
+        'Kept (A74)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.access.set(const CopyAccessKeyLost());
+      await rig.controller.turnOff();
+      rig.access.keyBack = true;
+
+      await rig.controller.discardLostCopy();
+
+      expect(rig.state, isA<TurnOffIdle>(), reason: 'nothing to say');
+      expect(rig.replica.forgets, 0);
+      await rig.expectCopyKept();
+    });
+
+    test('GivenKeyLost_WhenTheDiscardFails_ThenNotDiscardedAndStillKeyLost '
+        '(A69)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.access.set(const CopyAccessKeyLost());
+      await rig.controller.turnOff();
+      rig.replica.forgetFailure = const Failure(
+        message: 'This core is busy.',
+        kind: FailureKind.conflict,
+        code: 'core-not-empty',
+      );
+
+      await rig.controller.discardLostCopy();
+
+      expect(
+        rig.state,
+        isA<TurnOffFailed>().having(
+          (s) => s.reason,
+          'reason',
+          copyNotDiscarded,
+        ),
+      );
+      expect(
+        rig.container.read(localCopyAccessProvider),
+        isA<CopyAccessKeyLost>(),
+      );
+      await rig.expectCopyKept();
     });
   });
 

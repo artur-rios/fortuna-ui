@@ -79,10 +79,14 @@ class _Cycle implements SyncCycle {
 class _Access extends LocalCopyAccess {
   int resets = 0;
 
+  /// The lost key is back: the next open opens the copy (A74).
+  bool keyBack = false;
+
   @override
   Future<void> open() async {
-    // A lost key stays lost: it isn't back when asked again (A74).
-    if (state is CopyAccessKeyLost) return;
+    // A lost key stays lost: it isn't back when asked again (A74), unless
+    // the test puts it back.
+    if (state is CopyAccessKeyLost && !keyBack) return;
     state = CopyAccessOpen(token: 'core-token', expiresAt: DateTime.utc(2027));
   }
 
@@ -415,6 +419,54 @@ void main() {
       expect(rig.replica.ends, isEmpty);
       expect(rig.replica.forgets, 1);
       expect(rig.session, isA<SignedOut>());
+    });
+
+    test('GivenKeyLost_WhenTheKeyIsBackBeforeTheDiscard_ThenTheSignOut'
+        'StartsOver (A74)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.access.set(const CopyAccessKeyLost());
+      await rig.controller.begin();
+      rig.access.keyBack = true;
+      rig.deviceWrite();
+
+      await rig.controller.discardLostAndSignOut();
+
+      expect(rig.state, isA<CopySignOutAsk>(), reason: 'asked, as it opens');
+      expect((rig.state as CopySignOutAsk).unsent, 1);
+      expect(rig.replica.forgets, 0);
+      expect(rig.container.read(instanceConfigProvider).localCopy, _marker);
+      expect(rig.session, isA<SignedIn>());
+    });
+
+    test('GivenKeyLost_WhenTheDiscardFails_ThenNotDiscardedAndStillKeyLost '
+        '(A69)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.access.set(const CopyAccessKeyLost());
+      await rig.controller.begin();
+      rig.replica.forgetFailure = const Failure(
+        message: 'This core is busy.',
+        kind: FailureKind.conflict,
+        code: 'core-not-empty',
+      );
+
+      await rig.controller.discardLostAndSignOut();
+
+      expect(
+        rig.state,
+        isA<CopySignOutFailed>().having(
+          (s) => s.reason,
+          'reason',
+          copyNotDiscarded,
+        ),
+      );
+      expect(
+        rig.container.read(localCopyAccessProvider),
+        isA<CopyAccessKeyLost>(),
+      );
+      expect(rig.container.read(instanceConfigProvider).localCopy, _marker);
+      expect(rig.session, isA<SignedIn>());
     });
   });
 

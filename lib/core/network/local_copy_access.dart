@@ -418,6 +418,15 @@ class LocalCopyAccess extends Notifier<CopyAccessState>
     }
   }
 
+  /// A69: the copy is left as one whose key is lost, whatever an open found
+  /// since: a discard that failed offers the discard again. An open in
+  /// flight can't overwrite it.
+  void markKeyLost() {
+    _generation++;
+    _opening = null;
+    state = const CopyAccessKeyLost();
+  }
+
   /// Forgets everything, as when the copy ended, and opens the gate.
   void reset() {
     _closing = false;
