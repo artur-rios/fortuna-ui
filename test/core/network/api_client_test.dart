@@ -195,6 +195,7 @@ const _signedIn = SignedIn(
 );
 
 void main() {
+  serverDioTests();
   group('A 402 and the subscription (UC-52)', () {
     Future<List<void>> signalsFor(String path, int status) async {
       final signals = <void>[];
@@ -1239,6 +1240,57 @@ void main() {
 
       expect(dates, dateOnlyRequestFields);
       expect(timestamps.intersection(dateOnlyRequestFields), isEmpty);
+    });
+  });
+}
+
+void serverDioTests() {
+  group('serverDioProvider', () {
+    test(
+      'GivenServerDio_WhenRequestSent_ThenInstanceAddressWithBearer',
+      () async {
+        final store = InMemoryTokenStore();
+        await store.write('a-token');
+        final container = ProviderContainer(
+          overrides: [
+            appConfigProvider.overrideWithValue(_connected),
+            coreLibraryProbeProvider.overrideWithValue(
+              const FixedCoreLibraryProbe(CoreLibraryAvailability.absent),
+            ),
+            tokenStoreProvider.overrideWithValue(store),
+          ],
+        );
+        addTearDown(container.dispose);
+        final stub = ApiStub();
+        final dio = container.read(serverDioProvider)..httpClientAdapter = stub;
+
+        await dio.get<void>('/api/sync/changes');
+
+        expect(dio.httpClientAdapter, isNot(isA<FfiHttpClientAdapter>()));
+        expect(
+          stub.request.uri.toString(),
+          'https://fortuna.example/api/sync/changes',
+        );
+        expect(stub.request.headers['Authorization'], 'Bearer a-token');
+      },
+    );
+
+    test('GivenServerDio_When402_ThenPaymentSignalCounts', () async {
+      final container = ProviderContainer(
+        overrides: [
+          appConfigProvider.overrideWithValue(_connected),
+          coreLibraryProbeProvider.overrideWithValue(
+            const FixedCoreLibraryProbe(CoreLibraryAvailability.absent),
+          ),
+          tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+        ],
+      );
+      addTearDown(container.dispose);
+      final dio = container.read(
+        serverDioProvider,
+      )..httpClientAdapter = CapturingHttpAdapter(refusal('Pay.'), status: 402);
+      await failureOf(() => dio.get<void>('/api/sync/changes'));
+      expect(container.read(paymentRequiredSignalProvider), 1);
     });
   });
 }

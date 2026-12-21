@@ -401,3 +401,22 @@ final dioProvider = Provider<Dio>((ref) {
     },
   ).create();
 });
+
+/// A `dio` on the instance's address that never reaches the in-process core
+/// (sync's server side, FR-SY): the bearer token, `onUnauthenticated` and
+/// `onPaymentRequired` as [dioProvider] has them.
+final serverDioProvider = Provider<Dio>((ref) {
+  final instance = ref.watch(instanceConfigProvider);
+
+  return ApiClientFactory(
+    baseUrl: instance.address,
+    tokenStore: ref.watch(tokenStoreProvider),
+    onUnauthenticated: () =>
+        unawaited(ref.read(sessionProvider.notifier).rejectedByApi()),
+    onPaymentRequired: () {
+      if (ref.mounted) {
+        ref.read(paymentRequiredSignalProvider.notifier).signal();
+      }
+    },
+  ).create();
+});
