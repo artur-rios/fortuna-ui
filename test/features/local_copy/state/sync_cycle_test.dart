@@ -470,6 +470,59 @@ void main() {
       expect(rig.replica.cursor, 'c0');
     });
 
+    test('GivenRangeAnswerWithMoreThan200UnnamedIds_WhenSettled_ThenTheyAreReadInChunksOf200 (R31)', () async {
+      final rig = ReplicaRig();
+      final made = [for (var i = 1; i <= 250; i++) _id(2000 + i)];
+      rig.replica.write(
+        route: '/api/categories/${_id(1)}/reassign',
+        assignedIds: {for (final id in made) 'tag:$id': id},
+      );
+      rig.server.answers[1] = [
+        const SendSettled(
+          SettleHeaders(range: SettleRange(after: 'r0', through: 13)),
+        ),
+      ];
+      rig.server.feed['r0'] = Success(feedPage(const [], cursor: 'r1'));
+      for (final id in made) {
+        rig.server.bodies[id] = upsert(id, 5);
+      }
+
+      final outcome = await _cycle(rig).run();
+
+      expect(outcome, _done());
+      expect(rig.only(['records', 'settle']), [
+        'records 200',
+        'records 50',
+        'settle 1',
+      ]);
+      expect(
+        rig.server.recordReads.expand((r) => r).toList(),
+        unorderedEquals(made),
+      );
+      expect((rig.replica.settledWith[1]!['versions'] as Map).length, 250);
+    });
+
+    test('GivenAnUnnamedIdReadWithoutAVersion_WhenSettled_ThenStoppedUnreadableNothingSettled (contract 3)', () async {
+      final rig = ReplicaRig();
+      final made = _id(2);
+      rig.replica.write(
+        route: '/api/categories/${_id(1)}/reassign',
+        assignedIds: {'id': made},
+      );
+      rig.server.answers[1] = [
+        const SendSettled(
+          SettleHeaders(range: SettleRange(after: 'r0', through: 13)),
+        ),
+      ];
+      rig.server.feed['r0'] = Success(feedPage(const [], cursor: 'r1'));
+      rig.server.bodies[made] = {...upsert(made, 5), 'version': null};
+
+      final outcome = await _cycle(rig).run();
+
+      expect(outcome, _stopped(SyncStop.serverProblem, pending: 1));
+      expect(rig.only(['settle']), isEmpty);
+    });
+
     test('GivenRangeChangeOfUnknownKind_WhenSettled_ThenStoppedUnreadableNothingSettled (contract 3)', () async {
       final rig = ReplicaRig();
       rig.replica.write(route: '/api/categories/${_id(1)}/reassign');
@@ -767,13 +820,18 @@ void main() {
       );
     });
 
+    // Only the core's 400 refuses a settlement: anything else (its 404 for
+    // an entry it doesn't hold, a 409, a 5xx, no answer) has no fallback.
     for (final kind in [
       FailureKind.serverError,
       FailureKind.unreachable,
       FailureKind.unavailableOffline,
+      FailureKind.notFound,
+      FailureKind.conflict,
+      FailureKind.unauthenticated,
     ]) {
       test(
-        'GivenACoreFailure5xx_WhenSettled_ThenNoFallbackAndTheCycleFails (${kind.name}, A38)',
+        'GivenACoreFailureNotA400_WhenSettled_ThenNoFallbackAndTheCycleFails (${kind.name}, A38)',
         () async {
           final rig = ReplicaRig();
           final a = _id(1);

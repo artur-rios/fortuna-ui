@@ -638,6 +638,27 @@ void main() {
       ]);
     });
 
+    test('GivenAnUpsertReadWithoutAVersion_WhenRedoAccepted_ThenDiscarded'
+        'AsBefore', () async {
+      final rig = _Rig();
+      final held = rig.conflict(
+        method: 'POST',
+        route: '/api/transactions',
+        assignedIds: const {'id': _created},
+      );
+      rig.serverRepo.bodies[_created] = {
+        ...upsert(_created, 9),
+        'version': null,
+      };
+
+      final message = await rig.controller.redo(await rig.listed(held));
+
+      expect(message, isNull);
+      expect(rig.rig.only(['conflictSettle', 'discard']), [
+        'discard ${held.id}',
+      ]);
+    });
+
     test('GivenBodiesUnreadable_WhenRedoAccepted_ThenDiscardedAsBeforeAnd'
         'NotSentAgain', () async {
       final rig = _Rig();

@@ -360,15 +360,12 @@ class SyncCycle {
     };
   }
 
-  /// Whether the core refused [failure]'s settlement: a 4xx. A 5xx (the
-  /// core's own failure, or a 501), an answer that couldn't be read, or no
-  /// answer at all is not a refusal, and has no fallback.
-  bool _refusedByCore(Failure<void> failure) => switch (failure.kind) {
-    FailureKind.serverError ||
-    FailureKind.unreachable ||
-    FailureKind.unavailableOffline => false,
-    _ => true,
-  };
+  /// Whether the core refused [failure]'s settlement: its 400, a settlement
+  /// it can't take. Anything else (its 404 for an entry it doesn't hold, a
+  /// 5xx or a 501, an answer that couldn't be read, or no answer at all) is
+  /// not a refusal of the lists, and has no fallback.
+  bool _refusedByCore(Failure<void> failure) =>
+      failure.kind == FailureKind.invalidInput;
 
   /// A refusal's kind and code, for a log line: never its message, which
   /// may quote a record.

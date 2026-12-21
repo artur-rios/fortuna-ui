@@ -86,28 +86,12 @@ class SettlementReader {
     }.toList();
     final versions = <String, int>{};
     final records = <String, Map<String, Object?>>{};
-    for (var i = 0; i < ids.length; i += recordsChunk) {
-      final end = i + recordsChunk < ids.length ? i + recordsChunk : ids.length;
-      final read = await _server.records(ids.sublist(i, end));
-      switch (read) {
-        case Failure<List<Map<String, Object?>>>():
-          return SettlementReadFailed(read);
-        case Success<List<Map<String, Object?>>>(:final value):
-          for (final change in value) {
-            final (id, version, kind) = (
-              change['id'],
-              change['version'],
-              change['kind'],
-            );
-            if (kind == 'purge') continue;
-            if (id is! String || version is! num || kind != 'upsert') {
-              return const SettlementUnreadable();
-            }
-            versions[id] = version.toInt();
-            records[id] = change;
-          }
-      }
-    }
+    final ended = await _readById(ids, (id, change, version) {
+      if (version == null) return;
+      versions[id] = version;
+      records[id] = change;
+    });
+    if (ended != null) return ended;
     return SettlementLists(
       SettleHeaders(
         versions: versions,
@@ -203,29 +187,14 @@ class SettlementReader {
       })
         if (!named.contains(id)) id,
     ];
-    if (unnamed.isNotEmpty) {
-      final read = await _server.records(unnamed);
-      switch (read) {
-        case Failure<List<Map<String, Object?>>>():
-          return SettlementReadFailed(read);
-        case Success<List<Map<String, Object?>>>(:final value):
-          for (final change in value) {
-            final (id, version, kind) = (
-              change['id'],
-              change['version'],
-              change['kind'],
-            );
-            // A purge here is an id the server doesn't hold: the settle
-            // drops or re-keys it.
-            if (kind == 'purge') continue;
-            if (id is! String || version is! num || kind != 'upsert') {
-              return const SettlementUnreadable();
-            }
-            versions[id] = version.toInt();
-            records[id] = change;
-          }
-      }
-    }
+    // A purge here is an id the server doesn't hold: the settle drops or
+    // re-keys it.
+    final ended = await _readById(unnamed, (id, change, version) {
+      if (version == null) return;
+      versions[id] = version;
+      records[id] = change;
+    });
+    if (ended != null) return ended;
 
     return SettlementLists(
       SettleHeaders(
@@ -274,6 +243,25 @@ class SettlementReader {
       })
         if (!records.containsKey(id) && !lists.superseded.containsKey(id)) id,
     ];
+    final ended = await _readById(ids, (id, change, _) => records[id] = change);
+    if (ended != null) return ended;
+    return SettlementLists(
+      SettleHeaders(
+        superseded: headers.superseded,
+        records: records.values.toList(),
+      ),
+    );
+  }
+
+  /// Reads [ids] by id, [recordsChunk] at a time, and passes each change
+  /// read to [take], with its version for an `upsert` and none for a
+  /// `purge`. Answers what ended the read (a failure, or a change that
+  /// can't be read: no id, another kind, or an upsert without a version),
+  /// or null once every id was read.
+  Future<SettlementRead?> _readById(
+    List<String> ids,
+    void Function(String id, Map<String, Object?> change, int? version) take,
+  ) async {
     for (var i = 0; i < ids.length; i += recordsChunk) {
       final end = i + recordsChunk < ids.length ? i + recordsChunk : ids.length;
       final read = await _server.records(ids.sublist(i, end));
@@ -282,20 +270,24 @@ class SettlementReader {
           return SettlementReadFailed(read);
         case Success<List<Map<String, Object?>>>(:final value):
           for (final change in value) {
-            final (id, kind) = (change['id'], change['kind']);
-            if (id is! String || (kind != 'upsert' && kind != 'purge')) {
-              return const SettlementUnreadable();
+            final (id, version, kind) = (
+              change['id'],
+              change['version'],
+              change['kind'],
+            );
+            if (id is! String) return const SettlementUnreadable();
+            switch (kind) {
+              case 'upsert' when version is num:
+                take(id, change, version.toInt());
+              case 'purge':
+                take(id, change, null);
+              default:
+                return const SettlementUnreadable();
             }
-            records[id] = change;
           }
       }
     }
-    return SettlementLists(
-      SettleHeaders(
-        superseded: headers.superseded,
-        records: records.values.toList(),
-      ),
-    );
+    return null;
   }
 
   /// The records the write itself created or targeted: its target and the
