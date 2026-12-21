@@ -93,7 +93,9 @@ abstract interface class CoreTokenSource {
 
   /// Opens the session again with the device key and answers its token, or
   /// `null` where that fails.
-  Future<String?> renew();
+  ///
+  /// [failed] is the token the caller saw refused.
+  Future<String?> renew({String? failed});
 }
 
 final localCopyAccessProvider =
@@ -103,37 +105,78 @@ class LocalCopyAccess extends Notifier<CopyAccessState>
     implements CoreTokenSource {
   Future<void>? _opening;
 
+  /// Bumped when a refresh begins or the access is reset, so an open already
+  /// in flight cannot overwrite what came after it.
+  int _generation = 0;
+
+  /// The token the caller of [renew] saw refused, while its open runs.
+  String? _rejected;
+
   @override
   CopyAccessState build() => const CopyAccessNone();
 
-  /// Opens the copy with the device key. A second call while one runs
-  /// waits for it.
-  Future<void> open() => _opening ??= _open().whenComplete(() {
-    _opening = null;
-  });
+  /// Opens the copy with the device key. A call while one runs waits for it.
+  Future<void> open() {
+    final running = _opening;
+    if (running != null) return running;
+    late final Future<void> started;
+    started = _open(_generation).whenComplete(() {
+      if (identical(_opening, started)) _opening = null;
+    });
+    return _opening = started;
+  }
 
-  Future<void> _open() async {
+  Future<void> _open(int generation) async {
+    bool stale() => !ref.mounted || generation != _generation;
+
     if (!ref.read(instanceConfigProvider).holdsLocalCopy) {
       state = const CopyAccessNone();
       return;
     }
-    state = const CopyAccessOpening();
+    // A renewal keeps the session it replaces until the new one is there.
+    final previous = state;
+    final rejected = _rejected;
+    _rejected = null;
+    if (previous is! CopyAccessOpen) state = const CopyAccessOpening();
 
-    final key = await ref.read(deviceKeyStoreProvider).read();
-    if (!ref.mounted) return;
+    CopyAccessState outcome = await _attempt();
+    if (stale()) return;
+
+    if (outcome is CopyAccessFailed &&
+        previous is CopyAccessOpen &&
+        previous.token != rejected &&
+        previous.expiresAt.isAfter(ref.now())) {
+      // A renewal that fails does not take away a session still good: it is
+      // asked again when the token is next read.
+      outcome = previous;
+    }
+    state = outcome;
+    if (outcome is CopyAccessElsewhere) {
+      ref.read(copyHeldElsewhereProvider.notifier).report(true);
+    }
+  }
+
+  Future<CopyAccessState> _attempt() async {
+    final String? key;
+    try {
+      key = await ref.read(deviceKeyStoreProvider).read();
+    } on Object {
+      return const CopyAccessFailed(copyCouldNotBeOpened);
+    }
+    if (!ref.mounted) return const CopyAccessNone();
     if (key == null || key.isEmpty) {
-      state = const CopyAccessFailed(copyCouldNotBeOpened);
-      return;
+      return const CopyAccessFailed(copyCouldNotBeOpened);
     }
     final dispatcher = ref.read(coreDispatcherProvider);
     if (dispatcher == null) {
-      state = const CopyAccessElsewhere();
-      return;
+      // Only another tab's hold is "elsewhere"; no core library is a failure.
+      return ref.read(copyHeldElsewhereProvider)
+          ? const CopyAccessElsewhere()
+          : const CopyAccessFailed(copyCouldNotBeOpened);
     }
 
-    final CoreResponse response;
     try {
-      response = await dispatcher.call(
+      final response = await dispatcher.call(
         'fortuna_replica_open',
         jsonEncode({
           'token': '',
@@ -142,18 +185,12 @@ class LocalCopyAccess extends Notifier<CopyAccessState>
           'body': {'deviceKey': key},
         }),
       );
+      return _stateFor(response);
     } on CoreUnavailable catch (unavailable) {
-      if (!ref.mounted) return;
-      if (unavailable.kind == CoreUnavailableKind.openElsewhere) {
-        state = const CopyAccessElsewhere();
-        ref.read(copyHeldElsewhereProvider.notifier).report(true);
-      } else {
-        state = const CopyAccessFailed(copyCouldNotBeOpened);
-      }
-      return;
+      return unavailable.kind == CoreUnavailableKind.openElsewhere
+          ? const CopyAccessElsewhere()
+          : const CopyAccessFailed(copyCouldNotBeOpened);
     }
-    if (!ref.mounted) return;
-    state = _stateFor(response);
   }
 
   CopyAccessState _stateFor(CoreResponse response) {
@@ -187,6 +224,8 @@ class LocalCopyAccess extends Notifier<CopyAccessState>
 
   @override
   Future<String?> token() async {
+    final running = _opening;
+    if (running != null) await running;
     final current = state;
     if (current is! CopyAccessOpen) return null;
     if (current.expiresAt.difference(ref.now()) <= _renewWithin) {
@@ -195,8 +234,19 @@ class LocalCopyAccess extends Notifier<CopyAccessState>
     return current.token;
   }
 
+  /// Opens the session again and answers its token. [failed] is the token the
+  /// caller saw refused: when the session already holds a newer one, that one
+  /// is answered and nothing is reopened. (A token compared by value is
+  /// simpler than a counter, and the core issues a new one each open.)
   @override
-  Future<String?> renew() async {
+  Future<String?> renew({String? failed}) async {
+    if (_opening == null && failed != null) {
+      final current = state;
+      if (current is CopyAccessOpen && current.token != failed) {
+        return current.token;
+      }
+    }
+    if (_opening == null) _rejected = failed;
     await open();
     return switch (state) {
       CopyAccessOpen(:final token) => token,
@@ -205,13 +255,19 @@ class LocalCopyAccess extends Notifier<CopyAccessState>
   }
 
   /// The copy is about to be taken fresh: the session is let go.
-  void beginRefresh() => state = const CopyAccessRefreshing();
+  void beginRefresh() {
+    _generation++;
+    _opening = null;
+    state = const CopyAccessRefreshing();
+  }
 
   /// The fresh copy is in place: opens it again.
   Future<void> endRefresh() => open();
 
   /// Forgets everything, as when the copy ended.
   void reset() {
+    _generation++;
+    _opening = null;
     state = const CopyAccessNone();
     ref.read(copyHeldElsewhereProvider.notifier).report(false);
   }

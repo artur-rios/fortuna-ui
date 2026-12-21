@@ -37,6 +37,7 @@ class CapturingHttpAdapter implements HttpClientAdapter {
   final int status;
   final String contentType;
   Object? sent;
+  int requests = 0;
 
   @override
   Future<ResponseBody> fetch(
@@ -44,6 +45,7 @@ class CapturingHttpAdapter implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
+    requests++;
     sent = options.data;
     return ResponseBody.fromString(
       body,
@@ -1281,7 +1283,7 @@ void copyDioTests() {
       await dio.get<Object?>('/api/ping');
 
       expect(dio.options.baseUrl, 'https://fortuna.example');
-      expect(adapter.sent, isNull);
+      expect(adapter.requests, 1, reason: 'the HTTP adapter got it');
       expect(dispatcher.sent, isNull, reason: 'nothing reaches the core');
     });
   });
