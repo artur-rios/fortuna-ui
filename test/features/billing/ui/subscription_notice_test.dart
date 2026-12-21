@@ -7,6 +7,7 @@ import 'package:fortuna_ui/app/routes.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/navigation/external_page_opener.dart';
 import 'package:fortuna_ui/core/network/api_client.dart';
+import 'package:fortuna_ui/core/network/local_copy_access.dart';
 import 'package:fortuna_ui/core/network/paging.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session.dart';
@@ -21,6 +22,7 @@ import 'package:fortuna_ui/features/local_copy/data/replica_providers.dart';
 import 'package:fortuna_ui/features/local_copy/state/copy_sign_out.dart';
 import 'package:fortuna_ui/features/local_copy/state/keep_copy_controller.dart';
 import 'package:fortuna_ui/features/local_copy/state/sync_controller.dart';
+import 'package:fortuna_ui/features/local_copy/ui/local_copy_texts.dart';
 import 'package:fortuna_ui/features/preferences/state/preferences_controller.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -297,6 +299,29 @@ void main() {
       );
 
       expect(_key('localCopy.keep'), findsNothing);
+    });
+
+    testWidgets('GivenCopyHeldElsewhere_WhenGateShown_ThenNeitherTakeNor'
+        'KeepButTheElsewhereText (UC-61, A65)', (tester) async {
+      final rig = await _pump(
+        tester,
+        Success(
+          _status(admitsServer: false, state: SubscriptionStateKind.ended),
+        ),
+        extra: [
+          instanceConfigProvider.overrideWith(
+            () => CopyInstance(_owner.subjectReference),
+          ),
+          keepCopyControllerProvider.overrideWith(FakeKeepCopy.new),
+        ],
+      );
+      rig.container.read(copyHeldElsewhereProvider.notifier).report(true);
+      await tester.pumpAndSettle();
+
+      expect(_key('billing.notice.gate'), findsOneWidget);
+      expect(_key('billing.notice.takeData'), findsNothing);
+      expect(_key('localCopy.keep'), findsNothing);
+      expect(find.text(copyHeldElsewhere), findsOneWidget);
     });
 
     testWidgets('GivenEndedKeptInCopy_WhenOnPlans_ThenBannerOffersKeepNot'

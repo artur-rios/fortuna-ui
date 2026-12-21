@@ -325,6 +325,21 @@ const keepCopySignInText =
 const keepCopyNoLocalMode =
     "Your data is on this device, but this device can't use local mode now.";
 
+/// UC-61: the records are the local account's, and the hand-over to local
+/// mode stopped (fix round 1).
+const keepCopyNotFinished =
+    'Your data is kept on this device in its local account, but switching '
+    'to it did not finish. Try again.';
+
+/// UC-61, A63: the local account was made, and its recovery codes were never
+/// confirmed (fix round 1).
+const keepCopyCodesNotConfirmed =
+    "This device's local account was made, but its recovery codes were not "
+    'confirmed. Enter its name and secret to get new recovery codes.';
+
+/// A63: the button that gets the new codes.
+const newCodesLabel = 'Get new codes';
+
 /// The local account's form, as UC-06 words it.
 const accountNameLabel = 'Name';
 const accountSecretLabel = 'Secret';

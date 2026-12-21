@@ -176,6 +176,12 @@ class FakeKeepCopy extends KeepCopyController {
       calls.add('keep:$name:$secret');
 
   @override
+  Future<void> renewCodes({
+    required String name,
+    required String secret,
+  }) async => calls.add('renewCodes:$name:$secret');
+
+  @override
   Future<void> confirmCodes() async => calls.add('confirmCodes');
 
   @override

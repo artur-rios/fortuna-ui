@@ -5,8 +5,11 @@
 /// starts, so a start that finds an ending can tell how far it got:
 ///
 /// - **The core holds no copy** (`CopyAccessNotAReplica`): the end ran.
-///   - `keep`: the records wait for their local account
-///     ([KeepCopyController.needsAccount]).
+///   - `keep`: the records wait for their local account, or, where it was
+///     made, for its codes to be confirmed
+///     ([KeepCopyController.needsAccount], A63).
+///   - `kept`: the account was made and its codes confirmed: the hand-over
+///     is finished, with no new codes ([KeepCopyController.codesKept]).
 ///   - `erase`: the erase is finished: the key cleared, the marker removed.
 ///   - `refresh`, or none: the copy is left (the marker, then the key), and
 ///     `startIfChosen` takes a fresh one.
@@ -15,10 +18,10 @@
 ///     no conflict), under `SyncController.exclusive`, and checked again once
 ///     the copy is drained: otherwise the ending is cleared and the copy
 ///     kept, since a write may have landed while the eraser drained.
-///   - `keep` or `refresh`: the ending is cleared and the copy kept.
+///   - `keep`, `kept` or `refresh`: the ending is cleared and the copy kept.
 ///
-/// A copy that fails to open because its key is gone, with `keep` or `erase`
-/// marked, is taken as ended: the key is cleared only after the end.
+/// A copy that fails to open because its key is gone, with `keep`, `kept` or
+/// `erase` marked, is taken as ended: the key is cleared only after the end.
 ///
 /// Routing lives here, in the feature, not in the core's access, which knows
 /// nothing of features.
@@ -60,6 +63,7 @@ class CopyEndingResolver {
           await _stillOpens(marker);
         case CopyAccessFailed()
             when marker.ending == LocalCopyEnding.keep ||
+                marker.ending == LocalCopyEnding.kept ||
                 marker.ending == LocalCopyEnding.erase:
           final key = await _ref.read(deviceKeyStoreProvider).read();
           if (key == null || key.isEmpty) await _ended(marker);
@@ -87,6 +91,8 @@ class CopyEndingResolver {
     switch (marker.ending) {
       case LocalCopyEnding.keep:
         await _ref.read(keepCopyControllerProvider.notifier).needsAccount();
+      case LocalCopyEnding.kept:
+        await _ref.read(keepCopyControllerProvider.notifier).codesKept();
       case LocalCopyEnding.erase:
         await keys.clear();
         await markers.leaveLocalCopy();
@@ -105,7 +111,9 @@ class CopyEndingResolver {
     switch (marker.ending) {
       case null:
         return;
-      case LocalCopyEnding.keep || LocalCopyEnding.refresh:
+      case LocalCopyEnding.keep ||
+          LocalCopyEnding.kept ||
+          LocalCopyEnding.refresh:
         await _clearEnding(marker);
       case LocalCopyEnding.erase:
         final replica = _ref.read(replicaRepositoryProvider);

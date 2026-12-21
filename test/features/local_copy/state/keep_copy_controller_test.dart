@@ -19,10 +19,12 @@ import 'package:fortuna_ui/core/storage/token_store.dart';
 import 'package:fortuna_ui/core/time/clock.dart';
 import 'package:fortuna_ui/features/auth/data/local_account_repository.dart';
 import 'package:fortuna_ui/features/billing/data/data_import_repository.dart';
+import 'package:fortuna_ui/features/billing/data/local_core_session.dart';
 import 'package:fortuna_ui/features/local_copy/data/replica_providers.dart';
 import 'package:fortuna_ui/features/local_copy/domain/replica.dart';
 import 'package:fortuna_ui/features/local_copy/state/copy_ending_resolver.dart';
 import 'package:fortuna_ui/features/local_copy/state/device_mode.dart';
+import 'package:fortuna_ui/features/local_copy/state/eligibility.dart';
 import 'package:fortuna_ui/features/local_copy/state/keep_copy_controller.dart';
 import 'package:fortuna_ui/features/local_copy/state/start_copy_controller.dart';
 import 'package:fortuna_ui/features/local_copy/state/sync_controller.dart';
@@ -63,8 +65,10 @@ class _Core implements CoreDispatcher {
   /// Whether the core holds a copy: `end` takes it away.
   bool replica = true;
 
-  /// Whether the core holds a local account.
+  /// Whether the core holds a local account, and its secret.
   bool accountExists = false;
+  String? name;
+  String? secret;
 
   /// What the next creations answer, in order; created otherwise.
   final createAnswers = <CoreResponse>[];
@@ -102,11 +106,59 @@ class _Core implements CoreDispatcher {
           status: 200,
           body: _envelope({'exists': accountExists}),
         );
+      case 'fortuna_api_local_accounts_authenticate_post':
+        log.add('authenticate');
+        final body =
+            (jsonDecode(requestJson) as Map<String, Object?>)['body']
+                as Map<String, Object?>?;
+        if (!accountExists ||
+            body?['name'] != name ||
+            body?['secret'] != secret) {
+          return CoreResponse(
+            status: 401,
+            body: _envelope(
+              null,
+              errors: ['The local account name or secret is invalid.'],
+            ),
+          );
+        }
+        return CoreResponse(
+          status: 200,
+          body: _envelope({'token': 'core-session'}),
+        );
+      case 'fortuna_api_local_accounts_recovery_codes_regenerate_post':
+        log.add('regenerate');
+        final request = jsonDecode(requestJson) as Map<String, Object?>;
+        final body = request['body'] as Map<String, Object?>?;
+        // The core asks for a session of the account, then its secret.
+        if (request['token'] != 'core-session') {
+          return CoreResponse(
+            status: 401,
+            body: _envelope(null, errors: ['The session is not valid.']),
+          );
+        }
+        if (body?['secret'] != secret) {
+          return CoreResponse(
+            status: 401,
+            body: _envelope(null, errors: ['The secret is not right.']),
+          );
+        }
+        return CoreResponse(
+          status: 200,
+          body: _envelope({
+            'recoveryCodes': ['cccc-3333', 'dddd-4444'],
+          }),
+        );
       case 'fortuna_api_local_accounts_post':
         log.add('create');
         creations.add(jsonDecode(requestJson) as Map<String, Object?>);
         if (createAnswers.isNotEmpty) return createAnswers.removeAt(0);
         accountExists = true;
+        final made =
+            (jsonDecode(requestJson) as Map<String, Object?>)['body']
+                as Map<String, Object?>;
+        name = made['displayName'] as String?;
+        secret = made['secret'] as String?;
         return CoreResponse(
           status: 201,
           body: _envelope({
@@ -198,15 +250,30 @@ class _Replica extends FakeReplica {
       holdState = null;
       await held.future;
     }
-    final answer = await super.state();
+    // The core holds no copy once it ended (contract section 4).
+    final answer = core.replica
+        ? await super.state()
+        : failure<ReplicaState>(FailureKind.conflict, code: 'not-a-replica');
     onState?.call(stateCalls);
     return answer;
   }
 
+  /// The next `end` throws: after ending the copy, or before.
+  bool throwAfterEnding = false;
+  bool throwBeforeEnding = false;
+
   @override
   Future<Result<void>> end({required bool keep}) async {
+    if (throwBeforeEnding) {
+      throwBeforeEnding = false;
+      throw StateError('the core stopped');
+    }
     final answer = await super.end(keep: keep);
     if (answer is Success) core.replica = false;
+    if (throwAfterEnding) {
+      throwAfterEnding = false;
+      throw StateError('the answer was lost');
+    }
     return answer;
   }
 }
@@ -220,8 +287,31 @@ class _Keys implements DeviceKeyStore {
   @override
   Future<void> write(String key) async => value = key;
 
+  /// The next clears that fail, as secure storage can.
+  int clearFailures = 0;
+
   @override
-  Future<void> clear() async => value = null;
+  Future<void> clear() async {
+    if (clearFailures > 0) {
+      clearFailures--;
+      throw StateError('secure storage failed');
+    }
+    value = null;
+  }
+}
+
+/// Preferences whose write of the instance mode can fail, as storage can.
+class _Preferences extends InMemoryPreferencesStore {
+  int modeWriteFailures = 0;
+
+  @override
+  Future<void> write(PreferenceKey key, String value) {
+    if (key == PreferenceKey.instanceMode && modeWriteFailures > 0) {
+      modeWriteFailures--;
+      throw StateError('storage failed');
+    }
+    return super.write(key, value);
+  }
 }
 
 class _Session extends SessionController {
@@ -233,9 +323,16 @@ class _Session extends SessionController {
   @override
   SessionState build() => initial;
 
+  /// The next sign-outs that fail.
+  int refusals = 0;
+
   @override
-  Future<SignOutOutcome> signOut() {
+  Future<SignOutOutcome> signOut() async {
     log.add('signOut');
+    if (refusals > 0) {
+      refusals--;
+      return const SignOutFailed('Your session could not be ended.');
+    }
     return super.signOut();
   }
 
@@ -268,7 +365,7 @@ class _Cycle implements SyncCycle {
 /// One start of the app: the same storage and core across restarts.
 class _Device {
   final log = <String>[];
-  final preferences = InMemoryPreferencesStore();
+  final preferences = _Preferences();
   final keys = _Keys();
   late final core = _Core(log);
   final localCore = _LocalCore();
@@ -549,6 +646,7 @@ void main() {
       ], reason: 'nothing erased: no end with keep false');
       expect(
         rig.only({
+          'marker:kept',
           'marker:none',
           'signOut',
           'signedOut',
@@ -557,16 +655,18 @@ void main() {
           'signedIn:local',
         }),
         [
+          'marker:kept',
           'marker:none',
+          'mode:local',
           'signOut',
           'signedOut',
-          'mode:local',
           'localSignIn',
           'signedIn:local',
         ],
         reason:
-            'the marker goes before the server sign-out, so nothing is '
-            'erased; then local mode and the local sign-in',
+            'the codes confirmed are kept first (A63); the marker goes with '
+            'local mode in one write (A62), before the server sign-out, so '
+            'nothing is erased; then the local sign-in',
       );
       expect(rig.localSignIn.signIns, ['Ana:s3cret']);
       expect(rig.instance.mode, AppMode.local);
@@ -644,8 +744,8 @@ void main() {
       expect(rig.replica.ends, isEmpty, reason: 'no second end');
     });
 
-    test('GivenAccountMadeBeforeCrash_WhenAppRestarts_ThenHandedToLocal'
-        'SignIn (FR-SY-17)', () async {
+    test('GivenRestartWhileCodesShown_WhenStarted_ThenSecretAskedNewCodes'
+        'ThenFinished (UC-61, A63)', () async {
       final device = _Device();
       final first = _Rig(device);
       await first.holdCopy();
@@ -658,12 +758,208 @@ void main() {
       await rig.access.open();
       await rig.resolver.resolve();
 
-      expect(rig.state, const KeepCopyDone(message: keepCopySignInText));
+      expect(rig.states, [
+        const KeepCopyWorking(),
+        const KeepCopyNeedsSecret(),
+      ], reason: 'no form flashes while the account is looked for');
+      expect(rig.instance.localCopy?.ending, LocalCopyEnding.keep);
+
+      await rig.controller.renewCodes(name: 'Ana', secret: 's3cret');
+
+      expect(rig.state, isA<KeepCopyCodesShown>());
+      expect((rig.state as KeepCopyCodesShown).account.recoveryCodes, [
+        'cccc-3333',
+        'dddd-4444',
+      ], reason: 'the codes never confirmed are replaced and shown once');
+      expect(device.log.where((l) => l == 'regenerate'), hasLength(1));
+
+      await rig.controller.confirmCodes();
+
+      expect(
+        rig.state,
+        const KeepCopyDone(),
+        reason: 'signed in locally with the name and secret given',
+      );
+      expect(rig.localSignIn.signIns, ['Ana:s3cret']);
       expect(rig.instance.localCopy, isNull);
       expect(device.keys.value, isNull);
       expect(rig.instance.mode, AppMode.local);
       expect(device.core.creations, hasLength(1), reason: 'not made twice');
     });
+
+    test('GivenWrongSecret_WhenRenewingCodes_ThenCoreWordsAndRetry '
+        '(UC-61, A63)', () async {
+      final device = _Device();
+      final first = _Rig(device);
+      await first.holdCopy();
+      await first.keepUpToCodes();
+      first.container.dispose();
+      final rig = _Rig(device);
+      await rig.restore();
+      await rig.access.open();
+      await rig.resolver.resolve();
+
+      await rig.controller.renewCodes(name: 'Ana', secret: 'wrong');
+
+      expect(
+        rig.state,
+        const KeepCopyNeedsSecret(
+          reason: 'The local account name or secret is invalid.',
+        ),
+        reason: "the core's words",
+      );
+      expect(device.log, isNot(contains('regenerate')));
+
+      await rig.controller.renewCodes(name: 'Ana', secret: '');
+      expect(rig.state, const KeepCopyNeedsSecret(reason: enterAccountSecret));
+
+      await rig.controller.renewCodes(name: 'Ana', secret: 's3cret');
+      expect(rig.state, isA<KeepCopyCodesShown>());
+    });
+
+    test('GivenRestartAfterCodesConfirmed_WhenStarted_ThenFinishedWithout'
+        'NewCodes (UC-61, A63)', () async {
+      final device = _Device();
+      final first = _Rig(device);
+      await first.holdCopy();
+      await first.keepUpToCodes();
+      // The app stops after the codes are confirmed, before the hand-over's
+      // one write lands (A62).
+      device.preferences.modeWriteFailures = 1;
+      await first.controller.confirmCodes();
+      expect(first.instance.localCopy?.ending, LocalCopyEnding.kept);
+      first.container.dispose();
+
+      final rig = _Rig(device);
+      await rig.restore();
+      await rig.access.open();
+      await rig.resolver.resolve();
+
+      expect(rig.state, const KeepCopyDone(message: keepCopySignInText));
+      expect(device.log, isNot(contains('regenerate')));
+      expect(rig.states.whereType<KeepCopyCodesShown>(), isEmpty);
+      expect(rig.instance.localCopy, isNull);
+      expect(rig.instance.mode, AppMode.local);
+    });
+
+    test('GivenCombinedWriteFails_WhenFinishing_ThenMarkerKeptAndRetry'
+        'Finishes (UC-61, A62)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      await rig.keepUpToCodes();
+      rig.device.preferences.modeWriteFailures = 1;
+
+      await rig.controller.confirmCodes();
+
+      expect(rig.state, isA<KeepCopyFailed>());
+      expect((rig.state as KeepCopyFailed).retry, isTrue);
+      expect(rig.instance.localCopy?.ending, LocalCopyEnding.kept);
+      expect(
+        await rig.device.preferences.read(PreferenceKey.localCopy),
+        isNotNull,
+        reason: 'neither part of the write happened',
+      );
+      expect(rig.instance.mode, isNot(AppMode.local));
+      expect(rig.log, isNot(contains('signOut')));
+
+      await rig.controller.retry();
+
+      expect(rig.state, const KeepCopyDone());
+      expect(rig.instance.localCopy, isNull);
+      expect(rig.instance.mode, AppMode.local);
+    });
+
+    test('GivenSignOutFails_WhenFinishing_ThenRetrySignsOutAndFinishes '
+        '(UC-61)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      await rig.keepUpToCodes();
+      (rig.container.read(sessionProvider.notifier) as _Session).refusals = 1;
+
+      await rig.controller.confirmCodes();
+
+      expect(rig.state, isA<KeepCopyFailed>());
+      expect((rig.state as KeepCopyFailed).retry, isTrue);
+      expect(rig.instance.mode, AppMode.local);
+      expect(rig.container.read(sessionProvider), isA<SignedIn>());
+      rig.log.clear();
+
+      await rig.controller.retry();
+
+      expect(rig.state, const KeepCopyDone());
+      expect(rig.log, isNot(contains('mode:local')), reason: 'done once');
+      expect(rig.only({'signOut', 'localSignIn'}), ['signOut', 'localSignIn']);
+    });
+
+    test('GivenStorageFailsAfterEnd_WhenFinishing_ThenTrueTextAndRetry '
+        '(UC-61)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      await rig.keepUpToCodes();
+      rig.device.keys.clearFailures = 1;
+
+      await rig.controller.confirmCodes();
+
+      expect(rig.state, isA<KeepCopyFailed>());
+      expect(
+        (rig.state as KeepCopyFailed).failure.message,
+        keepCopyNotFinished,
+      );
+      expect((rig.state as KeepCopyFailed).retry, isTrue);
+
+      await rig.controller.retry();
+      expect(rig.state, const KeepCopyDone());
+    });
+
+    test('GivenAccountRefusedButMade_WhenCreated_ThenSecretAsked '
+        '(UC-61, A63)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.device.core
+        ..accountExists = true
+        ..secret = 'older'
+        ..createAnswers.add(
+          CoreResponse(
+            status: 409,
+            body: _envelope(null, errors: ['A local account already exists.']),
+          ),
+        );
+
+      await rig.keepUpToCodes();
+
+      expect(rig.state, const KeepCopyNeedsSecret());
+    });
+
+    test(
+      'GivenEndThrowsAfterEnding_WhenKept_ThenTreatedAsEnded (UC-61)',
+      () async {
+        final rig = _Rig();
+        await rig.holdCopy();
+        await rig.controller.begin();
+        rig.replica.throwAfterEnding = true;
+
+        await rig.controller.keep(name: 'Ana', secret: 's3cret');
+
+        expect(rig.state, isA<KeepCopyCodesShown>());
+        expect(rig.instance.localCopy?.ending, LocalCopyEnding.keep);
+      },
+    );
+
+    test(
+      'GivenEndThrowsBeforeEnding_WhenKept_ThenCopyAsItWas (UC-61)',
+      () async {
+        final rig = _Rig();
+        await rig.holdCopy();
+        await rig.controller.begin();
+        rig.replica.throwBeforeEnding = true;
+
+        await rig.controller.keep(name: 'Ana', secret: 's3cret');
+
+        expect(rig.state, isA<KeepCopyFailed>());
+        expect(rig.instance.localCopy, _marker);
+        expect(rig.device.core.creations, isEmpty);
+      },
+    );
 
     test('GivenSubscribedAgain_WhenAdmitted_ThenSyncResumesAndCopyKept '
         '(AF-01)', () async {
@@ -709,17 +1005,20 @@ void main() {
       expect(rig.device.core.creations, isEmpty);
     });
 
-    test('GivenTold_WhenAnotherAccountSignsIn_ThenKeepAbandoned', () async {
-      final rig = _Rig();
-      await rig.holdCopy();
-      await rig.controller.begin();
+    test(
+      'GivenTold_WhenAnotherAccountSignsIn_ThenKeepAbandoned (UC-61)',
+      () async {
+        final rig = _Rig();
+        await rig.holdCopy();
+        await rig.controller.begin();
 
-      (rig.container.read(sessionProvider.notifier) as _Session).become(
-        const SignedOut(),
-      );
+        (rig.container.read(sessionProvider.notifier) as _Session).become(
+          const SignedOut(),
+        );
 
-      expect(rig.state, const KeepCopyIdle());
-    });
+        expect(rig.state, const KeepCopyIdle());
+      },
+    );
   });
 
   group('An ending interrupted, at start-up (A8a, A55)', () {
@@ -809,6 +1108,44 @@ void main() {
       ], reason: 'the fresh copy is asked for once the old one is left');
     });
 
+    test('GivenTurnOffInterrupted_WhenStarted_ThenEraseFinishedAndNoFresh'
+        'Copy (UC-56, A64)', () async {
+      var opened = 0;
+      final rig = _Rig(null, _session, [
+        localCopyEligibilityProvider.overrideWith((ref) async => true),
+        localCoreSessionOpenerProvider.overrideWithValue(() async {
+          opened++;
+          return const Failure(
+            message: 'not here',
+            kind: FailureKind.unreachable,
+          );
+        }),
+      ]);
+      // As an interrupted turn-off leaves it: server only chosen (A64), the
+      // ending marked, the copy not yet ended.
+      await rig.container
+          .read(instanceConfigProvider.notifier)
+          .useLocalCopy(_marker.withEnding(LocalCopyEnding.erase));
+      await rig.container
+          .read(deviceModeProvider.notifier)
+          .choose(DeviceMode.serverOnly);
+      await rig.access.open();
+
+      // What the host does at start-up: resolve, then start if chosen.
+      await rig.resolver.resolve();
+      await rig.container
+          .read(startCopyControllerProvider.notifier)
+          .startIfChosen();
+
+      expect(rig.replica.ends, [false], reason: 'the erase is finished');
+      expect(rig.instance.localCopy, isNull);
+      expect(opened, 0, reason: 'no fresh copy against the choice');
+      expect(
+        rig.container.read(startCopyControllerProvider),
+        const StartIdle(),
+      );
+    });
+
     test('GivenNotAReplicaEndingKeep_WhenStarted_ThenAccountForm '
         '(UC-61, FR-SY-17)', () async {
       final rig = await started(LocalCopyEnding.keep, replica: false);
@@ -859,6 +1196,47 @@ void main() {
       await rig.resolver.resolve();
 
       expect(rig.state, const KeepCopyNeedsAccount());
+    });
+
+    test(
+      'GivenKeyGoneEndingErase_WhenStarted_ThenEraseFinished (A8a)',
+      () async {
+        final rig = await started(LocalCopyEnding.erase);
+        rig.device.keys.value = null;
+        rig.access.reset();
+        await rig.access.open();
+        expect(rig.accessState, isA<CopyAccessFailed>());
+
+        await rig.resolver.resolve();
+
+        expect(rig.instance.localCopy, isNull);
+        expect(rig.accessState, isA<CopyAccessNone>());
+      },
+    );
+
+    test('GivenOpensEndingEraseStateUnreadable_WhenStarted_ThenEndingLeft'
+        'ForNextStart (A55)', () async {
+      final rig = await started(LocalCopyEnding.erase);
+      rig.replica.reachable = false;
+
+      await rig.resolver.resolve();
+
+      expect(rig.instance.localCopy?.ending, LocalCopyEnding.erase);
+      expect(rig.replica.ends, isEmpty);
+      expect(rig.device.keys.value, 'k1');
+    });
+
+    test('GivenNotAReplicaEndingKept_WhenStarted_ThenFinishedWithoutNew'
+        'Codes (UC-61, A63)', () async {
+      final rig = await started(LocalCopyEnding.kept, replica: false);
+      rig.device.core.accountExists = true;
+
+      await rig.resolver.resolve();
+
+      expect(rig.state, const KeepCopyDone(message: keepCopySignInText));
+      expect(rig.log, isNot(contains('regenerate')));
+      expect(rig.log, isNot(contains('exists?')));
+      expect(rig.instance.mode, AppMode.local);
     });
 
     test('GivenOpensEndingEraseNothingUnsent_WhenStarted_ThenErased '

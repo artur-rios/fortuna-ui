@@ -31,7 +31,7 @@ Future<FakeKeepCopy> _pump(WidgetTester tester, KeepCopyState state) async {
 
 void main() {
   group("Keep this device's copy (UC-61)", () {
-    testWidgets('GivenIdle_WhenShown_ThenScreensOnly', (tester) async {
+    testWidgets('GivenIdle_WhenShown_ThenScreensOnly (UC-61)', (tester) async {
       await _pump(tester, const KeepCopyIdle());
 
       expect(find.text('screens'), findsOneWidget);
@@ -62,7 +62,9 @@ void main() {
       expect(_key('localCopy.keep.cancel'), findsOneWidget);
     });
 
-    testWidgets('GivenNothingUnsent_WhenTold_ThenNoUnsentText', (tester) async {
+    testWidgets('GivenNothingUnsent_WhenTold_ThenNoUnsentText (UC-61 step 1)', (
+      tester,
+    ) async {
       await _pump(tester, const KeepCopyTold(0));
 
       expect(find.textContaining("won't reach the server"), findsNothing);
@@ -121,6 +123,26 @@ void main() {
       expect(keep.calls, ['keep:Ana:s3cret']);
     });
 
+    testWidgets('GivenNeedsSecret_WhenSubmitted_ThenCodesRenewedWithName'
+        'AndSecret '
+        '(UC-61, A63)', (tester) async {
+      final keep = await _pump(
+        tester,
+        const KeepCopyNeedsSecret(reason: 'The secret is not right.'),
+      );
+
+      expect(find.text(keepCopyCodesNotConfirmed), findsOneWidget);
+      expect(find.text('The secret is not right.'), findsOneWidget);
+      expect(_key('localCopy.keep.cancel'), findsNothing);
+
+      await tester.enterText(_key('localCopy.keep.name'), 'Ana');
+      await tester.enterText(_key('localCopy.keep.secret'), 's3cret');
+      await tester.tap(_key('localCopy.keep.confirm'));
+      await tester.pumpAndSettle();
+
+      expect(keep.calls, ['renewCodes:Ana:s3cret']);
+    });
+
     testWidgets('GivenCodesShown_WhenKeptAndContinued_ThenCodesConfirmed '
         '(UC-61 steps 4-5)', (tester) async {
       final keep = await _pump(
@@ -142,14 +164,16 @@ void main() {
       expect(keep.calls, ['confirmCodes']);
     });
 
-    testWidgets('GivenWorking_WhenShown_ThenProgressOnly', (tester) async {
+    testWidgets('GivenWorking_WhenShown_ThenProgressOnly (UC-61)', (
+      tester,
+    ) async {
       await _pump(tester, const KeepCopyWorking());
 
       expect(find.text(keepCopyWorkingText), findsOneWidget);
       expect(_key('localCopy.keep.confirm'), findsNothing);
     });
 
-    testWidgets('GivenFailedAfterAccount_WhenTryAgain_ThenRetried', (
+    testWidgets('GivenFailedAfterAccount_WhenTryAgain_ThenRetried (UC-61)', (
       tester,
     ) async {
       final keep = await _pump(
@@ -168,7 +192,7 @@ void main() {
       expect(keep.calls, ['retry']);
     });
 
-    testWidgets('GivenFailedBeforeEnd_WhenClosed_ThenScreensBack', (
+    testWidgets('GivenFailedBeforeEnd_WhenClosed_ThenScreensBack (UC-61)', (
       tester,
     ) async {
       final keep = await _pump(
@@ -185,7 +209,7 @@ void main() {
       expect(find.text('screens'), findsOneWidget);
     });
 
-    testWidgets('GivenDoneWithMessage_WhenShown_ThenMessageAndClose', (
+    testWidgets('GivenDoneWithMessage_WhenShown_ThenMessageAndClose (UC-61)', (
       tester,
     ) async {
       final keep = await _pump(
@@ -200,7 +224,9 @@ void main() {
       expect(keep.calls, ['cancel']);
     });
 
-    testWidgets('GivenDone_WhenShown_ThenScreensOnly', (tester) async {
+    testWidgets('GivenDone_WhenShown_ThenScreensOnly (UC-61 step 6)', (
+      tester,
+    ) async {
       await _pump(tester, const KeepCopyDone());
 
       expect(_key('localCopy.keepCopy'), findsNothing);

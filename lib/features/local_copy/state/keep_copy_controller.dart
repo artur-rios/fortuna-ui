@@ -15,16 +15,21 @@
 ///    dispatcher (F1): the end ended every session of the copy, so the
 ///    copy's own `dio` would renew through `replica/open`, which answers
 ///    `not-a-replica`. Then the codes ([KeepCopyCodesShown]), once.
-/// 5. Once the codes are kept: the device's choice is server only, the key
-///    cleared, the marker removed, and the server's session signed out (the
-///    plain sign-out: with the marker gone nothing is erased).
-/// 6. Local mode, and the local sign-in with the same name and secret, as a
-///    move down does it.
+/// 5. Once the codes are kept, that is written first (`ending: kept`, A63);
+///    then the device's choice is server only, the key cleared, and the
+///    marker removed with local mode in one write (A62); then the server's
+///    session is signed out (the plain sign-out: with the marker gone
+///    nothing is erased).
+/// 6. The local sign-in with the same name and secret, as a move down does
+///    it.
 ///
 /// A refused account leaves [KeepCopyNeedsAccount] with the reason; trying
-/// again only creates the account. A start that finds the marker at
-/// `ending: keep` and the core no longer a copy comes back to the form
-/// ([needsAccount]): the end ran.
+/// again only creates the account, unless the core says one exists. A start
+/// that finds the core no longer a copy comes back ([needsAccount],
+/// [codesKept]): with `ending: keep` to the form, or, where the account was
+/// made and its codes never confirmed, to its name and secret, which get it
+/// new codes, shown once ([KeepCopyNeedsSecret], A63); with `ending: kept`
+/// straight to the hand-over, never with new codes.
 library;
 
 import 'dart:async';
@@ -89,6 +94,23 @@ final class KeepCopyNeedsAccount extends KeepCopyState {
   @override
   bool operator ==(Object other) =>
       other is KeepCopyNeedsAccount && other.reason == reason;
+
+  @override
+  int get hashCode => reason.hashCode;
+}
+
+/// The local account was made and its codes were never confirmed (the app
+/// stopped while they were shown, A63): its name and secret get it new
+/// codes. [reason] is the core's words for the last attempt.
+@immutable
+final class KeepCopyNeedsSecret extends KeepCopyState {
+  const KeepCopyNeedsSecret({this.reason});
+
+  final String? reason;
+
+  @override
+  bool operator ==(Object other) =>
+      other is KeepCopyNeedsSecret && other.reason == reason;
 
   @override
   int get hashCode => reason.hashCode;
@@ -289,24 +311,86 @@ class KeepCopyController extends Notifier<KeepCopyState> {
     if (_busy || _stage != _Stage.before) return;
     _stage = _Stage.ended;
     _unsent = 0;
-    state = const KeepCopyNeedsAccount();
+    // Working until the core says: no form shows before it is known.
+    state = const KeepCopyWorking();
     _busy = true;
     final Result<bool> exists;
     try {
-      exists = await _withCoreAccounts((accounts) => accounts.exists());
+      exists = await _withCoreAccounts((accounts, _) => accounts.exists());
     } finally {
       _busy = false;
     }
     if (!ref.mounted) return;
-    if (exists case Success(value: true)) {
-      _stage = _Stage.created;
-      await _finish();
+    state = exists is Success<bool> && exists.value
+        ? const KeepCopyNeedsSecret()
+        : const KeepCopyNeedsAccount();
+  }
+
+  /// A start found `ending: kept`: the account was made and its codes
+  /// confirmed. The hand-over is finished, with no new codes (A63).
+  Future<void> codesKept() async {
+    if (_busy || _stage != _Stage.before) return;
+    _stage = _Stage.created;
+    _unsent = 0;
+    await _finish();
+  }
+
+  /// A63: new codes for the account made, whose codes were never confirmed.
+  /// The core asks for a session of the account (its name and secret) and
+  /// the secret again.
+  Future<void> renewCodes({
+    required String name,
+    required String secret,
+  }) async {
+    if (_busy || state is! KeepCopyNeedsSecret) return;
+    final invalid = name.trim().isEmpty
+        ? enterAccountName
+        : secret.isEmpty
+        ? enterAccountSecret
+        : null;
+    if (invalid != null) {
+      state = KeepCopyNeedsSecret(reason: invalid);
+      return;
+    }
+    _busy = true;
+    state = const KeepCopyWorking();
+    try {
+      final renewed = await _withCoreAccounts((accounts, tokens) async {
+        final session = await accounts.authenticate(
+          name: name.trim(),
+          secret: secret,
+        );
+        switch (session) {
+          case Failure(:final message, :final kind, :final code):
+            return Failure<CreatedLocalAccount>(
+              message: message,
+              kind: kind,
+              code: code,
+            );
+          case Success(:final value):
+            await tokens.write(value);
+        }
+        return accounts.regenerateRecoveryCodes(secret: secret);
+      });
+      if (!ref.mounted) return;
+      switch (renewed) {
+        case Failure(:final message):
+          state = KeepCopyNeedsSecret(reason: message);
+        case Success(:final value):
+          _stage = _Stage.created;
+          _name = name.trim();
+          _secret = secret;
+          state = KeepCopyCodesShown(value);
+      }
+    } finally {
+      _busy = false;
     }
   }
 
   // ---------------------------------------------------------------------
 
   bool get _mayBegin => switch (state) {
+    _ when _stage != _Stage.before => false,
     KeepCopyIdle() || KeepCopyDone() => true,
     KeepCopyFailed(:final retry) => !retry,
     _ => false,
@@ -373,16 +457,24 @@ class KeepCopyController extends Notifier<KeepCopyState> {
       }
 
       Result<void> answer;
+      var unclear = false;
       try {
         answer = await replica.end(keep: true);
       } on Object catch (error, stack) {
         _report(error, stack);
+        unclear = true;
         answer = const Failure(
           message: copyCouldNotBeOpened,
           kind: FailureKind.serverError,
         );
       }
       if (answer case Failure(:final code) when code != notAReplicaCode) {
+        // An answer that says nothing of the end (a throw, no code): the
+        // core says whether it ran before the marker is unmarked.
+        if ((unclear || code == null) && await _copyGone()) {
+          ended = true;
+          return null;
+        }
         await unmark();
         return KeepCopyFailed(_notKept(answer));
       }
@@ -405,15 +497,39 @@ class KeepCopyController extends Notifier<KeepCopyState> {
     }
   }
 
+  /// Whether the core holds no copy any more: its state answers
+  /// `not-a-replica`, or the copy's session, opened again to ask it, can't
+  /// be had because the core is not a copy.
+  Future<bool> _copyGone() async {
+    try {
+      final now = await ref.read(replicaRepositoryProvider).state();
+      if (now case Failure(:final code) when code == notAReplicaCode) {
+        return true;
+      }
+    } on Object catch (error, stack) {
+      _report(error, stack);
+    }
+    return ref.mounted &&
+        ref.read(localCopyAccessProvider) is CopyAccessNotAReplica;
+  }
+
   /// Step 4: the local account, on a plain core `dio` (F1).
   Future<void> _create(String name, String secret) async {
     final created = await _withCoreAccounts(
-      (accounts) => accounts.create(displayName: name, secret: secret),
+      (accounts, _) => accounts.create(displayName: name, secret: secret),
     );
     if (!ref.mounted) return;
     switch (created) {
       case Failure(:final message):
-        state = KeepCopyNeedsAccount(reason: message);
+        // One made already (an earlier attempt whose answer was lost) is
+        // used: its codes are asked for again (A63).
+        final exists = await _withCoreAccounts(
+          (accounts, _) => accounts.exists(),
+        );
+        if (!ref.mounted) return;
+        state = exists is Success<bool> && exists.value
+            ? const KeepCopyNeedsSecret()
+            : KeepCopyNeedsAccount(reason: message);
       case Success(:final value):
         _stage = _Stage.created;
         _name = name;
@@ -425,7 +541,11 @@ class KeepCopyController extends Notifier<KeepCopyState> {
   /// Runs [call] against the local accounts of the app's own core, through
   /// a `dio` of its own over the main dispatcher, with no session.
   Future<Result<T>> _withCoreAccounts<T>(
-    Future<Result<T>> Function(LocalAccountRepository accounts) call,
+    Future<Result<T>> Function(
+      LocalAccountRepository accounts,
+      TokenStore tokens,
+    )
+    call,
   ) async {
     final dispatcher = ref.read(coreDispatcherProvider);
     if (dispatcher == null) {
@@ -434,14 +554,16 @@ class KeepCopyController extends Notifier<KeepCopyState> {
         kind: FailureKind.unreachable,
       );
     }
+    final tokens = InMemoryTokenStore();
     final dio = ApiClientFactory(
       baseUrl: 'core://fortuna/',
-      tokenStore: InMemoryTokenStore(),
+      tokenStore: tokens,
       offlineDispatcher: dispatcher,
     ).create();
     try {
-      return await call(HttpLocalAccountRepository.fromDio(dio));
+      return await call(HttpLocalAccountRepository.fromDio(dio), tokens);
     } finally {
+      await tokens.clear();
       dio.close(force: true);
     }
   }
@@ -453,41 +575,49 @@ class KeepCopyController extends Notifier<KeepCopyState> {
     state = const KeepCopyWorking();
     try {
       final markers = ref.read(instanceConfigProvider.notifier);
-      if (ref.read(instanceConfigProvider).localCopy != null) {
+      final marker = ref.read(instanceConfigProvider).localCopy;
+      // A63: the codes are confirmed, and that is kept before anything else,
+      // so a start never makes new ones for codes already saved.
+      if (marker != null && marker.ending != LocalCopyEnding.kept) {
+        await markers.markLocalCopyEnding(LocalCopyEnding.kept);
+      }
+      if (ref.read(instanceConfigProvider).mode != AppMode.local) {
         await ref
             .read(deviceModeProvider.notifier)
             .choose(DeviceMode.serverOnly);
         await ref.read(deviceKeyStoreProvider).clear();
-        await markers.leaveLocalCopy();
+        // A62: the marker and local mode in one write. Refused, neither is
+        // done, and the marker (`kept`, no key) is finished at the next start.
+        if (!await markers.leaveLocalCopyForLocalMode()) {
+          if (ref.mounted) {
+            state = const KeepCopyFailed(
+              Failure(
+                message: keepCopyNoLocalMode,
+                kind: FailureKind.serverError,
+              ),
+              retry: true,
+            );
+          }
+          return;
+        }
       }
       if (!ref.mounted) return;
       ref.read(localCopyAccessProvider.notifier).reset();
 
-      final instance = ref.read(instanceConfigProvider);
-      if (instance.mode != AppMode.local) {
-        if (ref.read(sessionProvider) is! SignedOut) {
-          final signedOut = await ref.read(sessionProvider.notifier).signOut();
-          if (!ref.mounted) return;
-          if (signedOut case SignOutFailed(:final message)) {
-            state = KeepCopyFailed(
-              Failure(message: message, kind: FailureKind.serverError),
-              retry: true,
-            );
-            return;
-          }
-        }
-        if (!await markers.useLocalMode()) {
-          state = const KeepCopyFailed(
-            Failure(
-              message: keepCopyNoLocalMode,
-              kind: FailureKind.serverError,
-            ),
+      // The server's session, signed out once the marker is gone: nothing
+      // is erased.
+      final session = ref.read(sessionProvider);
+      if (session is SignedIn && session.mode != AppMode.local) {
+        final signedOut = await ref.read(sessionProvider.notifier).signOut();
+        if (!ref.mounted) return;
+        if (signedOut case SignOutFailed(:final message)) {
+          state = KeepCopyFailed(
+            Failure(message: message, kind: FailureKind.serverError),
             retry: true,
           );
           return;
         }
       }
-      if (!ref.mounted) return;
 
       final signedIn = await _signInLocally();
       if (!ref.mounted) return;
@@ -501,12 +631,11 @@ class KeepCopyController extends Notifier<KeepCopyState> {
     } on Object catch (error, stack) {
       _report(error, stack);
       if (ref.mounted) {
-        state = KeepCopyFailed(
-          const Failure(
-            message: keepCopyNotKept,
-            kind: FailureKind.serverError,
-          ),
-          retry: _stage == _Stage.created,
+        // The records are the local account's already: the copy is not
+        // "as it was".
+        state = const KeepCopyFailed(
+          Failure(message: keepCopyNotFinished, kind: FailureKind.serverError),
+          retry: true,
         );
       }
     } finally {

@@ -160,30 +160,52 @@ class TurnOffController extends Notifier<TurnOffState> {
 
   /// Under the lock, once the copy's gate is closed and drained (A54): the
   /// core asked again, since a write may have landed after the send, then
-  /// the copy erased. The device's choice is server only as soon as the
-  /// copy is gone from the core.
+  /// the copy erased.
+  ///
+  /// A64: the device's choice is server only before the erase starts, so a
+  /// turn-off interrupted is finished at the next start without a fresh copy
+  /// taken against it. Whatever stops the erase before the copy is ended
+  /// gives the choice back.
   Future<TurnOffState> _eraseIfAllSent() async {
+    final mode = ref.read(deviceModeProvider.notifier);
+    var endedInCore = false;
+    Future<void> chooseKeepAgain() async {
+      if (endedInCore || !ref.mounted) return;
+      try {
+        await mode.choose(DeviceMode.keepCopy);
+      } on Object catch (error, stack) {
+        _report(error, stack);
+      }
+    }
+
     TurnOffState? kept;
-    final erased = await eraseLocalCopy(
-      ref,
-      mayEnd: () async {
-        kept = switch (await ref.read(replicaRepositoryProvider).state()) {
-          Success(:final value) when value.pending > 0 => TurnOffStopped(
-            changesWaitingText(value.pending),
-          ),
-          Success(:final value) when value.conflicts > 0 => TurnOffConflicts(
-            value.conflicts,
-          ),
-          Success() => null,
-          // The core holds no copy any more: there is nothing to lose.
-          Failure(:final code) when code == notAReplicaCode => null,
-          Failure(:final message) => TurnOffFailed(message),
-        };
-        return kept == null;
-      },
-      ended: () =>
-          ref.read(deviceModeProvider.notifier).choose(DeviceMode.serverOnly),
-    );
+    final Result<void> erased;
+    try {
+      await mode.choose(DeviceMode.serverOnly);
+      erased = await eraseLocalCopy(
+        ref,
+        mayEnd: () async {
+          kept = switch (await ref.read(replicaRepositoryProvider).state()) {
+            Success(:final value) when value.pending > 0 => TurnOffStopped(
+              changesWaitingText(value.pending),
+            ),
+            Success(:final value) when value.conflicts > 0 => TurnOffConflicts(
+              value.conflicts,
+            ),
+            Success() => null,
+            // The core holds no copy any more: there is nothing to lose.
+            Failure(:final code) when code == notAReplicaCode => null,
+            Failure(:final message) => TurnOffFailed(message),
+          };
+          return kept == null;
+        },
+        ended: () async => endedInCore = true,
+      );
+    } on Object {
+      await chooseKeepAgain();
+      rethrow;
+    }
+    await chooseKeepAgain();
     return kept ??
         switch (erased) {
           Success() => const TurnOffDone(),

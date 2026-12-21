@@ -137,6 +137,16 @@ class _KeepCopyScreenState extends ConsumerState<KeepCopyScreen> {
         submitLabel: createAccountLabel,
         onSubmit: _keep,
       ),
+      KeepCopyNeedsSecret(:final reason) => _Form(
+        lead: const [keepCopyCodesNotConfirmed],
+        name: _name,
+        secret: _secret,
+        reason: reason,
+        submitLabel: newCodesLabel,
+        onSubmit: () => unawaited(
+          controller.renewCodes(name: _name.text, secret: _secret.text),
+        ),
+      ),
       KeepCopyCodesShown(:final account) => LocalRecoveryCodes(
         account: account,
         onConfirmed: () => unawaited(controller.confirmCodes()),

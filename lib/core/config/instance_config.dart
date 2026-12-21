@@ -41,7 +41,11 @@ final coreLibraryProbeProvider = Provider<CoreLibraryProbe>(
 
 /// How a local copy is being ended, written to its marker before the end
 /// starts so that a crash in the middle can be told apart later.
-enum LocalCopyEnding { keep, erase, refresh }
+///
+/// [kept] follows [keep] once the local account that now owns the records
+/// has had its recovery codes confirmed (UC-61, A63): what is left is only
+/// to hand the device over to local mode.
+enum LocalCopyEnding { keep, erase, refresh, kept }
 
 /// The mark of a complete local copy on this device: the instance it was taken
 /// from and the account it belongs to.
@@ -202,10 +206,14 @@ class InstanceConfigController extends Notifier<InstanceConfig> {
   /// another address is a copy of an instance this device no longer uses, and
   /// is removed; local mode holds none.
   Future<void> _restoreLocalCopy(PreferencesStore preferences) async {
-    if (state.mode == AppMode.local) return;
-
     final stored = await preferences.read(PreferenceKey.localCopy);
     if (stored == null) return;
+    if (state.mode == AppMode.local) {
+      // Local mode holds no copy: a marker left here is one whose hand-over
+      // to local mode was written and not finished (A62).
+      await preferences.remove(PreferenceKey.localCopy);
+      return;
+    }
 
     LocalCopyMarker? marker;
     try {
@@ -331,6 +339,37 @@ class InstanceConfigController extends Notifier<InstanceConfig> {
   Future<void> leaveLocalCopy() async {
     await ref.read(preferencesStoreProvider).remove(PreferenceKey.localCopy);
     state = state.copyWith(clearLocalCopy: true);
+  }
+
+  /// Hands a copy kept as a local account over to local mode (UC-61, A62):
+  /// the marker goes and local mode starts in one persisted write, the
+  /// instance mode's. A marker still stored beside local mode is removed by
+  /// [restore], so a stop in between is the hand-over done.
+  ///
+  /// Answers `false`, with neither part done, where local mode can't run or
+  /// the write fails.
+  Future<bool> leaveLocalCopyForLocalMode() async {
+    if (!state.offlineAvailable) return false;
+    if (ref.read(isWebProvider)) {
+      unawaited(ref.read(persistentStorageRequestProvider).request());
+    }
+    final preferences = ref.read(preferencesStoreProvider);
+    try {
+      await preferences.write(PreferenceKey.instanceMode, _localMode);
+    } on Object {
+      return false;
+    }
+    try {
+      await preferences.remove(PreferenceKey.localCopy);
+    } on Object {
+      // The next restore removes it: local mode holds no copy.
+    }
+    state = InstanceConfig(
+      address: '',
+      mode: AppMode.local,
+      coreLibrary: state.coreLibrary,
+    );
+    return true;
   }
 
   /// Rewrites the stored marker with how the copy is being ended, before the

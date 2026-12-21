@@ -185,6 +185,12 @@ bool _keepsCopy(WidgetRef ref) {
       !ref.watch(copyHeldElsewhereProvider);
 }
 
+/// Whether another tab holds this device's copy: this tab can neither keep
+/// it nor take the server's data into local mode (A65).
+bool _copyElsewhere(WidgetRef ref) =>
+    ref.watch(instanceConfigProvider.select((i) => i.holdsLocalCopy)) &&
+    ref.watch(copyHeldElsewhereProvider);
+
 /// UC-61: *Keep this device's copy*.
 class _KeepCopy extends ConsumerWidget {
   const _KeepCopy({this.outlined = false});
@@ -255,7 +261,7 @@ class _Banner extends ConsumerWidget {
                     if (payNow) const _PayNow(),
                     if (takeData && _keepsCopy(ref))
                       const _KeepCopy()
-                    else if (takeData)
+                    else if (takeData && !_copyElsewhere(ref))
                       TextButton(
                         key: const Key('billing.notice.takeData'),
                         onPressed: () => unawaited(_takeData(context)),
@@ -349,7 +355,14 @@ class _Gate extends ConsumerWidget {
                   onPressed: () => context.go(Routes.plans),
                   child: const Text('See plans'),
                 ),
-                if (_keepsCopy(ref)) ...[
+                if (_copyElsewhere(ref)) ...[
+                  // A65: the copy is another tab's to keep.
+                  const SizedBox(height: 8),
+                  const Text(
+                    copyHeldElsewhere,
+                    key: Key('localCopy.heldElsewhere'),
+                  ),
+                ] else if (_keepsCopy(ref)) ...[
                   const SizedBox(height: 8),
                   const _KeepCopy(outlined: true),
                 ] else if (watch.endedAndKept) ...[

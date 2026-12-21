@@ -449,6 +449,30 @@ void main() {
       },
     );
 
+    test('GivenAllSent_WhenErased_ThenServerOnlyWrittenBeforeTheEnd '
+        '(UC-56, A64)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      String? storedAtEnd = 'unread';
+      rig.replica.onEnd = () => unawaited(
+        rig.preferences
+            .read(PreferenceKey.deviceMode)
+            .then((stored) => storedAtEnd = stored),
+      );
+
+      await rig.controller.turnOff();
+      await pumpEventQueue();
+
+      expect(
+        storedAtEnd,
+        isNull,
+        reason:
+            'server only (no stored keepCopy) is written before the end, so '
+            'an interrupted turn-off takes no fresh copy at the next start',
+      );
+      expect(rig.state, isA<TurnOffDone>());
+    });
+
     test('GivenCoreHoldsNoCopy_WhenErased_ThenDoneAsErased (UC-56)', () async {
       final rig = _Rig();
       await rig.holdCopy();
