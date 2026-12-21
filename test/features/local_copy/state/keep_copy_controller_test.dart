@@ -72,6 +72,9 @@ class _Core implements CoreDispatcher {
   /// The device key the copy was started with: another is refused (401).
   String startedWith = 'k1';
 
+  /// Whether new recovery codes fail to be made.
+  bool regenerateFails = false;
+
   /// Whether the core holds a local account, and its secret.
   bool accountExists = false;
   String? name;
@@ -147,6 +150,12 @@ class _Core implements CoreDispatcher {
         );
       case 'fortuna_api_local_accounts_recovery_codes_regenerate_post':
         log.add('regenerate');
+        if (regenerateFails) {
+          return CoreResponse(
+            status: 500,
+            body: _envelope(null, errors: ['The codes could not be made.']),
+          );
+        }
         final request = jsonDecode(requestJson) as Map<String, Object?>;
         final body = request['body'] as Map<String, Object?>?;
         // The core asks for a session of the account, then its secret.
@@ -605,6 +614,33 @@ void main() {
       expect(rig.accessState, isA<CopyAccessOpen>());
     });
 
+    for (final ending in [
+      LocalCopyEnding.erase,
+      LocalCopyEnding.refresh,
+      LocalCopyEnding.eraseAccount,
+    ]) {
+      test('GivenCopyBeingEnded_WhenKeepChosen_ThenToldWhyAndNothingTouched '
+          '(M6, ${ending.name})', () async {
+        final rig = _Rig();
+        await rig.holdCopy();
+        await rig.container
+            .read(instanceConfigProvider.notifier)
+            .markLocalCopyEnding(ending);
+        rig.log.clear();
+
+        await rig.controller.begin();
+
+        expect(rig.state, isA<KeepCopyFailed>());
+        expect(
+          (rig.state as KeepCopyFailed).failure.message,
+          keepBlockedByEnding,
+        );
+        expect((rig.state as KeepCopyFailed).retry, isFalse);
+        expect(rig.log, isEmpty);
+        expect(rig.instance.localCopy?.ending, ending);
+      });
+    }
+
     test('GivenPassword_WhenKept_ThenEndKeepTrueBeforeAccountCreatedAndCodes'
         'ShownOnce (UC-61 steps 2-4, F1, A15)', () async {
       final rig = _Rig();
@@ -943,6 +979,21 @@ void main() {
       expect(rig.localSignIn.signIns, ['Ana:n3w']);
       expect(rig.instance.mode, AppMode.local);
       expect(rig.instance.localCopy, isNull);
+    });
+
+    test('GivenRecoveredButCodesNotMade_WhenRecoveredWithCode_ThenTheSecret'
+        'FormSaysWhatChanged (T15, A66)', () async {
+      final rig = await _restartedWhileCodesShown();
+      rig.device.core.regenerateFails = true;
+      rig.controller.useRecoveryCode();
+
+      await rig.controller.recoverWithCode(
+        name: 'Ana',
+        recoveryCode: 'bbbb-2222',
+        newSecret: 'n3w',
+      );
+
+      expect(rig.state, const KeepCopyNeedsSecret(reason: recoveredNoNewCodes));
     });
 
     test('GivenNeedsSecret_WhenContinuedWithoutNewCodes_ThenWarnedThenLocal'

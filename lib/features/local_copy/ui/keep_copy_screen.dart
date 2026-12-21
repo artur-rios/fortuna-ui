@@ -115,8 +115,13 @@ class _KeepCopyScreenState extends ConsumerState<KeepCopyScreen> {
     final state = ref.watch(keepCopyControllerProvider);
     final controller = ref.read(keepCopyControllerProvider.notifier);
     // The secret is not kept on screen past its form.
-    ref.listen(keepCopyControllerProvider, (_, next) {
-      if (next is KeepCopyCodesShown || next is KeepCopyDone) {
+    ref.listen(keepCopyControllerProvider, (previous, next) {
+      // T15: nor carried from the secret's form to the code's, where it
+      // would be taken for the new secret, or back.
+      final switched =
+          (previous is KeepCopyNeedsSecret && next is KeepCopyNeedsRecovery) ||
+          (previous is KeepCopyNeedsRecovery && next is KeepCopyNeedsSecret);
+      if (switched || next is KeepCopyCodesShown || next is KeepCopyDone) {
         _secret.clear();
         _code.clear();
       }

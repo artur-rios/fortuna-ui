@@ -533,6 +533,35 @@ void main() {
       },
     );
 
+    test('GivenAccountChangedWhileTheCoreStarts_WhenStarted_ThenNoMarker'
+        'CopyEndedAndKeyCleared (M4, BR-50)', () async {
+      final rig = _rig();
+      rig.data.core.accountExists = false;
+      final hold = Completer<void>();
+      rig.data.core.startHold = hold.future;
+
+      final started = rig.controller.start();
+      await rig.data.until((_) => rig.data.core.starts.isNotEmpty);
+      rig.data.becomeSession(
+        const SignedIn(
+          role: Role.accountOwner,
+          mode: AppMode.connected,
+          subjectReference: 'subject-2',
+        ),
+      );
+      hold.complete();
+      await started;
+
+      // A52: the earlier account's outcome is not shown to this one.
+      expect(rig.state, isA<StartIdle>());
+      expect(rig.instance.localCopy, isNull);
+      expect(rig.events, contains('core.replicaEnd'));
+      expect(rig.data.core.copy, isNull);
+      expect(rig.keys.value, isNull);
+      expect(await rig.deviceMode, DeviceMode.serverOnly);
+      expect(rig.data.core.openSessions, 0);
+    });
+
     test(
       'GivenDownloadFails_WhenStarted_ThenServerOnlyAndKeyCleared (AF-02)',
       () async {

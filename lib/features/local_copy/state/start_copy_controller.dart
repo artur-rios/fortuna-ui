@@ -529,6 +529,17 @@ class StartCopyController extends Notifier<StartCopyState> {
       deviceKey: key,
       archive: archive,
     );
+    // M4, BR-50: the account or server changed while the core started. The
+    // copy just made is the earlier account's: ended with the token the
+    // start left, before the session closes, and never marked.
+    if (started is Success && !_unchanged(origin)) {
+      final ended = await session.endReplica();
+      await _closeSession();
+      // Not ended: the key stays, so the next start finds the leftover.
+      if (ended is Success) await keys.clear();
+      _set(const StartNothingChanged(_accountChanged));
+      return;
+    }
     await _closeSession();
     if (started case Failure(:final code, :final kind)) {
       // A refused or failed start left the core as it was. One whose end is
@@ -552,6 +563,11 @@ class StartCopyController extends Notifier<StartCopyState> {
   /// The copy is complete: its marker, then the device's choice.
   Future<void> _finish(_Origin origin) async {
     if (!ref.mounted) return;
+    // M4: never a marker for an account no longer signed in.
+    if (!_unchanged(origin)) {
+      _set(const StartNothingChanged(_accountChanged));
+      return;
+    }
     final instance = ref.read(instanceConfigProvider.notifier);
     final mode = ref.read(deviceModeProvider.notifier);
     await instance.useLocalCopy(

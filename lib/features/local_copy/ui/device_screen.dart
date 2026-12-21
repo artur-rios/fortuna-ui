@@ -533,7 +533,7 @@ class _PasswordForm extends StatelessWidget {
           key: const Key('localCopy.name'),
           controller: name,
           autofillHints: const [AutofillHints.username],
-          decoration: const InputDecoration(labelText: 'Account name'),
+          decoration: const InputDecoration(labelText: accountNameLabel),
         ),
         const SizedBox(height: 12),
         TextField(
@@ -541,7 +541,7 @@ class _PasswordForm extends StatelessWidget {
           controller: password,
           obscureText: true,
           autofillHints: const [AutofillHints.password],
-          decoration: const InputDecoration(labelText: 'Secret'),
+          decoration: const InputDecoration(labelText: accountSecretLabel),
           onSubmitted: (_) => onSubmit(),
         ),
         if (error != null) ...[
@@ -556,12 +556,12 @@ class _PasswordForm extends StatelessWidget {
         FilledButton(
           key: const Key('localCopy.submit'),
           onPressed: onSubmit,
-          child: const Text('Continue'),
+          child: const Text(continueLabel),
         ),
         TextButton(
           key: const Key('localCopy.cancel'),
           onPressed: onCancel,
-          child: const Text('Cancel'),
+          child: const Text(cancelLabel),
         ),
       ],
     );
@@ -632,7 +632,7 @@ class _Outcome extends StatelessWidget {
           child: TextButton(
             key: dismissKey,
             onPressed: onDismiss,
-            child: const Text('OK'),
+            child: const Text(okLabel),
           ),
         ),
       ],

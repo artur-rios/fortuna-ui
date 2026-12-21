@@ -246,10 +246,24 @@ class KeepCopyController extends Notifier<KeepCopyState> {
     if (_busy || !_mayBegin) return;
     final instance = ref.read(instanceConfigProvider);
     final marker = instance.localCopy;
-    if (!instance.holdsLocalCopy || marker == null || marker.ending != null) {
-      return;
-    }
+    if (!instance.holdsLocalCopy || marker == null) return;
     if (!_isCopyAccount(ref.read(sessionProvider))) return;
+    switch (marker.ending) {
+      case null:
+        break;
+      // A keep under way: the start-up resolver goes on with it.
+      case LocalCopyEnding.keep || LocalCopyEnding.kept:
+        return;
+      // M6: another ending whose end wasn't known holds the copy until the
+      // next start finishes it: said, not silently ignored.
+      case LocalCopyEnding.erase ||
+          LocalCopyEnding.refresh ||
+          LocalCopyEnding.eraseAccount:
+        state = const KeepCopyFailed(
+          Failure(message: keepBlockedByEnding, kind: FailureKind.conflict),
+        );
+        return;
+    }
     _busy = true;
     _cancelled = false;
     _stage = _Stage.before;
@@ -510,9 +524,10 @@ class KeepCopyController extends Notifier<KeepCopyState> {
       if (!ref.mounted) return;
       switch (renewed) {
         // Recovered, and no new codes: the secret is the new one now, and
-        // the secret's form gets the codes with it.
-        case Failure(:final message) when recovered:
-          state = KeepCopyNeedsSecret(reason: message);
+        // the secret's form gets the codes with it. Said plainly (T15): the
+        // code is spent and the secret changed, whatever the core said.
+        case Failure() when recovered:
+          state = const KeepCopyNeedsSecret(reason: recoveredNoNewCodes);
         case Failure(:final message):
           state = KeepCopyNeedsRecovery(reason: message);
         case Success(:final value):

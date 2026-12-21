@@ -286,6 +286,15 @@ class _FakeCoreSession implements LocalCoreSession {
   }
 
   @override
+  Future<Result<void>> endReplica() async {
+    core.events.add('core.replicaEnd');
+    core
+      ..copy = null
+      ..copyKey = null;
+    return const Success(null);
+  }
+
+  @override
   Future<void> close() async {
     if (_closed) return;
     _closed = true;

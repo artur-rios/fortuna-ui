@@ -438,3 +438,19 @@ const okLabel = 'OK';
 String syncStoppedText(String? message) =>
     '${message ?? 'The server answered in a way Fortuna could not use.'} '
     'Changes made here wait, and Fortuna tries again shortly.';
+
+/// M6: *Keep this device's copy* chosen while the copy is being ended (a
+/// sign-out, a turn-off, a fresh copy or an erasure whose end wasn't
+/// known): the next start finishes that first.
+const keepBlockedByEnding =
+    "This device's copy can't be kept now: it is being ended, and Fortuna "
+    "couldn't tell how that went. It finds out the next time it starts.";
+
+/// Goes on with a form (M7).
+const continueLabel = 'Continue';
+
+/// T15: recovered with a code, and the new codes could not be made.
+const recoveredNoNewCodes =
+    'The account was recovered: its secret is now the new one you chose, '
+    'and the code you used no longer works. Enter the new secret to get new '
+    'codes.';

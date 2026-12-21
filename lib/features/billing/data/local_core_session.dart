@@ -105,6 +105,10 @@ abstract interface class LocalCoreSession {
     required PersonalArchive archive,
   });
 
+  /// Ends the copy [startReplica] just made, its data erased
+  /// (`replica/end` with `keep: false`), with the token the start left.
+  Future<Result<void>> endReplica();
+
   /// Forgets the token, shuts the core down and releases the database. Safe
   /// to call more than once.
   Future<void> close();
@@ -373,6 +377,16 @@ class _CoreLocalSession implements LocalCoreSession {
         message: "The core's answer could not be read.",
         kind: FailureKind.serverError,
       );
+    }
+  }
+
+  @override
+  Future<Result<void>> endReplica() async {
+    try {
+      await _dio.post<Object?>('/api/replica/end', data: {'keep': false});
+      return const Success(null);
+    } on DioException catch (exception) {
+      return failureFromDioException<void>(exception);
     }
   }
 

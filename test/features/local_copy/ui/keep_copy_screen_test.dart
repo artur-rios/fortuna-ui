@@ -184,6 +184,25 @@ void main() {
       ]);
     });
 
+    testWidgets('GivenSecretEntered_WhenSwitchedToTheCodeForm_ThenItsFields'
+        'AreEmpty (T15)', (tester) async {
+      final keep = await _pump(tester, const KeepCopyNeedsSecret());
+      await tester.enterText(_key('localCopy.keep.secret'), 'old-secret');
+
+      keep.become(const KeepCopyNeedsRecovery());
+      await tester.pumpAndSettle();
+
+      expect(find.text('old-secret'), findsNothing);
+      await tester.enterText(_key('localCopy.keep.code'), 'bbbb-2222');
+      await tester.enterText(_key('localCopy.keep.secret'), 'n3w');
+
+      keep.become(const KeepCopyNeedsSecret());
+      await tester.pumpAndSettle();
+
+      expect(find.text('n3w'), findsNothing);
+      expect(find.text('bbbb-2222'), findsNothing);
+    });
+
     testWidgets('GivenConfirmWithoutCodes_WhenShown_ThenWarnedPlainlyAnd'
         'Continue (UC-61, A66)', (tester) async {
       final keep = await _pump(tester, const KeepCopyConfirmWithoutCodes());

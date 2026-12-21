@@ -309,6 +309,22 @@ void main() {
       expect(find.text(passwordErasesSettled), findsOneWidget);
     });
 
+    testWidgets('GivenPasswordAsked_WhenShown_ThenTheSameLabelsAsKeeping'
+        'TheCopy (M7)', (tester) async {
+      await _pump(
+        tester,
+        startState: const StartNeedsPassword(saveFirst: false),
+      );
+
+      expect(find.widgetWithText(TextField, accountNameLabel), findsOneWidget);
+      expect(
+        find.widgetWithText(TextField, accountSecretLabel),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(FilledButton, continueLabel), findsOneWidget);
+      expect(find.widgetWithText(TextButton, cancelLabel), findsOneWidget);
+    });
+
     testWidgets(
       'GivenPasswordForm_WhenSubmitted_ThenNameAndPasswordSent (UC-55 AF-01)',
       (tester) async {
