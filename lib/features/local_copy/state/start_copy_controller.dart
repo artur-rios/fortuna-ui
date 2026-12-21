@@ -39,6 +39,7 @@ import '../../privacy/data/archive_saver.dart';
 import '../../privacy/data/personal_export_repository.dart';
 import '../data/replica_providers.dart';
 import '../domain/identifiers.dart';
+import '../ui/local_copy_texts.dart';
 import 'device_mode.dart';
 import 'eligibility.dart';
 
@@ -135,6 +136,11 @@ const _outboxNotEmpty = Failure<void>(
   code: 'outbox-not-empty',
 );
 
+const _needsSignIn = Failure<void>(
+  message: freshCopyNeedsSignIn,
+  kind: FailureKind.unauthenticated,
+);
+
 const _noCopyToRefresh = Failure<void>(
   message: "This device's copy could not be opened.",
   kind: FailureKind.conflict,
@@ -165,11 +171,20 @@ class StartCopyController extends Notifier<StartCopyState> {
 
   Future<Result<void>>? _refreshing;
 
+  Future<void>? _choosing;
+
   @override
   StartCopyState build() {
     ref.onDispose(() {
       _reply(false);
       unawaited(_closeSession());
+    });
+    // A question left open must not hold the core's session past the
+    // account it was asked for.
+    ref.listen(sessionProvider, (_, _) {
+      final origin = _origin;
+      final waiting = state is StartNeedsPassword || state is StartConfirmSave;
+      if (waiting && origin != null && _currentOrigin() != origin) cancel();
     });
     return const StartIdle();
   }
@@ -289,7 +304,17 @@ class StartCopyController extends Notifier<StartCopyState> {
   /// UC-60 AF-05: on a device that chose to keep a copy and holds none, the
   /// copy is taken for the account signed in, when it is eligible and the
   /// core is empty. A core holding data is left to the user.
-  Future<void> startIfChosen() async {
+  Future<void> startIfChosen() {
+    final running = _choosing;
+    if (running != null) return running;
+    late final Future<void> started;
+    started = _startIfChosen().whenComplete(() {
+      if (identical(_choosing, started)) _choosing = null;
+    });
+    return _choosing = started;
+  }
+
+  Future<void> _startIfChosen() async {
     if (_busy || state is! StartIdle) return;
     final session = ref.read(sessionProvider);
     if (session is! SignedIn || session.mode == AppMode.local) return;
@@ -382,6 +407,20 @@ class StartCopyController extends Notifier<StartCopyState> {
           if (value.serverAddress != origin.address ||
               value.subject != origin.subject) {
             _set(const StartFailed(_anotherAccountsCopy));
+            return;
+          }
+          // Opened while its import still runs, or before an interrupted
+          // one was undone: not a copy yet. The key stays for next time.
+          if (!value.ready) {
+            _set(
+              const StartFailed(
+                Failure(
+                  message: copyStartNotFinished,
+                  kind: FailureKind.unreachable,
+                  code: importOutcomeUnknownCode,
+                ),
+              ),
+            );
             return;
           }
           await _closeSession();
@@ -481,6 +520,8 @@ class StartCopyController extends Notifier<StartCopyState> {
     final instance = ref.read(instanceConfigProvider);
     final marker = instance.localCopy;
     if (!instance.holdsLocalCopy || marker == null) return _noCopyToRefresh;
+    // FR-SE-36, BR-49: only for the copy's own account, verified.
+    if (!_copyAccountVerified(marker)) return _needsSignIn;
     final replica = ref.read(replicaRepositoryProvider);
     final access = ref.read(localCopyAccessProvider.notifier);
     final markers = ref.read(instanceConfigProvider.notifier);
@@ -490,6 +531,12 @@ class StartCopyController extends Notifier<StartCopyState> {
     final exports = HttpPersonalExportRepository.fromDio(
       ref.read(serverDioProvider),
     );
+
+    // What the fresh start needs, before anything is downloaded or ended.
+    final key = await keys.read();
+    if (key == null || key.isEmpty || dispatcher == null) {
+      return _noCopyToRefresh;
+    }
 
     // 1. Only with nothing left to send.
     final before = await replica.state();
@@ -511,30 +558,33 @@ class StartCopyController extends Notifier<StartCopyState> {
       case Success(:final value):
         archive = value;
     }
+    if (!_copyAccountVerified(marker)) return _needsSignIn;
 
-    // 3. A write made meanwhile keeps the copy.
+    // 3. Marked, then closed to writes (beginRefresh), and only then checked
+    // again: a write the core took before the gate closed is seen here, and
+    // none can reach it after. `end` itself does not look at the outbox.
+    await markers.markLocalCopyEnding(LocalCopyEnding.refresh);
+    access.beginRefresh();
+    Future<Result<void>> keep(Failure<void> why) async {
+      await access.endRefresh();
+      await _clearEnding(markers, marker);
+      return why;
+    }
+
     final again = await replica.state();
     switch (again) {
       case Failure():
-        return _widened(again);
+        return keep(_widened(again));
       case Success(:final value) when value.pending != 0:
-        return _outboxNotEmpty;
+        return keep(_outboxNotEmpty);
       case Success():
     }
-    final key = await keys.read();
-    if (key == null || key.isEmpty || dispatcher == null) {
-      return _noCopyToRefresh;
-    }
 
-    // 4. Marked first, so an end interrupted here is known later.
-    await markers.markLocalCopyEnding(LocalCopyEnding.refresh);
-    access.beginRefresh();
+    // 4. Ended: one transaction in the core, so a refusal leaves the copy as
+    // it was.
     final ended = await replica.end(keep: false);
-    if (ended case Failure()) {
-      // Ending is one transaction in the core: the copy is as it was.
-      await access.endRefresh();
-      await _clearEnding(markers, marker);
-      return _widened(ended);
+    if (ended case Failure(:final kind, :final code)) {
+      return keep(Failure(message: freshCopyNotTaken, kind: kind, code: code));
     }
 
     // 5. Started again in the app's own core, with the same key: not through
@@ -561,26 +611,44 @@ class StartCopyController extends Notifier<StartCopyState> {
       coreDio.close(force: true);
     }
 
-    // 6. Opened again, whatever came of it.
+    // 6. Opened again, whatever came of it. The marker keeps `ending:
+    // refresh` until the fresh copy is open and complete.
     await access.endRefresh();
+    final opened =
+        ref.mounted && ref.read(localCopyAccessProvider) is CopyAccessOpen;
     switch (started) {
+      case Failure(:final kind, :final code)
+          when code == importOutcomeUnknownCode:
+        // Its end is not known: an open copy with a cursor finished.
+        final now = opened ? await replica.state() : null;
+        if (now case Success(:final value) when value.ready) break;
+        return Failure(
+          message: freshCopyOutcomeUnknown,
+          kind: kind,
+          code: code,
+        );
       case Failure(:final message, :final kind, :final code):
         return Failure(
-          message:
-              "This device's copy was cleared to take a fresh one, and the "
-              'fresh copy could not be made. Your data is safe on the '
-              'server. $message',
+          message: '$freshCopyFailed $message',
           kind: kind,
           code: code,
         );
       case Success():
+        if (!opened) return _noCopyToRefresh;
     }
-    final opened =
-        ref.mounted && ref.read(localCopyAccessProvider) is CopyAccessOpen;
-    if (!opened) return _noCopyToRefresh;
     await _clearEnding(markers, marker);
     return const Success(null);
   }
+
+  /// Whether the session is the copy's account, verified by the server.
+  bool _copyAccountVerified(LocalCopyMarker marker) =>
+      ref.mounted &&
+      switch (ref.read(sessionProvider)) {
+        SignedIn(:final server, :final subjectReference) =>
+          server == ServerSession.verified &&
+              subjectReference == marker.subject,
+        _ => false,
+      };
 
   /// Rewrites the marker as it was before the refresh.
   Future<void> _clearEnding(

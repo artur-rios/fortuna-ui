@@ -9,6 +9,7 @@ import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/network/api_client.dart';
 import 'package:fortuna_ui/core/network/local_copy_access.dart';
 import 'package:fortuna_ui/core/result/result.dart';
+import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/storage/device_key_store.dart';
 import 'package:fortuna_ui/core/web/storage_safety.dart';
 import 'package:fortuna_ui/features/billing/data/billing_repository.dart';
@@ -21,6 +22,7 @@ import 'package:fortuna_ui/features/local_copy/domain/replica.dart';
 import 'package:fortuna_ui/features/local_copy/state/device_mode.dart';
 import 'package:fortuna_ui/features/local_copy/state/eligibility.dart';
 import 'package:fortuna_ui/features/local_copy/state/start_copy_controller.dart';
+import 'package:fortuna_ui/features/local_copy/ui/local_copy_texts.dart';
 
 import '../../../support/api_stub.dart';
 import '../../../support/fake_browser.dart';
@@ -292,7 +294,7 @@ Map<String, Object?> _startBody(_Core core) =>
 void main() {
   group('Starting a copy (UC-55)', () {
     test('GivenEmptyCore_WhenStarted_ThenKeyStoredBeforeStartAndMarkerAfter'
-        'Completion', () async {
+        'Completion (UC-55)', () async {
       final rig = _rig(realCoreSession: true);
 
       await rig.controller.start();
@@ -340,51 +342,15 @@ void main() {
     test(
       'GivenSettledData_WhenStarted_ThenPasswordThenErasedThenStarted',
       () async {
-        {
-          final rig = _rig();
-          await rig.data.settle(serverSubject);
-
-          await rig.controller.start();
-
-          expect(rig.state, isA<StartNeedsPassword>());
-          expect((rig.state as StartNeedsPassword).saveFirst, isFalse);
-          expect(rig.keys.value, isNull);
-
-          await rig.controller.submitPassword(
-            name: 'Ana',
-            password: 'correct horse',
-          );
-
-          expect(rig.state, isA<StartDone>());
-          expect(
-            rig.events.where(
-              (e) =>
-                  e.startsWith('core.') ||
-                  e.startsWith('save:') ||
-                  e == 'key.write',
-            ),
-            [
-              'core.open',
-              'core.exists',
-              'core.unlock',
-              'core.erase',
-              'key.write',
-              'core.replicaStart',
-              'core.close',
-            ],
-          );
-          expect(rig.instance.localCopy, _copyMarker);
-        }
-      },
-    );
-
-    test(
-      'GivenUnsettledData_WhenStarted_ThenSavedSettledErasedThenStarted',
-      () async {
         final rig = _rig();
+        await rig.data.settle(serverSubject);
 
         await rig.controller.start();
-        expect((rig.state as StartNeedsPassword).saveFirst, isTrue);
+
+        expect(rig.state, isA<StartNeedsPassword>());
+        expect((rig.state as StartNeedsPassword).saveFirst, isFalse);
+        expect(rig.keys.value, isNull);
+
         await rig.controller.submitPassword(
           name: 'Ana',
           password: 'correct horse',
@@ -402,21 +368,52 @@ void main() {
             'core.open',
             'core.exists',
             'core.unlock',
-            'core.export',
-            'save:1',
             'core.erase',
             'key.write',
             'core.replicaStart',
             'core.close',
           ],
         );
-        expect(await rig.data.settled, {serverSubject});
-        expect(
-          rig.states.whereType<StartWorking>().map((s) => s.step),
-          contains(StartStep.savingDeviceData),
-        );
+        expect(rig.instance.localCopy, _copyMarker);
       },
     );
+
+    test('GivenUnsettledData_WhenStarted_ThenSavedSettledErasedThenStarted (AF-01)', () async {
+      final rig = _rig();
+
+      await rig.controller.start();
+      expect((rig.state as StartNeedsPassword).saveFirst, isTrue);
+      await rig.controller.submitPassword(
+        name: 'Ana',
+        password: 'correct horse',
+      );
+
+      expect(rig.state, isA<StartDone>());
+      expect(
+        rig.events.where(
+          (e) =>
+              e.startsWith('core.') ||
+              e.startsWith('save:') ||
+              e == 'key.write',
+        ),
+        [
+          'core.open',
+          'core.exists',
+          'core.unlock',
+          'core.export',
+          'save:1',
+          'core.erase',
+          'key.write',
+          'core.replicaStart',
+          'core.close',
+        ],
+      );
+      expect(await rig.data.settled, {serverSubject});
+      expect(
+        rig.states.whereType<StartWorking>().map((s) => s.step),
+        contains(StartStep.savingDeviceData),
+      );
+    });
 
     test('GivenWebSave_WhenConfirmed_ThenSettledAndStarted', () async {
       final rig = _rig(saveUnconfirmed: true);
@@ -435,25 +432,28 @@ void main() {
       expect(await rig.data.settled, {serverSubject});
     });
 
-    test('GivenSaveCancelled_WhenStarted_ThenNothingChangedAndNoKey', () async {
-      final rig = _rig();
-      rig.data.saver.closes = true;
+    test(
+      'GivenSaveCancelled_WhenStarted_ThenNothingChangedAndNoKey (AF-01)',
+      () async {
+        final rig = _rig();
+        rig.data.saver.closes = true;
 
-      await rig.controller.start();
-      await rig.controller.submitPassword(
-        name: 'Ana',
-        password: 'correct horse',
-      );
+        await rig.controller.start();
+        await rig.controller.submitPassword(
+          name: 'Ana',
+          password: 'correct horse',
+        );
 
-      expect(rig.state, isA<StartNothingChanged>());
-      expect(rig.keys.value, isNull);
-      expect(rig.events, isNot(contains('core.erase')));
-      expect(rig.events, isNot(contains('key.write')));
-      expect(rig.data.core.accountExists, isTrue);
-      expect(rig.data.core.openSessions, 0);
-      expect(await rig.data.settled, isEmpty);
-      expect(rig.instance.localCopy, isNull);
-    });
+        expect(rig.state, isA<StartNothingChanged>());
+        expect(rig.keys.value, isNull);
+        expect(rig.events, isNot(contains('core.erase')));
+        expect(rig.events, isNot(contains('key.write')));
+        expect(rig.data.core.accountExists, isTrue);
+        expect(rig.data.core.openSessions, 0);
+        expect(await rig.data.settled, isEmpty);
+        expect(rig.instance.localCopy, isNull);
+      },
+    );
 
     test(
       'GivenWrongPassword_WhenSubmitted_ThenAskedAgainWithCoreWords',
@@ -475,7 +475,7 @@ void main() {
     );
 
     test(
-      'GivenDownloadFails_WhenStarted_ThenServerOnlyAndKeyCleared',
+      'GivenDownloadFails_WhenStarted_ThenServerOnlyAndKeyCleared (AF-02)',
       () async {
         final rig = _rig();
         rig.data.core.accountExists = false;
@@ -501,7 +501,8 @@ void main() {
     );
 
     test(
-      'GivenImportFails_WhenStarted_ThenServerOnlyKeyClearedAndStartableAgain',
+      'GivenImportFails_WhenStarted_ThenServerOnlyKeyClearedAndStartableAgain '
+      '(AF-02)',
       () async {
         final rig = _rig(realCoreSession: true);
         // A start that fails is undone with its job: its poll answers 404.
@@ -685,7 +686,7 @@ void main() {
       },
     );
 
-    test('GivenNotEligible_WhenStarted_ThenNothingTouched', () async {
+    test('GivenNotEligible_WhenStarted_ThenNothingTouched (AF-03)', () async {
       final rig = _rig();
       rig.offer = const ServerOffer(paymentsEnabled: true, plans: []);
 
@@ -699,7 +700,7 @@ void main() {
     });
 
     test(
-      'GivenOtherTabHoldsCore_WhenStarted_ThenOpenElsewhereReason',
+      'GivenOtherTabHoldsCore_WhenStarted_ThenOpenElsewhereReason (AF-04)',
       () async {
         final rig = _rig();
         rig.data.core.openRefusal = const Failure(
@@ -715,6 +716,55 @@ void main() {
         expect(failed.failure.message, 'Fortuna is open in another tab.');
         expect(rig.keys.value, isNull);
         expect(rig.events.where((e) => e.startsWith('serverDio:')), isEmpty);
+      },
+    );
+
+    test('GivenLeftOverCopyStillBeingMade_WhenStarted_ThenKeyKeptAndOutcome'
+        'Unknown', () async {
+      final rig = _rig();
+      rig.data.core
+        ..accountExists = false
+        ..copyKey = 'k1'
+        ..copy = const ReplicaState(
+          serverAddress: instanceAddress,
+          subject: serverSubject,
+          cursor: '',
+          pending: 0,
+          conflicts: 0,
+          missingAttachments: 0,
+          ready: false,
+        );
+      rig.keys.value = 'k1';
+
+      await rig.controller.start();
+
+      final failed = rig.state as StartFailed;
+      expect(failed.failure.code, importOutcomeUnknownCode);
+      expect(failed.failure.message, copyStartNotFinished);
+      expect(rig.keys.value, 'k1');
+      expect(rig.instance.localCopy, isNull, reason: 'not adopted');
+      expect(rig.data.core.starts, isEmpty);
+      expect(rig.data.core.openSessions, 0);
+    });
+
+    test(
+      'GivenPasswordAsked_WhenSessionChanges_ThenCancelledAndCoreLetGo',
+      () async {
+        final rig = _rig();
+        await rig.controller.start();
+        expect(rig.state, isA<StartNeedsPassword>());
+        expect(rig.data.core.openSessions, 1);
+
+        rig.data.becomeSession(const SignedOut());
+        await pumpEventQueue();
+
+        expect(rig.state, isA<StartIdle>());
+        expect(rig.data.core.openSessions, 0);
+        await rig.controller.submitPassword(
+          name: 'Ana',
+          password: 'correct horse',
+        );
+        expect(rig.events, isNot(contains('core.erase')));
       },
     );
 
@@ -784,8 +834,8 @@ void main() {
         'serverDio:export',
         'serverDio:read',
         'serverDio:download',
-        'state',
         'marker:refresh',
+        'state',
         'end keep:false',
         'core:fortuna_replica_start',
         'core:fortuna_api_me_data_import_by_job_id_get',
@@ -868,6 +918,142 @@ void main() {
       expect(rig.instance.localCopy, _copyMarker);
     });
 
+    test('GivenWriteAfterTheLastCheck_WhenRefreshed_ThenNothingEndedAndEntry'
+        'StillPending (A43)', () async {
+      final rig = _refreshRig();
+      await rig.holdCopy();
+      // A write the core takes while the refresh marks the copy: the gate
+      // closes only at beginRefresh, so it must be checked for after it.
+      rig.container.listen(
+        instanceConfigProvider.select((i) => i.localCopy?.ending),
+        (_, ending) {
+          if (ending == LocalCopyEnding.refresh &&
+              !rig.container
+                  .read(localCopyAccessProvider.notifier)
+                  .refreshing) {
+            rig.replica.write();
+          }
+        },
+      );
+
+      final refreshed = await rig.controller.refresh();
+
+      expect((refreshed as Failure<void>).code, 'outbox-not-empty');
+      expect(rig.replica.ends, isEmpty, reason: 'nothing erased');
+      expect(rig.replica.pending, hasLength(1));
+      expect(rig.core.sent('fortuna_replica_start'), isEmpty);
+      expect(rig.access, isA<CopyAccessOpen>(), reason: 'reopened');
+      expect(rig.instance.localCopy, _copyMarker, reason: 'ending cleared');
+    });
+
+    test(
+      'GivenEndFails_WhenRefreshed_ThenCopyReopenedAndEndingCleared',
+      () async {
+        final rig = _refreshRig();
+        await rig.holdCopy();
+        rig.replica.endFailure = const Failure(
+          message: 'The core could not end the copy.',
+          kind: FailureKind.serverError,
+        );
+
+        final refreshed = await rig.controller.refresh();
+
+        expect((refreshed as Failure<void>).message, freshCopyNotTaken);
+        expect(rig.core.sent('fortuna_replica_start'), isEmpty);
+        expect(rig.access, isA<CopyAccessOpen>());
+        expect(rig.instance.localCopy, _copyMarker);
+        expect(rig.keys.value, 'k1');
+      },
+    );
+
+    test('GivenFreshStartOutcomeUnknownAndCopyNotReady_WhenRefreshed_Then'
+        'EndingKeptAndReported', () async {
+      final rig = _refreshRig();
+      await rig.holdCopy();
+      rig.core.polls.add(const CoreResponse(status: 200, body: '{nope'));
+      rig.replica.ready = false;
+
+      final refreshed = await rig.controller.refresh();
+
+      expect((refreshed as Failure<void>).code, importOutcomeUnknownCode);
+      expect(refreshed.message, startsWith(freshCopyOutcomeUnknown));
+      expect(refreshed.message, isNot(contains('safe on the server')));
+      expect(
+        rig.instance.localCopy,
+        _copyMarker.withEnding(LocalCopyEnding.refresh),
+      );
+      expect(rig.keys.value, 'k1');
+    });
+
+    test(
+      'GivenFreshStartOutcomeUnknownButCopyReady_WhenRefreshed_ThenDone',
+      () async {
+        final rig = _refreshRig();
+        await rig.holdCopy();
+        rig.core.polls.add(const CoreResponse(status: 200, body: '{nope'));
+
+        final refreshed = await rig.controller.refresh();
+
+        expect(refreshed, isA<Success<void>>());
+        expect(rig.instance.localCopy, _copyMarker);
+      },
+    );
+
+    test(
+      'GivenSessionNotVerified_WhenRefreshed_ThenNothingTouched (FR-SE-36)',
+      () async {
+        final rig = _refreshRig();
+        await rig.holdCopy();
+        rig.data.becomeSession(
+          serverSession.copyWith(server: ServerSession.unverified),
+        );
+
+        final refreshed = await rig.controller.refresh();
+
+        expect((refreshed as Failure<void>).message, freshCopyNeedsSignIn);
+        expect(rig.events.where((e) => !e.startsWith('signedIn:')), isEmpty);
+        expect(rig.instance.localCopy, _copyMarker);
+      },
+    );
+
+    test(
+      'GivenAnotherAccountSignedIn_WhenRefreshed_ThenNothingTouched (BR-49)',
+      () async {
+        final rig = _refreshRig();
+        await rig.holdCopy();
+        rig.data.becomeSession(
+          const SignedIn(
+            role: Role.accountOwner,
+            mode: AppMode.connected,
+            subjectReference: 'someone-else',
+          ),
+        );
+
+        final refreshed = await rig.controller.refresh();
+
+        expect((refreshed as Failure<void>).message, freshCopyNeedsSignIn);
+        expect(rig.events.where((e) => !e.startsWith('signedIn:')), isEmpty);
+      },
+    );
+
+    test(
+      'GivenSessionEndsDuringDownload_WhenRefreshed_ThenNothingEnded',
+      () async {
+        final rig = _refreshRig();
+        await rig.holdCopy();
+        rig.server.onDownload = () => rig.data.becomeSession(
+          serverSession.copyWith(server: ServerSession.ended),
+        );
+
+        final refreshed = await rig.controller.refresh();
+
+        expect((refreshed as Failure<void>).message, freshCopyNeedsSignIn);
+        expect(rig.replica.ends, isEmpty);
+        expect(rig.access, isA<CopyAccessOpen>());
+        expect(rig.instance.localCopy, _copyMarker);
+      },
+    );
+
     test(
       'GivenPendingEntries_WhenRefreshed_ThenOutboxNotEmptyAndNothingAsked',
       () async {
@@ -919,7 +1105,7 @@ void main() {
         final refreshed = await rig.controller.refresh();
 
         expect((refreshed as Failure<void>).code, importFailedCode);
-        expect(refreshed.message, contains('server'));
+        expect(refreshed.message, startsWith(freshCopyFailed));
         expect(
           rig.instance.localCopy,
           _copyMarker.withEnding(LocalCopyEnding.refresh),
@@ -933,7 +1119,8 @@ void main() {
 
   group('Starting where the device keeps a copy (UC-60 AF-05)', () {
     test(
-      'GivenKeepCopyAndEmptyCore_WhenSignedInEligible_ThenStartedAutomatically',
+      'GivenKeepCopyAndEmptyCore_WhenSignedInEligible_ThenStartedAutomatically '
+      '(UC-60 AF-05)',
       () async {
         final rig = _rig();
         rig.data.core.accountExists = false;
@@ -949,19 +1136,45 @@ void main() {
       },
     );
 
-    test('GivenKeepCopyAndCoreHoldsData_WhenSignedIn_ThenNotStarted', () async {
-      final rig = _rig();
-      await rig.container
-          .read(deviceModeProvider.notifier)
-          .choose(DeviceMode.keepCopy);
+    test(
+      'GivenKeepCopyAndCoreHoldsData_WhenSignedIn_ThenNotStarted (UC-60 AF-05)',
+      () async {
+        final rig = _rig();
+        await rig.container
+            .read(deviceModeProvider.notifier)
+            .choose(DeviceMode.keepCopy);
 
-      await rig.controller.startIfChosen();
+        await rig.controller.startIfChosen();
 
-      expect(rig.state, isA<StartIdle>());
-      expect(rig.data.core.starts, isEmpty);
-      expect(rig.keys.value, isNull);
-      expect(rig.data.core.openSessions, 0);
-    });
+        expect(rig.state, isA<StartIdle>());
+        expect(rig.data.core.starts, isEmpty);
+        expect(rig.keys.value, isNull);
+        expect(rig.data.core.openSessions, 0);
+      },
+    );
+
+    test(
+      'GivenTwoCallsAtOnce_WhenStartIfChosen_ThenOneCheckAndOneStart',
+      () async {
+        final rig = _rig();
+        rig.data.core
+          ..accountExists = false
+          ..oneSessionAtATime = true;
+        await rig.container
+            .read(deviceModeProvider.notifier)
+            .choose(DeviceMode.keepCopy);
+
+        await Future.wait([
+          rig.controller.startIfChosen(),
+          rig.controller.startIfChosen(),
+        ]);
+
+        expect(rig.state, isA<StartDone>());
+        expect(rig.data.core.opens, 2, reason: 'one check, one start');
+        expect(rig.events, isNot(contains('core.open refused')));
+        expect(rig.data.core.starts, hasLength(1));
+      },
+    );
 
     test('GivenServerOnly_WhenSignedIn_ThenNotStarted', () async {
       final rig = _rig();

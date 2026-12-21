@@ -42,6 +42,10 @@ class _ScriptedCore implements CoreDispatcher, AbandonableCoreDispatcher {
   CoreResponse? replicaStartAnswer;
   CoreResponse? replicaOpenAnswer;
   CoreResponse? erasureAnswer;
+
+  /// The copy's cursor, as `GET /api/replica` answers it: `null` while the
+  /// start's import runs.
+  String? replicaCursor = 'c1';
   int exportReads = 0;
   int importReads = 0;
   bool disposed = false;
@@ -106,8 +110,9 @@ class _ScriptedCore implements CoreDispatcher, AbandonableCoreDispatcher {
               }),
             );
       case 'fortuna_api_me_erasure_post':
+        // Synchronous in the core: the account is erased when it answers.
         return erasureAnswer ??
-            CoreResponse(status: 202, body: _envelope({'jobId': 'x1'}));
+            CoreResponse(status: 200, body: _envelope({'erased': true}));
       case 'fortuna_replica_start':
         return replicaStartAnswer ??
             CoreResponse(
@@ -129,7 +134,7 @@ class _ScriptedCore implements CoreDispatcher, AbandonableCoreDispatcher {
           body: _envelope({
             'serverAddress': instanceAddress,
             'subject': serverSubject,
-            'cursor': 'c1',
+            'cursor': replicaCursor,
             'pending': 0,
             'conflicts': 0,
             'missingAttachments': 0,
@@ -588,6 +593,23 @@ void main() {
       expect(state, 'fortuna_replica_state');
       expect(read['token'], 'open-token');
     });
+
+    test(
+      'GivenStartStillImporting_WhenReplicaOpened_ThenCopyNotReady',
+      () async {
+        final (rig, core) = _rig();
+        core.replicaCursor = null;
+        final session = await _open(rig);
+        addTearDown(session.close);
+
+        final opened = await session.openReplica('a2V5');
+
+        expect((opened as Success<ReplicaState>).value.ready, isFalse);
+        core.replicaCursor = 'c1';
+        final again = await session.openReplica('a2V5');
+        expect((again as Success<ReplicaState>).value.ready, isTrue);
+      },
+    );
 
     test('GivenNoCopyInCore_WhenReplicaOpened_ThenNotAReplica', () async {
       final (rig, core) = _rig();

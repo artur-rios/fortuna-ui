@@ -21,6 +21,7 @@ class ReplicaState {
     required this.conflicts,
     required this.missingAttachments,
     this.toRefresh = const [],
+    this.ready = true,
   });
 
   factory ReplicaState.fromJson(Map<String, Object?> json) => ReplicaState(
@@ -31,6 +32,9 @@ class ReplicaState {
     conflicts: (json['conflicts'] as num?)?.toInt() ?? 0,
     missingAttachments: (json['missingAttachments'] as num?)?.toInt() ?? 0,
     toRefresh: [...?(json['toRefresh'] as List?)?.cast<String>()],
+    // The core's start writes the copy without a cursor; completing it sets
+    // the archive's `syncCursor`.
+    ready: json['cursor'] != null,
   );
 
   final String serverAddress;
@@ -42,6 +46,10 @@ class ReplicaState {
 
   /// Ids a `refuse` answered that no `records` call has applied yet.
   final List<String> toRefresh;
+
+  /// Whether the copy's start has completed: until it has, the core answers
+  /// without a cursor (and `replica/open` already opens it).
+  final bool ready;
 }
 
 /// The file of an outbox entry that uploads one.

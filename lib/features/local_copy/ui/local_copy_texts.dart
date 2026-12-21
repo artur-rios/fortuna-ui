@@ -6,3 +6,34 @@ library;
 const signInHeldByCopy =
     "This device keeps another account's copy. Your sign-in is held until "
     'you choose what happens to that copy.';
+
+/// A fresh copy that failed after the old copy was cleared. Only taken with
+/// an empty outbox, so every change made on the device had reached the
+/// server.
+const freshCopyFailed =
+    "This device's copy was cleared to take a fresh one, and the fresh copy "
+    'could not be made. Your data is safe on the server: every change made '
+    'here had reached it.';
+
+/// A fresh copy whose making could not be followed to its end: it may be
+/// there.
+const freshCopyOutcomeUnknown =
+    "This device's copy was cleared to take a fresh one, and Fortuna could "
+    'not learn whether the fresh copy was made. It is checked again when the '
+    'copy next opens.';
+
+/// A fresh copy not taken, with the old copy untouched.
+const freshCopyNotTaken =
+    "A fresh copy of your data could not be taken. This device's copy is as "
+    'it was.';
+
+/// A fresh copy asked for without the copy's account verified by the server.
+const freshCopyNeedsSignIn =
+    'Taking a fresh copy needs you signed in on the server, as the account '
+    "this device's copy belongs to. Nothing was changed.";
+
+/// A copy found from an earlier start whose import has not finished, or
+/// whose end is not known.
+const copyStartNotFinished =
+    "This device's copy is still being made, or its making was interrupted. "
+    'Fortuna does not know yet whether it finished; try again in a moment.';

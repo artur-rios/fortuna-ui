@@ -239,6 +239,9 @@ class FakeReplica implements ReplicaRepository {
     }
   }
 
+  /// Whether the copy's start has completed (`cursor` not null).
+  bool ready = true;
+
   @override
   Future<Result<ReplicaState>> state() async {
     if (!reachable) return _unreachable();
@@ -252,6 +255,7 @@ class FakeReplica implements ReplicaRepository {
         conflicts: conflictList.length,
         missingAttachments: missing.length,
         toRefresh: toRefresh.toList(),
+        ready: ready,
       ),
     );
   }
@@ -537,9 +541,17 @@ class FakeReplica implements ReplicaRepository {
   /// How each `end` asked to end the copy, in order.
   final List<bool> ends = [];
 
+  /// What the next `end` answers instead of ending, when set.
+  Failure<void>? endFailure;
+
   @override
   Future<Result<void>> end({required bool keep}) async {
     if (!reachable) return _unreachable();
+    final refused = endFailure;
+    if (refused != null) {
+      log.add('end refused');
+      return refused;
+    }
     log.add('end keep:$keep');
     ends.add(keep);
     return const Success(null);
