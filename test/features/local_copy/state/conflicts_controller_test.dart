@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
@@ -543,6 +545,78 @@ void main() {
         expect(rig.replica.conflictList, isEmpty);
       });
     }
+
+    test('GivenACycleRunning_WhenRedoAccepted_ThenSentAtOnceAndSettled'
+        'AfterTheCycleNotHeld (I2)', () async {
+      final rig = _Rig();
+      rig.serverHas(_a, 7);
+      final held = rig.conflict(
+        route: '/api/transactions/$_a',
+        baseVersions: const {_a: 3},
+      );
+      rig.serverRepo.answers[held.entry.sequence] = [
+        const SendSettled(SettleHeaders(versions: {_a: 8})),
+      ];
+      // A cycle holds the lock: it may pull the records the Redo settles.
+      final cycle = Completer<void>();
+      final running = rig.sync.serially(() async {
+        rig.replica.log.add('cycle running');
+        await cycle.future;
+        rig.replica.log.add('cycle ended');
+      });
+      await pumpEventQueue();
+
+      final redone = rig.controller.redo(await rig.listed(held));
+      await pumpEventQueue();
+      // The send is never under the lock; the settle's read and write are.
+      expect(rig.rig.only(['send', 'records', 'conflictSettle']), [
+        'records 1',
+        'send ${held.entry.sequence}',
+      ]);
+
+      cycle.complete();
+      await running;
+      expect(await redone, isNull);
+
+      final order = rig.rig.only(['cycle ended', 'records', 'conflictSettle']);
+      expect(order, [
+        'records 1',
+        'cycle ended',
+        'records 1',
+        'conflictSettle ${held.id}',
+      ]);
+      expect(rig.sync.held, isFalse, reason: 'cycles go on afterwards');
+    });
+
+    test('GivenACycleRunning_WhenRedoAcceptedAndTheSettleFails_ThenThe'
+        'FallbackDiscardWaitsForTheCycle (I2)', () async {
+      final rig = _Rig();
+      final held = rig.conflict(method: 'POST', route: '/api/transactions');
+      rig.replica.conflictSettleFailures.add(
+        failure(FailureKind.invalidInput, message: 'A record was refused.'),
+      );
+      final cycle = Completer<void>();
+      final running = rig.sync.serially(() async {
+        await cycle.future;
+        rig.replica.log.add('cycle ended');
+      });
+      await pumpEventQueue();
+
+      final redone = rig.controller.redo(await rig.listed(held));
+      await pumpEventQueue();
+      expect(rig.rig.only(['conflictSettle', 'discard']), isEmpty);
+
+      cycle.complete();
+      await running;
+      expect(await redone, isNull);
+
+      expect(rig.rig.only(['cycle ended', 'conflictSettle', 'discard']), [
+        'cycle ended',
+        'conflictSettle ${held.id} failed',
+        'discard ${held.id}',
+      ]);
+      expect(rig.sync.held, isFalse);
+    });
 
     test('GivenCoreRefusesTheSettlement_WhenRedoAccepted_ThenDiscardedAs'
         'Before', () async {

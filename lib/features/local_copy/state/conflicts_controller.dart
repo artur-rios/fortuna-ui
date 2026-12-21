@@ -19,14 +19,17 @@
 /// too, so a copy waiting in `freshCopyNeeded` moves on once the last
 /// conflict is gone (A44).
 ///
-/// Neither runs under the sync controller's lock: they write only the
-/// conflict rows and, for a settled Redo, the records it names, which a
-/// cycle never reads to send, and a cycle writes a conflict row only to add
-/// one (a refusal) or to rewrite a superseded id in it (a settle). A Redo
-/// that sent the row as it was before such a rewrite names an id the server
-/// never took, so it is refused, and the refusal keeps the rewritten row for
-/// the next Redo. Waiting for a cycle (attachment downloads included) would
-/// only hold the user back.
+/// A Redo's send never runs under the sync controller's lock: waiting for a
+/// cycle (attachment downloads included) would only hold the user back. A
+/// Redo that sent the row as it was before a cycle rewrote a superseded id
+/// in it names an id the server never took, so it is refused, and the
+/// refusal keeps the rewritten row for the next Redo. What follows an
+/// accepted Redo does run under the lock, with nothing held afterwards
+/// (`SyncController.serially`): reading its records and settling them, or
+/// discarding the conflict. The settle applies the records as read and
+/// rewrites superseded ids in pending entries, so a cycle must not pull
+/// newer bodies or send one of those entries in between. Discard, which
+/// removes only the conflict row, runs outside the lock.
 ///
 /// A conflict's `dependsOn` may name a change no longer listed, once that
 /// one was redone or discarded: it is satisfied, and nothing waits on it.
@@ -222,7 +225,31 @@ class ConflictsController extends AsyncNotifier<List<ReplicaConflict>> {
   /// name are read and settled into the core with the conflict (A53). When
   /// the read or the settle fails, the conflict is discarded instead, as
   /// before, and a cycle brings in what it changed through the feed.
+  ///
+  /// The read and the settle (or the discard) run under the sync lock, with
+  /// nothing held afterwards ([SyncController.serially]): the settle applies
+  /// the records as read, so a cycle's pull between the two would be
+  /// overwritten by an older body, and its rewrite of superseded ids could
+  /// meet a cycle sending a pending entry that names one.
   Future<String?> _settled(
+    ReplicaRepository replica,
+    ReplicaConflict conflict,
+    SettleHeaders headers,
+  ) async {
+    final failure = await ref
+        .read(syncControllerProvider.notifier)
+        .serially(() => _settleOrDiscard(replica, conflict, headers));
+    await _reload();
+    if (failure != null) return failure;
+    _accepted.remove(conflict.id);
+    _requestCycle();
+    return null;
+  }
+
+  /// Under the sync lock: what the conflict settle needs is read and
+  /// settled, or the conflict discarded. Answers why the discard failed,
+  /// or null.
+  Future<String?> _settleOrDiscard(
     ReplicaRepository replica,
     ReplicaConflict conflict,
     SettleHeaders headers,
@@ -248,20 +275,15 @@ class ConflictsController extends AsyncNotifier<List<ReplicaConflict>> {
       case SettlementUnreadable():
         fallback = 'the server answered records that could not be read';
     }
-    if (fallback != null) {
-      _log(
-        'The Redo of conflict ${conflict.id} was accepted, but $fallback: '
-        'discarding it for the feed to bring back.',
-      );
-      final discarded = await replica.discard(conflict.id);
-      await _reload();
-      if (discarded case Failure<void>(:final message)) return message;
-    } else {
-      await _reload();
-    }
-    _accepted.remove(conflict.id);
-    _requestCycle();
-    return null;
+    if (fallback == null) return null;
+    _log(
+      'The Redo of conflict ${conflict.id} was accepted, but $fallback: '
+      'discarding it for the feed to bring back.',
+    );
+    return switch (await replica.discard(conflict.id)) {
+      Failure<void>(:final message) => message,
+      Success<void>() => null,
+    };
   }
 
   /// A failure's kind and code, for a log line: never its message, which
