@@ -62,11 +62,7 @@ the web files the same way for the image. The `Release Windows` workflow builds
 
 Change `CORE_VERSION` together with the vendored header when the core changes,
 to a commit on fortuna-api's `develop` (or a tag) that holds every core change
-the application relies on. Until fortuna-api #350 (the local copy follow-ups:
-`outboxTail`, `end`'s `discardPending`, `forget` and `conflict_settle`) is
-merged, it names that pull request's head commit, since no commit on `develop`
-holds those changes yet; once it is merged, it is re-pinned to the merge commit
-on `develop`.
+the application relies on.
 
 The replica routes (`/api/replica/...`) are core-only and the generator does not
 read them from the header, so they are listed by hand in
