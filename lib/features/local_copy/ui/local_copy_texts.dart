@@ -420,14 +420,7 @@ const discardLostCopyWarning =
     "Changes made on this device that haven't reached the server can't be "
     'recovered: they are lost with the copy.';
 
-/// A69: a start refused because the core still holds a copy that can no
-/// longer be opened (`core-not-empty` after a discard).
-const coreHoldsLostCopyText =
-    'This device still holds an earlier copy that can no longer be opened, '
-    "so a new copy can't be taken here yet. This device works on the server "
-    'only.';
-
-/// A69: discarding the copy whose key is lost failed (storage).
+/// A69: discarding the copy whose key is lost failed (the core refused, or storage).
 const copyNotDiscarded = "This device's copy could not be discarded.";
 
 /// Dismisses an outcome shown (M7).

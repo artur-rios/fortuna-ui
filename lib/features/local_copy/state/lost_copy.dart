@@ -2,9 +2,10 @@
 /// it, and the device key that opens it is gone (Android restores the
 /// preferences from a backup, never the keystore).
 ///
-/// Only the marker and the key go: the copy can't be opened to be ended,
-/// so the core keeps it, unreadable, until the core can discard it on its
-/// own. A later start on this device then answers `core-not-empty`.
+/// The core forgets the copy (`replica.forget()`, which needs no token),
+/// and then the marker and the key go. `not-a-replica` counts as done;
+/// any other refusal keeps the marker, so the copy is offered again. A
+/// later start on this device finds the core empty.
 library;
 
 import 'package:flutter/foundation.dart';
@@ -12,7 +13,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/config/instance_config.dart';
 import '../../../core/network/local_copy_access.dart';
+import '../../../core/result/result.dart';
 import '../../../core/storage/device_key_store.dart';
+import '../../billing/data/local_core_session.dart' show notAReplicaCode;
+import '../data/replica_providers.dart';
 import 'sync_controller.dart';
 
 final lostCopyProvider = Provider<LostCopy>(LostCopy.new);
@@ -40,6 +44,12 @@ class LostCopy {
     return _ref.read(syncControllerProvider.notifier).exclusive(() async {
       try {
         if (_ref.read(localCopyAccessProvider) is! CopyAccessKeyLost) {
+          return false;
+        }
+        // The core first: a marker dropped before it would leave a copy
+        // that nothing on this device can name or erase.
+        final forgotten = await _ref.read(replicaRepositoryProvider).forget();
+        if (forgotten case Failure(:final code) when code != notAReplicaCode) {
           return false;
         }
         await keys.clear();

@@ -101,13 +101,16 @@ class _Replica extends FakeReplica {
   bool stateReadable = true;
 
   @override
-  Future<Result<void>> end({required bool keep}) async {
+  Future<Result<void>> end({
+    required bool keep,
+    bool discardPending = false,
+  }) async {
     onEnd?.call();
     final held = holdEnd;
     if (held != null) await held.future;
     final thrown = endThrows;
     if (thrown != null) throw thrown;
-    final answer = await super.end(keep: keep);
+    final answer = await super.end(keep: keep, discardPending: discardPending);
     if (answer is Success) endedCopy = true;
     if (throwAfterEnding) {
       throwAfterEnding = false;
@@ -339,6 +342,7 @@ void main() {
             'drain (A54)',
       );
       expect(rig.replica.ends, [false]);
+      expect(rig.replica.discards, [true], reason: 'the user confirmed (A57)');
       expect(rig.keys.value, isNull, reason: 'the device key is cleared');
       expect(rig.instance.localCopy, isNull);
       expect(rig.instance.holdsLocalCopy, isFalse);

@@ -47,7 +47,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   keeps the copy. Turning the copy off returns the device to *Server only* once every change has been sent or settled
   (conflicts included), and erasing the account erases the device's copy too. A copy that needs a fresh start takes
   one from the server, but only once every change has been sent or settled. A copy whose key is lost from the device
-  can be discarded, so the device works on the server again.
+  can be discarded, so the device works on the server again, and the copy is erased from the device with it. A change
+  made in another tab while the sign-out question is open is always noticed, and the question asked again.
 
 ### Fixed
 

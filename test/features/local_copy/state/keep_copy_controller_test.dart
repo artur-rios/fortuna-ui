@@ -326,13 +326,16 @@ class _Replica extends FakeReplica {
   bool unreadableAfterThrow = false;
 
   @override
-  Future<Result<void>> end({required bool keep}) async {
+  Future<Result<void>> end({
+    required bool keep,
+    bool discardPending = false,
+  }) async {
     if (throwBeforeEnding) {
       throwBeforeEnding = false;
       if (unreadableAfterThrow) stateReadable = false;
       throw StateError('the core stopped');
     }
-    final answer = await super.end(keep: keep);
+    final answer = await super.end(keep: keep, discardPending: discardPending);
     if (answer is Success) core.replica = false;
     if (throwAfterEnding) {
       throwAfterEnding = false;
@@ -1739,6 +1742,60 @@ void main() {
       expect(rig.replica.ends, isEmpty, reason: "the copy can't be opened");
       expect(await rig.deviceMode, DeviceMode.keepCopy);
     });
+
+    test('GivenKeyLost_WhenDiscarded_ThenCoreForgetsBeforeMarkerAndKeyGo '
+        '(A69)', () async {
+      final rig = await started(null, pending: 1);
+      rig.device.keys.value = null;
+      rig.access.reset();
+      await rig.access.open();
+
+      await rig.container.read(lostCopyProvider).discard();
+
+      expect(rig.replica.forgets, 1);
+      final log = rig.replica.log;
+      expect(log, contains('forget'));
+      expect(log.indexOf('forget'), lessThan(log.indexOf('marker:none')));
+    });
+
+    test('GivenCoreHoldsNoCopy_WhenDiscarded_ThenNotAReplicaCountsAsDone '
+        '(A69)', () async {
+      final rig = await started(null, pending: 1);
+      rig.device.keys.value = null;
+      rig.access.reset();
+      await rig.access.open();
+      rig.replica.forgetFailure = const Failure(
+        message: 'Not a replica.',
+        kind: FailureKind.conflict,
+        code: 'not-a-replica',
+      );
+
+      final discarded = await rig.container.read(lostCopyProvider).discard();
+
+      expect(discarded, isTrue);
+      expect(rig.instance.localCopy, isNull);
+      expect(rig.device.keys.value, isNull);
+    });
+
+    test(
+      'GivenForgetRefused_WhenDiscarded_ThenMarkerAndKeyKept (A69)',
+      () async {
+        final rig = await started(null, pending: 1);
+        rig.device.keys.value = null;
+        rig.access.reset();
+        await rig.access.open();
+        rig.replica.forgetFailure = const Failure(
+          message: 'This core is busy.',
+          kind: FailureKind.conflict,
+          code: 'core-not-empty',
+        );
+
+        final discarded = await rig.container.read(lostCopyProvider).discard();
+
+        expect(discarded, isFalse);
+        expect(rig.instance.localCopy, _marker, reason: 'still offered again');
+      },
+    );
 
     test(
       'GivenCopyOpens_WhenDiscardAsked_ThenNothingDropped (C2, A69)',

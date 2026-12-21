@@ -411,6 +411,7 @@ void main() {
       expect(rig.container.read(instanceConfigProvider).localCopy, isNull);
       expect(rig.keys.value, isNull);
       expect(rig.replica.ends, isEmpty);
+      expect(rig.replica.forgets, 1);
       expect(rig.session, isA<SignedOut>());
     });
   });
@@ -947,6 +948,43 @@ void main() {
       expect((rig.state as CopySignOutAsk).unsent, 1);
       await rig.expectCopyKept();
       expect(rig.session, isA<SignedIn>());
+    });
+
+    test('GivenWriteInAnotherTab_WhenSaving_ThenAskedAgainByTheTail '
+        '(UC-60 AF-03, A56, A57)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.deviceWrite();
+      await rig.controller.begin();
+      // Another tab's write is never signalled here: one change reached the
+      // server and one was made, the count stays 1, and only the outbox's
+      // tail has moved.
+      rig.exportCore.onExport = () => scheduleMicrotask(() {
+        rig.replica.pending.removeAt(0);
+        rig.replica.write();
+      });
+
+      await rig.controller.saveAndSignOut();
+
+      final asked = rig.state as CopySignOutAsk;
+      expect(asked.unsent, 1);
+      expect(asked.reason, changedSinceAsked);
+      await rig.expectCopyKept();
+      expect(rig.session, isA<SignedIn>());
+    });
+
+    test('GivenConfirmedLoss_WhenErased_ThenEndedDiscardingPending '
+        '(UC-60 AF-03, A57)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.deviceWrite();
+      await rig.controller.begin();
+
+      await rig.controller.saveAndSignOut();
+
+      await rig.expectCopyErased();
+      expect(rig.replica.ends, [false]);
+      expect(rig.replica.discards, [true]);
     });
 
     test('GivenChangeSentAfterTheQuestion_WhenSaving_ThenErased '

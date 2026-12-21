@@ -646,25 +646,6 @@ void main() {
       },
     );
 
-    test('GivenCoreHoldsALostCopy_WhenStarted_ThenFailedSaidPlainly '
-        '(C2, A69)', () async {
-      final rig = _rig();
-      rig.data.core
-        ..accountExists = false
-        ..startResult = const Failure(
-          message: 'This core already holds data.',
-          kind: FailureKind.conflict,
-          code: coreNotEmptyCode,
-        );
-
-      await rig.controller.start();
-
-      final failed = rig.state as StartFailed;
-      expect(failed.failure.code, coreNotEmptyCode);
-      expect(failed.failure.message, coreHoldsLostCopyText);
-      expect(rig.keys.value, isNull);
-    });
-
     test('GivenKeyWithoutMarker_WhenStarted_ThenOpenedFirstAndClearedOnlyWhen'
         'NotAReplica', () async {
       final rig = _rig();
@@ -1121,6 +1102,9 @@ void main() {
         'marker:set',
       ]);
       expect(rig.replica.ends, [false]);
+      expect(rig.replica.discards, [
+        false,
+      ], reason: 'a fresh copy never discards');
       final body = _startBody(rig.core);
       expect(body['deviceKey'], 'k1', reason: 'the key the copy has');
       expect(body['serverAddress'], instanceAddress);
@@ -1387,6 +1371,25 @@ void main() {
         expect(rig.instance.localCopy, _copyMarker);
       },
     );
+
+    test('GivenWriteAfterTheStateRead_WhenEndRefused_ThenOutboxNotEmptyAnd'
+        'CopyKept (A57)', () async {
+      final rig = _refreshRig();
+      await rig.holdCopy();
+      // The core's guard: a write landed after the state said empty.
+      rig.replica.endFailure = const Failure(
+        message: 'Pending changes.',
+        kind: FailureKind.conflict,
+        code: 'outbox-not-empty',
+      );
+
+      final refreshed = await rig.controller.refresh();
+
+      expect((refreshed as Failure<void>).code, 'outbox-not-empty');
+      expect(rig.replica.ends, isEmpty);
+      expect(rig.core.sent('fortuna_replica_start'), isEmpty);
+      expect(rig.access, isA<CopyAccessOpen>());
+    });
 
     test(
       'GivenEndFails_WhenRefreshed_ThenCopyReopenedAndEndingCleared',

@@ -228,12 +228,12 @@ void main() {
     });
 
     test('GivenVendoredHeader_WhenReplicaRoutesRead_'
-        'ThenFourteenSymbolsDeclaredAndNoneGenerated', () {
+        'ThenFifteenSymbolsDeclaredAndNoneGenerated', () {
       final header = File('native/include/fortuna_core.h').readAsStringSync();
       final symbols = replicaRoutes.map((route) => route.symbol).toList();
 
-      expect(symbols, hasLength(14));
-      expect(symbols.toSet(), hasLength(14));
+      expect(symbols, hasLength(15));
+      expect(symbols.toSet(), hasLength(15));
       final generated = coreRoutes.map((route) => route.symbol).toSet();
       for (final symbol in symbols) {
         expect(header, contains(RegExp('int $symbol\\(')), reason: symbol);

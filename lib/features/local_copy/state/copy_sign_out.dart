@@ -19,8 +19,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/config/instance_config.dart';
-import '../../../core/network/copy_transport.dart'
-    show localWriteSignalProvider;
 import '../../../core/network/local_copy_access.dart';
 import '../../../core/result/result.dart';
 import '../../../core/session/session.dart';
@@ -116,7 +114,7 @@ class CopySignOutController extends Notifier<CopySignOutState> {
   /// The unsent figure the user chose on (A56).
   int _seen = 0;
 
-  /// The core's accepted writes counted when that figure was read (A56).
+  /// The outbox's tail when that figure was read (A56, A57).
   int _mark = 0;
 
   /// Whether the question is asked for a held sign-in (AF-04).
@@ -168,7 +166,6 @@ class CopySignOutController extends Notifier<CopySignOutState> {
       return;
     }
     state = const CopySignOutWorking();
-    final mark = _writes();
     final unsent = await _unsent();
     if (!ref.mounted) return;
     switch (unsent) {
@@ -176,10 +173,10 @@ class CopySignOutController extends Notifier<CopySignOutState> {
         state = const CopySignOutKeyLost();
       case Failure(:final message):
         state = CopySignOutFailed(_failureText(message));
-      case Success(:final value) when value == 0 && !_forAnother:
-        await _eraseAndSignOut(seen: 0, mark: mark);
+      case Success(:final value) when value.count == 0 && !_forAnother:
+        await _eraseAndSignOut(seen: 0, mark: value.tail);
       case Success(:final value):
-        _ask(value, mark);
+        _ask(value.count, value.tail);
     }
   }
 
@@ -190,8 +187,10 @@ class CopySignOutController extends Notifier<CopySignOutState> {
     if (asked is! CopySignOutAsk || !asked.canSend || asked.forAnotherSubject) {
       return;
     }
+    // The tail the user was asked at: a write since moves it, whether this
+    // tab or another made it.
+    final mark = _mark;
     state = const CopySignOutWorking();
-    final mark = _writes();
     // Outside the lock, then the lock: never one inside the other (A15).
     final SyncStatus? sent;
     try {
@@ -342,13 +341,14 @@ class CopySignOutController extends Notifier<CopySignOutState> {
 
   /// Under the lock (A15), once the copy's gate is closed and drained: the
   /// core asked again, so that a change made since the user's choice ([seen]
-  /// unsent, the core's writes counted at [mark]) is never erased unseen
+  /// unsent, the outbox's tail at [mark]) is never erased unseen
   /// (A56). Then the copy erased, the session ended, and a held sign-in
   /// granted (AF-04). Any failure keeps the session (BR-50).
   Future<void> _eraseAndSignOut({required int seen, required int mark}) async {
     state = const CopySignOutWorking();
     final forAnother = _forAnother;
     int? grown;
+    var grownTail = mark;
     String? unreadable;
     Result<void> erased;
     try {
@@ -363,9 +363,12 @@ class CopySignOutController extends Notifier<CopySignOutState> {
                     final unsent = value.pending + value.conflicts;
                     // More than was seen, or as many with a write made since
                     // (a change sent and another made leave the count as it
-                    // was): asked again.
-                    if (unsent > seen || (unsent > 0 && _writes() != mark)) {
+                    // was; the outbox's tail moved, in this tab or another,
+                    // A57): asked again.
+                    if (unsent > seen ||
+                        (unsent > 0 && value.outboxTail != mark)) {
                       grown = unsent;
+                      grownTail = value.outboxTail;
                       return false;
                     }
                     return true;
@@ -389,7 +392,7 @@ class CopySignOutController extends Notifier<CopySignOutState> {
     if (!ref.mounted) return;
     final more = grown;
     if (more != null) {
-      _ask(more, _writes(), reason: changedSinceAsked);
+      _ask(more, grownTail, reason: changedSinceAsked);
       return;
     }
     if (unreadable case final String why) {
@@ -427,12 +430,19 @@ class CopySignOutController extends Notifier<CopySignOutState> {
     if (ref.mounted) state = const CopySignOutIdle();
   }
 
-  /// Unsent changes, conflicts included; none where the core holds no copy.
-  Future<Result<int>> _unsent() async {
+  /// Unsent changes, conflicts included, and the outbox's tail they were
+  /// counted at; none where the core holds no copy.
+  Future<Result<({int count, int tail})>> _unsent() async {
     final read = await ref.read(replicaRepositoryProvider).state();
     return switch (read) {
-      Success(:final value) => Success(value.pending + value.conflicts),
-      Failure(:final code) when code == notAReplicaCode => const Success(0),
+      Success(:final value) => Success((
+        count: value.pending + value.conflicts,
+        tail: value.outboxTail,
+      )),
+      Failure(:final code) when code == notAReplicaCode => const Success((
+        count: 0,
+        tail: 0,
+      )),
       Failure(:final message, :final kind, :final code) => Failure(
         message: message,
         kind: kind,
@@ -441,13 +451,14 @@ class CopySignOutController extends Notifier<CopySignOutState> {
     };
   }
 
-  /// Asks again with the count the core gives now.
+  /// Asks again with the count the core gives now, kept against [mark], the
+  /// tail the user last saw.
   Future<void> _askAgain(int mark, {required String reason}) async {
     final unsent = await _unsent();
     if (!ref.mounted) return;
     switch (unsent) {
       case Success(:final value):
-        _ask(value, mark, reason: reason);
+        _ask(value.count, mark, reason: reason);
       case Failure(:final message):
         state = CopySignOutFailed(_failureText(message));
     }
@@ -495,9 +506,6 @@ class CopySignOutController extends Notifier<CopySignOutState> {
       _ => true,
     };
   }
-
-  /// The writes the core has accepted from the screens, counted.
-  int _writes() => ref.read(localWriteSignalProvider);
 
   void _reply(bool yes) {
     final answer = _answer;

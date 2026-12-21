@@ -358,6 +358,52 @@ void main() {
       expect(state.cursor, 'c');
     });
 
+    test('GivenOutboxTail_WhenStateRead_ThenTailKept', () async {
+      final stub = ApiStub.data({
+        'serverAddress': 'https://s',
+        'subject': 'u',
+        'cursor': 'c',
+        'pending': 0,
+        'conflicts': 0,
+        'missingAttachments': 0,
+        'outboxTail': 7,
+        'toRefresh': <String>[],
+      });
+      final state =
+          ((await _repo(stub).state()) as Success<ReplicaState>).value;
+
+      expect(state.outboxTail, 7);
+    });
+
+    test(
+      'GivenDiscardPending_WhenEndedWithoutKeep_ThenBodyCarriesIt',
+      () async {
+        final stub = ApiStub();
+        await _repo(stub).end(keep: false, discardPending: true);
+
+        expect(_sent(stub), {'keep': false, 'discardPending': true});
+      },
+    );
+
+    test(
+      'GivenNoDiscardPending_WhenEndedWithoutKeep_ThenFalseIsSent',
+      () async {
+        final stub = ApiStub();
+        await _repo(stub).end(keep: false);
+
+        expect(_sent(stub), {'keep': false, 'discardPending': false});
+      },
+    );
+
+    test('GivenForget_WhenCalled_ThenPostsEmptyObject', () async {
+      final stub = ApiStub();
+      await _repo(stub).forget();
+
+      expect(stub.request.method, 'POST');
+      expect(stub.request.path, '/api/replica/forget');
+      expect(_sent(stub), <String, Object?>{});
+    });
+
     test('GivenKeep_WhenEnded_ThenBodyKeepTrue', () async {
       final stub = ApiStub();
       await _repo(stub).end(keep: true);

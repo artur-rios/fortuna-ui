@@ -541,20 +541,11 @@ class StartCopyController extends Notifier<StartCopyState> {
       return;
     }
     await _closeSession();
-    if (started case Failure(:final code, :final kind)) {
+    if (started case Failure(:final code)) {
       // A refused or failed start left the core as it was. One whose end is
       // unknown may have made the copy: its key opens it next time.
       if (code != importOutcomeUnknownCode) await keys.clear();
-      _set(
-        StartFailed(
-          // With no account of its own (asked above), what the core holds
-          // is an earlier copy whose key was lost and that was discarded
-          // here (A69): said plainly, not in the core's words.
-          code == coreNotEmptyCode
-              ? Failure(message: coreHoldsLostCopyText, kind: kind, code: code)
-              : _widened(started),
-        ),
-      );
+      _set(StartFailed(_widened(started)));
       return;
     }
     await _finish(origin);
@@ -659,7 +650,11 @@ class StartCopyController extends Notifier<StartCopyState> {
 
     // 4. Ended: one transaction in the core, so a refusal leaves the copy as
     // it was.
-    final ended = await replica.end(keep: false);
+    final ended = await replica.end(keep: false, discardPending: false);
+    if (ended case Failure(:final code) when code == _outboxNotEmpty.code) {
+      // A write landed since the state read: send first, as before.
+      return keep(_outboxNotEmpty);
+    }
     if (ended case Failure(:final kind, :final code)) {
       return keep(Failure(message: freshCopyNotTaken, kind: kind, code: code));
     }

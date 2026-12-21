@@ -256,6 +256,7 @@ class FakeReplica implements ReplicaRepository {
         subject: 'subject',
         cursor: cursor,
         pending: pending.length,
+        outboxTail: _nextSequence - 1,
         conflicts: conflictList.length,
         missingAttachments: missing.length,
         toRefresh: toRefresh.toList(),
@@ -578,19 +579,54 @@ class FakeReplica implements ReplicaRepository {
   /// How each `end` asked to end the copy, in order.
   final List<bool> ends = [];
 
+  /// The `discardPending` each `end` carried, in order.
+  final List<bool> discards = [];
+
+  /// How many times `forget` ran and erased.
+  int forgets = 0;
+
   /// What the next `end` answers instead of ending, when set.
   Failure<void>? endFailure;
 
+  /// What the next `forget` answers instead of erasing, when set.
+  Failure<void>? forgetFailure;
+
   @override
-  Future<Result<void>> end({required bool keep}) async {
+  Future<Result<void>> end({
+    required bool keep,
+    bool discardPending = false,
+  }) async {
     if (!reachable) return _unreachable();
     final refused = endFailure;
     if (refused != null) {
       log.add('end refused');
       return refused;
     }
+    // The core's guard: `keep: false` with entries pending, unless told.
+    if (!keep && !discardPending && pending.isNotEmpty) {
+      log.add('end refused');
+      return failure(
+        FailureKind.conflict,
+        code: outboxNotEmpty,
+        message: 'Pending changes.',
+      );
+    }
     log.add('end keep:$keep');
     ends.add(keep);
+    discards.add(discardPending);
+    return const Success(null);
+  }
+
+  @override
+  Future<Result<void>> forget() async {
+    if (!reachable) return _unreachable();
+    final refused = forgetFailure;
+    if (refused != null) {
+      log.add('forget refused');
+      return refused;
+    }
+    log.add('forget');
+    forgets++;
     return const Success(null);
   }
 }
