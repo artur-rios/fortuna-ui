@@ -50,7 +50,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   can be discarded, so the device works on the server again, and the copy is erased from the device with it. A change
   made in another tab while the sign-out question is open is always noticed, and the question asked again. A change
   the server accepted is settled on the device even when the server can no longer list everything it changed, or the
-  device's copy can't take that list, instead of stopping the sync: the records are read again from the server.
+  device's copy can't take that list, instead of stopping the sync: the records are read again from the server. A
+  redone change shows on the device at once, and a change that depended on it is redone with the server's ids; once
+  the change another one depended on has left the conflict list, that one says it can be redone.
 
 ### Fixed
 

@@ -3,10 +3,15 @@
 ///
 /// **Redo** sends the refused change straight to the server, against its
 /// current data, with a new replay id and the same body and assigned ids
-/// (design section 3.5). It does not go back through the core, whose data
-/// the refusal already reverted: on success the conflict is discarded and a
-/// cycle requested, and the records arrive through the feed. Nothing is
-/// applied directly.
+/// (design section 3.5). It does not go back through the core's outbox,
+/// whose data the refusal already reverted. Once the server accepts it, the
+/// bodies its answer names are read from the server and settled into the
+/// core with the conflict (contract section 4, conflict settle; A53): the
+/// redone change shows at once, a device id the server superseded becomes
+/// the server's in every pending entry and other conflict, and the conflict
+/// is gone. Should that read or that settle fail, the conflict is discarded
+/// instead, as before, and the records arrive through the feed. A cycle is
+/// requested either way.
 ///
 /// **Discard** removes the conflict and nothing else: the device already
 /// holds the server's state of what it touched, taken when it was refused
@@ -15,15 +20,20 @@
 /// conflict is gone (A44).
 ///
 /// Neither runs under the sync controller's lock: they write only the
-/// conflict rows, which a cycle never reads to send, and a cycle writes a
-/// conflict row only to add one (a refusal) or to rewrite a superseded id
-/// in it (a settle). A Redo that sent the row as it was before such a
-/// rewrite names an id the server never took, so it is refused, and the
-/// refusal keeps the rewritten row for the next Redo. Waiting for a cycle
-/// (attachment downloads included) would only hold the user back.
+/// conflict rows and, for a settled Redo, the records it names, which a
+/// cycle never reads to send, and a cycle writes a conflict row only to add
+/// one (a refusal) or to rewrite a superseded id in it (a settle). A Redo
+/// that sent the row as it was before such a rewrite names an id the server
+/// never took, so it is refused, and the refusal keeps the rewritten row for
+/// the next Redo. Waiting for a cycle (attachment downloads included) would
+/// only hold the user back.
+///
+/// A conflict's `dependsOn` may name a change no longer listed, once that
+/// one was redone or discarded: it is satisfied, and nothing waits on it.
 library;
 
 import 'dart:async';
+import 'dart:developer' as developer;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -37,6 +47,7 @@ import '../data/sync_server_repository.dart';
 import '../domain/identifiers.dart';
 import '../domain/replica.dart';
 import '../ui/local_copy_texts.dart';
+import 'settlement_reader.dart';
 import 'sync_controller.dart';
 
 final conflictsProvider =
@@ -65,17 +76,18 @@ class ConflictsUnavailable implements Exception {
 }
 
 /// Kept while the app runs, not disposed with the screen: a Redo the user
-/// leaves the screen during still discards its conflict and requests its
-/// cycle.
+/// leaves the screen during still settles (or discards) its conflict and
+/// requests its cycle.
 class ConflictsController extends AsyncNotifier<List<ReplicaConflict>> {
   /// A Redo or a Discard is running: another one waits for nothing and does
   /// nothing. A second Redo of one change would apply it twice, under two
   /// replay ids.
   bool _acting = false;
 
-  /// Conflicts the server accepted on Redo whose discard the core then
-  /// failed: Redo only discards them again, and never sends them twice.
-  final _accepted = <String>{};
+  /// Conflicts the server accepted on Redo that the core then failed to
+  /// settle or discard, with the server's answer: Redo only settles (or
+  /// discards) them again, and never sends them twice.
+  final _accepted = <String, SettleHeaders>{};
 
   @override
   Future<List<ReplicaConflict>> build() async {
@@ -146,7 +158,9 @@ class ConflictsController extends AsyncNotifier<List<ReplicaConflict>> {
     final server = ref.read(syncServerRepositoryProvider);
     final replica = ref.read(replicaRepositoryProvider);
     final entry = conflict.entry;
-    if (_accepted.contains(conflict.id)) return _settled(replica, conflict);
+    if (_accepted[conflict.id] case final headers?) {
+      return _settled(replica, conflict, headers);
+    }
 
     // 2. The base: the greatest current version among the records the entry
     // was made against. Versions only grow within an account and the
@@ -182,9 +196,9 @@ class ConflictsController extends AsyncNotifier<List<ReplicaConflict>> {
 
     // 4.
     switch (outcome) {
-      case SendSettled():
-        _accepted.add(conflict.id);
-        return _settled(replica, conflict);
+      case SendSettled(:final headers):
+        _accepted[conflict.id] = headers;
+        return _settled(replica, conflict, headers);
       case SendRefused(:final status, :final code, :final message):
         final recorded = await replica.refusedAgain(
           conflict.id,
@@ -204,19 +218,60 @@ class ConflictsController extends AsyncNotifier<List<ReplicaConflict>> {
     }
   }
 
-  /// The server accepted [conflict]: it leaves the list, and a cycle brings
-  /// in what it changed through the feed.
+  /// The server accepted [conflict], answering [headers]: the bodies they
+  /// name are read and settled into the core with the conflict (A53). When
+  /// the read or the settle fails, the conflict is discarded instead, as
+  /// before, and a cycle brings in what it changed through the feed.
   Future<String?> _settled(
     ReplicaRepository replica,
     ReplicaConflict conflict,
+    SettleHeaders headers,
   ) async {
-    final discarded = await replica.discard(conflict.id);
-    await _reload();
-    if (discarded case Failure<void>(:final message)) return message;
+    final reader = SettlementReader(ref.read(syncServerRepositoryProvider));
+    final read = await reader.conflictSettlement(conflict.entry, headers);
+    // Why the conflict is discarded instead, or null once settled.
+    final String? fallback;
+    switch (read) {
+      case SettlementLists(:final headers):
+        final settled = await replica.conflictSettle(
+          conflict.id,
+          superseded: headers.superseded,
+          records: headers.records,
+        );
+        fallback = switch (settled) {
+          Success<void>() => null,
+          Failure<void>() =>
+            'the copy did not settle it (${_described(settled)})',
+        };
+      case SettlementReadFailed(:final failure):
+        fallback = 'its records could not be read (${_described(failure)})';
+      case SettlementUnreadable():
+        fallback = 'the server answered records that could not be read';
+    }
+    if (fallback != null) {
+      _log(
+        'The Redo of conflict ${conflict.id} was accepted, but $fallback: '
+        'discarding it for the feed to bring back.',
+      );
+      final discarded = await replica.discard(conflict.id);
+      await _reload();
+      if (discarded case Failure<void>(:final message)) return message;
+    } else {
+      await _reload();
+    }
     _accepted.remove(conflict.id);
     _requestCycle();
     return null;
   }
+
+  /// A failure's kind and code, for a log line: never its message, which
+  /// may quote a record.
+  static String _described(Failure<Object?> failure) =>
+      [failure.kind.name, ?failure.code].join(' ');
+
+  /// A fallback's reason: the conflict's id and the failure's kind and code,
+  /// never a record's body.
+  void _log(String message) => developer.log(message, name: 'fortuna.sync');
 
   void _requestCycle() {
     if (!ref.mounted) return;

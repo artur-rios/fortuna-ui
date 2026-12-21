@@ -39,6 +39,16 @@ abstract interface class ReplicaRepository {
 
   Future<Result<void>> discard(String conflictId);
 
+  /// Brings a Redo the server accepted into the core (contract section 4,
+  /// conflict settle): the server's id for each superseded device id, then
+  /// [records] (`[Change]`) applied at their own versions, then the conflict
+  /// removed, all or nothing. An unknown conflict answers as [discard] does.
+  Future<Result<void>> conflictSettle(
+    String conflictId, {
+    required Map<String, String> superseded,
+    required List<Map<String, Object?>> records,
+  });
+
   Future<Result<void>> refusedAgain(
     String conflictId, {
     required int status,
@@ -209,6 +219,17 @@ class HttpReplicaRepository implements ReplicaRepository {
   @override
   Future<Result<void>> discard(String conflictId) =>
       _done('DELETE', '/api/replica/conflicts/$conflictId');
+
+  @override
+  Future<Result<void>> conflictSettle(
+    String conflictId, {
+    required Map<String, String> superseded,
+    required List<Map<String, Object?>> records,
+  }) => _done(
+    'POST',
+    '/api/replica/conflicts/$conflictId/settle',
+    body: {'superseded': superseded, 'records': records},
+  );
 
   @override
   Future<Result<void>> refusedAgain(

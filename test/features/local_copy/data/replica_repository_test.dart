@@ -461,6 +461,32 @@ void main() {
       expect(_sent(stub), {'content': 'AAEC'});
     });
 
+    test('GivenRedoAccepted_WhenConflictSettled_ThenPostsSupersededAnd'
+        'Records (contract 4, conflict settle)', () async {
+      final stub = ApiStub();
+      final record = {
+        'sequence': 9,
+        'resource': 'accounts',
+        'id': 's1',
+        'kind': 'upsert',
+        'version': 9,
+        'record': {'publicId': 's1', 'at': '2026-12-21T10:00:00Z'},
+      };
+
+      final result = await _repo(
+        stub,
+      ).conflictSettle('c1', superseded: const {'d1': 's1'}, records: [record]);
+
+      expect(result, isA<Success<void>>());
+      expect(stub.request.method, 'POST');
+      expect(stub.request.path, '/api/replica/conflicts/c1/settle');
+      // Exactly the two keys the core takes: any other is refused.
+      expect(_sent(stub), {
+        'superseded': {'d1': 's1'},
+        'records': [record],
+      });
+    });
+
     test('GivenConflict_WhenDiscarded_ThenDeleteSent', () async {
       final stub = ApiStub();
       await _repo(stub).discard('c1');

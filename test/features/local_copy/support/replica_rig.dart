@@ -14,6 +14,8 @@
 /// - `applyRecords` answers 409 `outbox-not-empty` when a pending entry names
 ///   one of the ids, and applies nothing; otherwise applies verbatim and
 ///   removes the ids from `toRefresh`;
+/// - `conflictSettle` rewrites superseded ids everywhere, applies the records
+///   verbatim and removes the conflict, as `settle_conflict` does;
 /// - `applyChanges` answers 409 `outbox-not-empty` while any entry is pending;
 ///   otherwise applies verbatim and stores the page's cursor.
 library;
@@ -523,16 +525,71 @@ class FakeReplica implements ReplicaRepository {
     ]);
   }
 
+  /// Failures answered by the next discards, in order.
+  final List<Failure<void>> discardFailures = [];
+
   /// The core's `discard_conflict`: removes the conflict, and nothing else.
   @override
   Future<Result<void>> discard(String conflictId) async {
     if (!reachable) return _unreachable();
+    if (discardFailures.isNotEmpty) return discardFailures.removeAt(0);
     final before = conflictList.length;
     conflictList.removeWhere((c) => c.id == conflictId);
     if (conflictList.length == before) {
       return failure(FailureKind.notFound, message: 'No such conflict.');
     }
     log.add('discard $conflictId');
+    return const Success(null);
+  }
+
+  /// Each `conflictSettle` body that settled, by conflict id.
+  final Map<String, Map<String, Object?>> conflictSettledWith = {};
+
+  /// Failures answered by the next conflict settles, in order.
+  final List<Failure<void>> conflictSettleFailures = [];
+
+  /// The core's `settle_conflict`: (1) each superseded device id becomes the
+  /// server's in every record, pending entry and other conflict (re-keyed
+  /// only when no body is carried for the server id); (2) records applied
+  /// verbatim at their own versions, leaving `toRefresh`, nothing
+  /// substituted; (3) the conflict removed. An unknown conflict is a 404.
+  @override
+  Future<Result<void>> conflictSettle(
+    String conflictId, {
+    required Map<String, String> superseded,
+    required List<Map<String, Object?>> records,
+  }) async {
+    if (!reachable) return _unreachable();
+    if (conflictSettleFailures.isNotEmpty) {
+      log.add('conflictSettle $conflictId failed');
+      return conflictSettleFailures.removeAt(0);
+    }
+    final index = conflictList.indexWhere((c) => c.id == conflictId);
+    if (index < 0) {
+      return failure(FailureKind.notFound, message: 'No such conflict.');
+    }
+    log.add('conflictSettle $conflictId');
+    conflictSettledWith[conflictId] = {
+      'superseded': superseded,
+      'records': records,
+    };
+    final carried = {
+      for (final r in records)
+        if (r['kind'] == 'upsert') r['id']! as String,
+    };
+    for (final MapEntry(key: device, value: server) in superseded.entries) {
+      _rewriteEntries(-1, device, server);
+      final record = this.records.remove(device);
+      final version = versions.remove(device);
+      if (!carried.contains(server) && record != null) {
+        this.records[server] = record;
+        if (version != null) versions[server] = version;
+      }
+      if (toRefresh.remove(device)) toRefresh.add(server);
+    }
+    records.forEach(_apply);
+    toRefresh.removeAll({for (final r in records) r['id']! as String});
+    conflictList.removeWhere((c) => c.id == conflictId);
     return const Success(null);
   }
 

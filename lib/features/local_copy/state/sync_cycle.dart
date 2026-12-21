@@ -27,6 +27,7 @@ import '../data/replica_providers.dart';
 import '../data/replica_repository.dart';
 import '../data/sync_server_repository.dart';
 import '../domain/replica.dart';
+import 'settlement_reader.dart';
 
 /// What a cycle came to.
 sealed class CycleOutcome {
@@ -76,9 +77,6 @@ final class CycleFailed extends CycleOutcome {
 /// How many times a cycle sends and pulls before it leaves the pull to the
 /// next cycle (the user keeps writing meanwhile).
 const maxCycleRounds = 3;
-
-/// `/api/sync/records` takes at most 200 ids (R31).
-const recordsChunk = 200;
 
 const _feedLimit = 500;
 const _attachmentsLimit = 20;
@@ -149,38 +147,22 @@ final class _PullEnded extends _Pulled {
   final CycleOutcome outcome;
 }
 
-/// What expanding a range answer came to.
-sealed class _Expanded {
-  const _Expanded();
-}
-
-final class _Lists extends _Expanded {
-  const _Lists(this.headers, {this.safe = false});
-
-  final SettleHeaders headers;
-
-  /// Whether these are the safe settlement's lists (see
-  /// [SyncCycle._safeSettlement]).
-  final bool safe;
-}
-
-final class _ExpansionEnded extends _Expanded {
-  const _ExpansionEnded(this.outcome);
-
-  final CycleOutcome outcome;
-}
-
 class SyncCycle {
   SyncCycle({
     required this._replica,
     required this._server,
     required this._storageLeft,
     void Function(String message)? log,
-  }) : _log = log ?? _logToDeveloper;
+  }) : _log = log ?? _logToDeveloper {
+    _reader = SettlementReader(_server, log: _log);
+  }
 
   final ReplicaRepository _replica;
   final SyncServerRepository _server;
   final Future<bool> Function() _storageLeft;
+
+  /// Expands a range answer and reads the safe settlement.
+  late final SettlementReader _reader;
 
   /// Where the settle's fallbacks are noted: the entry's sequence and the
   /// refusal's kind and code, never a record's body.
@@ -295,13 +277,13 @@ class SyncCycle {
     final SettleHeaders complete;
     var safe = false;
     if (headers.range case final range?) {
-      final expanded = await _expandRange(entry, headers, range);
+      final expanded = await _reader.expandRange(entry, headers, range);
       switch (expanded) {
-        case _ExpansionEnded(:final outcome):
-          return outcome;
-        case _Lists(:final headers, safe: final wasSafe):
+        case SettlementLists(:final headers, safe: final wasSafe):
           complete = headers;
           safe = wasSafe;
+        case _:
+          return _ended(expanded);
       }
     } else {
       final ids = headers.idsToRead(entry);
@@ -347,11 +329,9 @@ class SyncCycle {
         'The copy refused the settle of entry ${entry.sequence} '
         '(${_described(last)}): settling it with the records read by id.',
       );
-      final safe = await _safeSettlement(entry, headers);
+      final safe = await _reader.safeSettlement(entry, headers);
       switch (safe) {
-        case _ExpansionEnded(:final outcome):
-          return outcome;
-        case _Lists(:final headers):
+        case SettlementLists(:final headers):
           final settled = await _replica.settle(entry.sequence, headers);
           switch (settled) {
             case Success<void>():
@@ -361,6 +341,8 @@ class SyncCycle {
             case Failure<void>(:final message):
               return CycleFailed(message);
           }
+        case _:
+          return _ended(safe);
       }
     }
     _log(
@@ -378,55 +360,6 @@ class SyncCycle {
     };
   }
 
-  /// The safe settlement (A38): the target, the entry's assigned ids and the
-  /// server ids in `Fortuna-Superseded`, read by id. Each `upsert` goes into
-  /// both `versions` and `records`, so the core stores it at its own version
-  /// and substitutes nothing into later entries (R38a). An id answered
-  /// `purge` is left out of both lists and of `purged`: the settle drops or
-  /// re-keys it.
-  Future<_Expanded> _safeSettlement(
-    OutboxEntry entry,
-    SettleHeaders headers,
-  ) async {
-    final ids = {
-      ...entry.baseVersions.keys,
-      ...entry.assignedIds.values,
-      ...headers.superseded.values,
-    }.toList();
-    final versions = <String, int>{};
-    final records = <String, Map<String, Object?>>{};
-    for (var i = 0; i < ids.length; i += recordsChunk) {
-      final end = i + recordsChunk < ids.length ? i + recordsChunk : ids.length;
-      final read = await _server.records(ids.sublist(i, end));
-      switch (read) {
-        case Failure<List<Map<String, Object?>>>():
-          return _ExpansionEnded(await _stoppedBy(read));
-        case Success<List<Map<String, Object?>>>(:final value):
-          for (final change in value) {
-            final (id, version, kind) = (
-              change['id'],
-              change['version'],
-              change['kind'],
-            );
-            if (kind == 'purge') continue;
-            if (id is! String || version is! num || kind != 'upsert') {
-              return _ExpansionEnded(await _unreadable());
-            }
-            versions[id] = version.toInt();
-            records[id] = change;
-          }
-      }
-    }
-    return _Lists(
-      SettleHeaders(
-        versions: versions,
-        superseded: headers.superseded,
-        records: records.values.toList(),
-      ),
-      safe: true,
-    );
-  }
-
   /// Whether the core refused [failure]'s settlement: a 4xx. A 5xx (the
   /// core's own failure, or a 501), an answer that couldn't be read, or no
   /// answer at all is not a refusal, and has no fallback.
@@ -442,128 +375,11 @@ class SyncCycle {
   String _described(Failure<void> failure) =>
       [failure.kind.name, ?failure.code].join(' ');
 
-  /// The range form (contract section 2): the feed's changes after
-  /// `range.after` up to `range.through` become the lists, and the ids the
-  /// range can't name (the entry's assigned ids it doesn't name, the server
-  /// ids in `Fortuna-Superseded`) are read by id, as observed ids are. The
-  /// feed is only read here: nothing is applied and the cursor stays. A feed
-  /// that answers `cursor-expired` or `invalid-cursor` while it is paged
-  /// gives the safe settlement instead (A38).
-  ///
-  /// The server's journal keeps one row per record, so a record this request
-  /// wrote that another writer changed afterwards has moved past `through`
-  /// and isn't named. That is safe: it takes no version without its body,
-  /// and a target left without a version keeps its base, so a later edit of
-  /// it gets a legitimate 412 instead of overwriting the other change.
-  Future<_Expanded> _expandRange(
-    OutboxEntry entry,
-    SettleHeaders headers,
-    SettleRange range,
-  ) async {
-    final created = {
-      ...entry.baseVersions.keys,
-      for (final id in entry.assignedIds.values)
-        if (!headers.superseded.containsKey(id)) id,
-    };
-    final versions = <String, int>{};
-    final purged = <String>{};
-    final records = <String, Map<String, Object?>>{};
-    final named = <String>{};
-
-    var after = range.after;
-    pages:
-    while (true) {
-      final read = await _server.changes(after: after, limit: _feedLimit);
-      final Map<String, Object?> page;
-      switch (read) {
-        case Failure<Map<String, Object?>>(:final code)
-            when code == _cursorExpired || code == _invalidCursor:
-          _log(
-            'The feed range of entry ${entry.sequence} could not be read '
-            '($code): settling it with the records read by id.',
-          );
-          return _safeSettlement(entry, headers);
-        case Failure<Map<String, Object?>>():
-          return _ExpansionEnded(await _stoppedBy(read));
-        case Success<Map<String, Object?>>(:final value):
-          page = value;
-      }
-      final changes = _changesOf(page);
-      if (changes == null) return _ExpansionEnded(await _unreadable());
-      for (final change in changes) {
-        final (id, sequence, version) = (
-          change['id'],
-          change['sequence'],
-          change['version'],
-        );
-        final kind = change['kind'];
-        if (id is! String ||
-            sequence is! num ||
-            version is! num ||
-            (kind != 'upsert' && kind != 'purge')) {
-          return _ExpansionEnded(await _unreadable());
-        }
-        if (sequence > range.through) break pages;
-        named.add(id);
-        // Each id ends as its last change in the range left it.
-        if (kind == 'purge') {
-          versions.remove(id);
-          records.remove(id);
-          purged.add(id);
-        } else {
-          purged.remove(id);
-          versions[id] = version.toInt();
-          if (!created.contains(id)) records[id] = change;
-        }
-      }
-      if (page['hasMore'] != true) break;
-      final next = page['cursor'];
-      if (next is! String || next.isEmpty || next == after) {
-        return _ExpansionEnded(await _unreadable());
-      }
-      after = next;
-    }
-
-    final unnamed = [
-      for (final id in {
-        ...entry.assignedIds.values,
-        ...headers.superseded.values,
-      })
-        if (!named.contains(id)) id,
-    ];
-    if (unnamed.isNotEmpty) {
-      final read = await _server.records(unnamed);
-      switch (read) {
-        case Failure<List<Map<String, Object?>>>():
-          return _ExpansionEnded(await _stoppedBy(read));
-        case Success<List<Map<String, Object?>>>(:final value):
-          for (final change in value) {
-            final (id, version, kind) = (
-              change['id'],
-              change['version'],
-              change['kind'],
-            );
-            // A purge here is an id the server doesn't hold: the settle
-            // drops or re-keys it.
-            if (kind == 'purge') continue;
-            if (id is! String || version is! num || kind != 'upsert') {
-              return _ExpansionEnded(await _unreadable());
-            }
-            versions[id] = version.toInt();
-            records[id] = change;
-          }
-      }
-    }
-
-    return _Lists(
-      SettleHeaders(
-        versions: versions,
-        purged: purged.toList(),
-        superseded: headers.superseded,
-        records: records.values.toList(),
-      ),
-    );
-  }
+  /// Why reading a settlement ended the cycle.
+  Future<CycleOutcome> _ended(SettlementRead read) => switch (read) {
+    SettlementReadFailed(:final failure) => _stoppedBy(failure),
+    _ => _unreadable(),
+  };
 
   /// Fetches [ids] from the server and applies them, 200 at a time, each
   /// chunk before the next is read. A chunk a pending entry still names
@@ -622,7 +438,7 @@ class SyncCycle {
       }
       final hasMore = page['hasMore'] == true;
       final next = page['cursor'];
-      if (_changesOf(page) == null ||
+      if (changesOfPage(page) == null ||
           next is! String ||
           (hasMore && (next.isEmpty || next == after))) {
         return _PullEnded(await _unreadable());
@@ -676,12 +492,6 @@ class SyncCycle {
       }
     }
     return _done();
-  }
-
-  List<Map<String, Object?>>? _changesOf(Map<String, Object?> page) {
-    final changes = page['changes'];
-    if (changes is! List || changes.any((c) => c is! Map)) return null;
-    return [for (final c in changes) (c as Map).cast<String, Object?>()];
   }
 
   Future<CycleOutcome> _done() async {

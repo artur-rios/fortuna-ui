@@ -216,6 +216,12 @@ const noConflictsText = 'No conflicts.';
 /// When a refused change was made on the device.
 String conflictMadeText(String date) => 'Made $date';
 
+/// A dependant's reason once the change it depended on has left the list,
+/// redone or discarded (M7): nothing holds it back any more.
+const dependedOnChangeGoneText =
+    'The change this one depended on has left this list: Redo sends this '
+    'one again.';
+
 /// Discard's question (UC-59 AF-03).
 const discardQuestionTitle = 'Discard this change?';
 

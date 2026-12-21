@@ -22,6 +22,9 @@ const _b = '1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed';
 const _c = '6ec0bd7f-11c0-43da-975e-2a8ad9ebae0b';
 const _created = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11';
 
+/// A GUID per [n], for the records a test needs many of.
+String _id(int n) => '00000000-0000-4000-8000-${n.toString().padLeft(12, '0')}';
+
 final _uuidV4 = RegExp(
   r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
 );
@@ -101,7 +104,7 @@ class _Rig {
 void main() {
   group('Redo (UC-59, FR-SY-13)', () {
     test('GivenOnline_WhenRedoAccepted_ThenNewReplayIdSameBodyAndIdsCurrent'
-        'VersionThenRemoved (UC-59 main flow)', () async {
+        'VersionThenSettledIntoTheCore (UC-59 main flow, A53)', () async {
       final rig = _Rig();
       rig.serverHas(_a, 7);
       final held = rig.conflict(
@@ -109,6 +112,13 @@ void main() {
         assignedIds: const {'counterparty:acme': _created},
         baseVersions: const {_a: 3},
       );
+      rig.serverRepo.answers[held.entry.sequence] = [
+        const SendSettled(SettleHeaders(versions: {_a: 8, _created: 9})),
+      ];
+      // What the server holds once it applied the Redo.
+      rig.serverRepo.onSend = () => rig.serverRepo.bodies
+        ..[_a] = upsert(_a, 8)
+        ..[_created] = upsert(_created, 9, resource: 'counterparties');
 
       final message = await rig.controller.redo(await rig.listed(held));
 
@@ -124,13 +134,27 @@ void main() {
       expect(rig.serverRepo.sent.single.ifMatch, 7);
       expect(rig.replica.conflictList, isEmpty);
       expect(await rig.read(), isEmpty);
-      // Settled, discarded, then a cycle brings the records in through the
-      // feed (design 3.5): nothing is applied directly.
-      expect(rig.rig.only(['send', 'discard', 'cycle', 'apply', 'settle']), [
-        'send ${held.entry.sequence}',
-        'discard ${held.id}',
-        'cycle',
-      ]);
+      // The Redo's records are read and settled into the core at once (A53),
+      // not discarded for the feed to bring back.
+      expect(
+        rig.rig.only(['send', 'records', 'conflictSettle', 'discard', 'cycle']),
+        [
+          'records 1',
+          'send ${held.entry.sequence}',
+          'records 2',
+          'conflictSettle ${held.id}',
+          'cycle',
+        ],
+      );
+      expect(rig.replica.conflictSettledWith[held.id], {
+        'superseded': const <String, String>{},
+        'records': [
+          upsert(_a, 8),
+          upsert(_created, 9, resource: 'counterparties'),
+        ],
+      });
+      expect(rig.replica.versions[_a], 8);
+      expect(rig.replica.versions[_created], 9);
     });
 
     test('GivenBaseVersions_WhenRedone_ThenIfMatchIsGreatestCurrentVersion '
@@ -147,7 +171,8 @@ void main() {
 
       await rig.controller.redo(await rig.listed(held));
 
-      expect(rig.serverRepo.recordReads.single.toSet(), {_a, _b, _c});
+      // The first read is the base's; the one after the send, the settle's.
+      expect(rig.serverRepo.recordReads.first.toSet(), {_a, _b, _c});
       expect(rig.serverRepo.sent.single.ifMatch, 14);
     });
 
@@ -167,24 +192,28 @@ void main() {
       },
     );
 
-    test('GivenNullIfMatch_WhenRedone_ThenNoRecordsReadNoIfMatch', () async {
-      final rig = _Rig();
-      final held = rig.conflict(
-        method: 'POST',
-        route: '/api/transactions',
-        assignedIds: const {'id': _created},
-      );
-      expect(held.entry.ifMatch, isNull);
+    test(
+      'GivenNullIfMatch_WhenRedone_ThenNothingReadBeforeSendingNoIfMatch',
+      () async {
+        final rig = _Rig();
+        final held = rig.conflict(
+          method: 'POST',
+          route: '/api/transactions',
+          assignedIds: const {'id': _created},
+        );
+        expect(held.entry.ifMatch, isNull);
 
-      final message = await rig.controller.redo(await rig.listed(held));
+        final message = await rig.controller.redo(await rig.listed(held));
 
-      expect(message, isNull);
-      expect(rig.serverRepo.recordReads, isEmpty);
-      expect(rig.serverRepo.sent.single.ifMatch, isNull);
-      expect(rig.serverRepo.sentEntries.single.assignedIds, {'id': _created});
-      expect(rig.replica.conflictList, isEmpty);
-      expect(rig.sync.cycles, 1);
-    });
+        expect(message, isNull);
+        // Nothing is read before sending: only the settle's read follows.
+        expect(rig.rig.only(['records', 'send']).first, 'send 1');
+        expect(rig.serverRepo.sent.single.ifMatch, isNull);
+        expect(rig.serverRepo.sentEntries.single.assignedIds, {'id': _created});
+        expect(rig.replica.conflictList, isEmpty);
+        expect(rig.sync.cycles, 1);
+      },
+    );
 
     test('GivenRedoRefused_WhenRedone_ThenRefusedAgainRecordedAndListShows'
         'NewReason (AF-01)', () async {
@@ -273,10 +302,15 @@ void main() {
       });
     }
 
-    test('GivenRedoAcceptedAndDiscardFailed_WhenRedoneAgain_ThenOnly'
-        'DiscardedNeverSentTwice', () async {
+    test('GivenRedoAcceptedAndCoreFailed_WhenRedoneAgain_ThenOnlySettled'
+        'NeverSentTwice', () async {
       final rig = _Rig();
-      final held = rig.conflict(method: 'POST', route: '/api/transactions');
+      final held = rig.conflict(
+        method: 'POST',
+        route: '/api/transactions',
+        assignedIds: const {'id': _created},
+      );
+      rig.serverRepo.bodies[_created] = upsert(_created, 100);
       final conflict = await rig.listed(held);
       rig.serverRepo.onSend = () => rig.replica.reachable = false;
 
@@ -292,7 +326,45 @@ void main() {
       expect(second, isNull);
       expect(rig.serverRepo.sent, hasLength(1));
       expect(rig.replica.conflictList, isEmpty);
+      // The server's first answer is settled: its created record is kept.
+      expect(rig.rig.only(['conflictSettle', 'discard']), [
+        'conflictSettle ${held.id}',
+      ]);
+      expect(rig.replica.conflictSettledWith[held.id]!['records'], [
+        upsert(_created, 100),
+      ]);
       expect(rig.sync.cycles, 1);
+    });
+
+    test('GivenRedoAcceptedAndSettleAndDiscardFailed_WhenRedoneAgain_Then'
+        'NeverSentTwice', () async {
+      final rig = _Rig();
+      final held = rig.conflict(method: 'POST', route: '/api/transactions');
+      final conflict = await rig.listed(held);
+      // The settle is refused both times; the first discard fails.
+      rig.replica.conflictSettleFailures.addAll([
+        failure(FailureKind.invalidInput, message: 'Refused.'),
+        failure(FailureKind.invalidInput, message: 'Refused.'),
+      ]);
+      rig.replica.discardFailures.add(
+        failure(FailureKind.serverError, message: 'The core failed.'),
+      );
+
+      final first = await rig.controller.redo(conflict);
+      expect(first, 'The core failed.');
+      expect(rig.replica.conflictList, hasLength(1));
+
+      final second = await rig.controller.redo(conflict);
+
+      expect(second, isNull);
+      expect(rig.serverRepo.sent, hasLength(1));
+      expect(rig.replica.conflictList, isEmpty);
+      expect(rig.rig.only(['send', 'conflictSettle', 'discard']), [
+        'send ${held.entry.sequence}',
+        'conflictSettle ${held.id} failed',
+        'conflictSettle ${held.id} failed',
+        'discard ${held.id}',
+      ]);
     });
 
     test('GivenRedoRunning_WhenRedoneAgain_ThenSentOnce', () async {
@@ -305,6 +377,267 @@ void main() {
       await Future.wait([first, second]);
 
       expect(rig.serverRepo.sent, hasLength(1));
+    });
+  });
+
+  group('a Redo the server accepts settles into the core (A53)', () {
+    test('GivenListAnswer_WhenRedoAccepted_ThenVersionsPurgedObserved'
+        'SupersededTargetAndUnsupersededAssignedIdsRead', () async {
+      final rig = _Rig();
+      rig.serverHas(_a, 7);
+      final (statement, device, server, moved, observed, gone) = (
+        _id(1),
+        _id(2),
+        _id(3),
+        _id(4),
+        _id(5),
+        _id(6),
+      );
+      final held = rig.conflict(
+        route: '/api/transactions/$_a',
+        assignedIds: {'statement': statement, 'counterparty': device},
+        baseVersions: const {_a: 3},
+      );
+      rig.serverRepo.answers[held.entry.sequence] = [
+        SendSettled(
+          SettleHeaders(
+            versions: {_a: 20, statement: 21, server: 22, moved: 23},
+            purged: [gone],
+            observed: [observed],
+            superseded: {device: server},
+          ),
+        ),
+      ];
+      for (final (id, version) in [
+        (_a, 20),
+        (statement, 21),
+        (server, 22),
+        (moved, 23),
+        (observed, 5),
+      ]) {
+        rig.serverRepo.bodies[id] = upsert(id, version);
+      }
+
+      final message = await rig.controller.redo(await rig.listed(held));
+
+      expect(message, isNull);
+      final read = rig.serverRepo.recordReads.skip(1).expand((ids) => ids);
+      expect(read.toSet(), {_a, statement, server, moved, observed, gone});
+      // The device id the server superseded is never asked for.
+      expect(read, isNot(contains(device)));
+      final settled = rig.replica.conflictSettledWith[held.id]!;
+      expect(settled['superseded'], {device: server});
+      final records = settled['records']! as List<Map<String, Object?>>;
+      expect(records.map((r) => r['id']).toSet(), {
+        _a,
+        statement,
+        server,
+        moved,
+        observed,
+        gone,
+      });
+      // A purge is passed as the server answered it.
+      expect(records.singleWhere((r) => r['id'] == gone), unknownRecord(gone));
+      expect(rig.rig.only(['discard']), isEmpty);
+    });
+
+    test('GivenMoreThan200Ids_WhenRedoAccepted_ThenBodiesReadInChunksOf'
+        'AtMost200', () async {
+      final rig = _Rig();
+      final held = rig.conflict(method: 'POST', route: '/api/transactions');
+      rig.serverRepo.answers[held.entry.sequence] = [
+        SendSettled(
+          SettleHeaders(
+            versions: {for (var i = 1; i <= 450; i++) _id(i): 100 + i},
+          ),
+        ),
+      ];
+
+      await rig.controller.redo(await rig.listed(held));
+
+      expect(rig.serverRepo.recordReads.map((ids) => ids.length), [
+        200,
+        200,
+        50,
+      ]);
+      expect(
+        rig.replica.conflictSettledWith[held.id]!['records'],
+        hasLength(450),
+      );
+    });
+
+    test('GivenRangeAnswer_WhenRedoAccepted_ThenFeedExpandedAndRestRead'
+        'ById', () async {
+      final rig = _Rig();
+      rig.serverHas(_a, 7);
+      final (other, gone, later, created) = (_id(1), _id(2), _id(3), _id(4));
+      final held = rig.conflict(
+        route: '/api/transactions/$_a',
+        assignedIds: {'id': created},
+        baseVersions: const {_a: 3},
+      );
+      rig.serverRepo.answers[held.entry.sequence] = [
+        const SendSettled(
+          SettleHeaders(range: SettleRange(after: 'k1', through: 30)),
+        ),
+      ];
+      rig.serverRepo.feed['k1'] = Success(
+        feedPage(
+          [upsert(_a, 27), upsert(other, 28), purge(gone, 29)],
+          cursor: 'k2',
+          hasMore: true,
+        ),
+      );
+      rig.serverRepo.feed['k2'] = Success(
+        feedPage([upsert(created, 30), upsert(later, 31)], cursor: 'k3'),
+      );
+      rig.serverRepo.bodies
+        ..[_a] = upsert(_a, 27)
+        ..[created] = upsert(created, 30);
+
+      final message = await rig.controller.redo(await rig.listed(held));
+
+      expect(message, isNull);
+      expect(rig.rig.only(['changes']), ['changes k1', 'changes k2']);
+      // The feed's body is used as it is; the target, the created record
+      // and the purged one are read by id.
+      final read = rig.serverRepo.recordReads.skip(1).expand((ids) => ids);
+      expect(read.toSet(), {_a, created, gone});
+      final records =
+          rig.replica.conflictSettledWith[held.id]!['records']!
+              as List<Map<String, Object?>>;
+      expect(records.map((r) => r['id']).toSet(), {_a, other, gone, created});
+      expect(records.singleWhere((r) => r['id'] == other), upsert(other, 28));
+      expect(records.where((r) => r['id'] == later), isEmpty);
+      expect(rig.rig.only(['discard']), isEmpty);
+    });
+
+    for (final code in ['cursor-expired', 'invalid-cursor']) {
+      test('GivenRangeAnswerAndFeed410${code}_WhenRedoAccepted_ThenSafe'
+          'SettlementRecordsSettled', () async {
+        final rig = _Rig();
+        rig.serverHas(_a, 7);
+        final held = rig.conflict(
+          route: '/api/transactions/$_a',
+          baseVersions: const {_a: 3},
+        );
+        rig.serverRepo.answers[held.entry.sequence] = [
+          const SendSettled(
+            SettleHeaders(range: SettleRange(after: 'k1', through: 30)),
+          ),
+        ];
+        rig.serverRepo.feed['k1'] = failure(
+          FailureKind.serverError,
+          code: code,
+        );
+        rig.serverRepo.bodies[_a] = upsert(_a, 27);
+
+        final message = await rig.controller.redo(await rig.listed(held));
+
+        expect(message, isNull);
+        expect(rig.replica.conflictSettledWith[held.id], {
+          'superseded': const <String, String>{},
+          'records': [upsert(_a, 27)],
+        });
+        expect(rig.rig.only(['discard']), isEmpty);
+        expect(rig.replica.conflictList, isEmpty);
+      });
+    }
+
+    test('GivenCoreRefusesTheSettlement_WhenRedoAccepted_ThenDiscardedAs'
+        'Before', () async {
+      final rig = _Rig();
+      final held = rig.conflict(method: 'POST', route: '/api/transactions');
+      rig.replica.conflictSettleFailures.add(
+        failure(FailureKind.invalidInput, message: 'A record was refused.'),
+      );
+
+      final message = await rig.controller.redo(await rig.listed(held));
+
+      expect(message, isNull);
+      expect(rig.replica.conflictList, isEmpty);
+      expect(rig.rig.only(['send', 'conflictSettle', 'discard', 'cycle']), [
+        'send ${held.entry.sequence}',
+        'conflictSettle ${held.id} failed',
+        'discard ${held.id}',
+        'cycle',
+      ]);
+    });
+
+    test('GivenBodiesUnreadable_WhenRedoAccepted_ThenDiscardedAsBeforeAnd'
+        'NotSentAgain', () async {
+      final rig = _Rig();
+      final held = rig.conflict(
+        method: 'POST',
+        route: '/api/transactions',
+        assignedIds: const {'id': _created},
+      );
+      rig.serverRepo.recordsFailures.add(
+        failure(FailureKind.unreachable, message: 'Offline.'),
+      );
+
+      final message = await rig.controller.redo(await rig.listed(held));
+
+      expect(message, isNull);
+      expect(rig.serverRepo.sent, hasLength(1));
+      expect(rig.replica.conflictList, isEmpty);
+      expect(rig.rig.only(['conflictSettle', 'discard', 'cycle']), [
+        'discard ${held.id}',
+        'cycle',
+      ]);
+    });
+
+    test('GivenDependantOfARedoneCreateTheServerSuperseded_WhenDependant'
+        'Redone_ThenSentWithTheServerId', () async {
+      final rig = _Rig();
+      final (device, server) = (_id(1), _id(2));
+      final create = rig.conflict(
+        method: 'POST',
+        route: '/api/accounts',
+        body: {'name': 'Wallet'},
+        assignedIds: {'id': device},
+      );
+      final dependantEntry = rig.replica.write(
+        body: {'accountId': device, 'amount': '3.00'},
+      );
+      rig.replica.pending.remove(dependantEntry);
+      final dependant = FakeConflict(
+        entry: dependantEntry,
+        status: 412,
+        code: 'depends-on-refused-change',
+        message: 'depends on a refused change',
+        dependsOn: create.entry.sequence,
+      );
+      rig.replica.conflictList.add(dependant);
+      rig.serverRepo.answers[create.entry.sequence] = [
+        SendSettled(
+          SettleHeaders(versions: {server: 40}, superseded: {device: server}),
+        ),
+      ];
+      rig.serverRepo.bodies[server] = upsert(server, 40, resource: 'accounts');
+
+      expect(await rig.controller.redo(await rig.listed(create)), isNull);
+      // The core rewrote the dependant: it names the server's id now, and
+      // its dependsOn names a change no longer listed.
+      final rewritten = await rig.listed(dependant);
+      expect(rewritten.entry.body, {'accountId': server, 'amount': '3.00'});
+      expect(rewritten.dependsOn, create.entry.sequence);
+
+      expect(await rig.controller.redo(rewritten), isNull);
+
+      expect(rig.serverRepo.sentEntries.last.body, {
+        'accountId': server,
+        'amount': '3.00',
+      });
+      expect(
+        rig.serverRepo.recordReads.expand((ids) => ids),
+        isNot(contains(device)),
+      );
+      expect(
+        rig.replica.records[server],
+        upsert(server, 40, resource: 'accounts'),
+      );
+      expect(rig.replica.conflictList, isEmpty);
     });
   });
 
