@@ -38,6 +38,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   hour and whenever the API answers `402`. A bank connection refused for want of Open Finance or at the limit of five, a
   synchronization refused for an overdue payment, and an attachment or a file import refused for full storage (with
   the bytes used and allowed) say so in fixed words, told apart by the API's code and never by its message.
+- A copy of the data on this device, for a subscriber on an instance that offers local copies. *Settings → This
+  device* offers *Keep a copy on this device*, and the copy opens without a password and works offline, except for the
+  operations that only the server can do. While the app is open, the changes made on the device are sent to the server
+  and the server's are taken in, with a status line saying where that stands. Changes the server refuses go to a
+  conflict list, where each one can be redone (*Redo*) or dropped (*Discard*). Signing out says how many changes
+  haven't been sent yet. When the subscription ends, the copy can be kept as local data. On the web, only one tab
+  keeps the copy. Turning the copy off returns the device to *Server only*, after its changes are sent, and erasing
+  the account erases the device's copy too. A copy that needs a fresh start takes one from the server, but only once
+  every change has been sent.
 
 ### Fixed
 
