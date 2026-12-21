@@ -85,8 +85,9 @@ class CopyAccessNotAReplica extends CopyAccessState {
 }
 
 /// The core holds a copy and the device key that opens it is gone (A69):
-/// missing or unreadable, so a throwaway key was refused. Only discarding
-/// the copy (its marker and key) leaves this state.
+/// missing or unreadable, so a throwaway key was refused, or a stored key
+/// the core refuses (A74). Only discarding the copy (its marker and key),
+/// or a key that opens it again, leaves this state.
 class CopyAccessKeyLost extends CopyAccessState {
   const CopyAccessKeyLost();
 }
@@ -277,9 +278,10 @@ class LocalCopyAccess extends Notifier<CopyAccessState>
         data['code'] == 'not-a-replica') {
       return const CopyAccessNotAReplica();
     }
-    // The core refused the key: with no key of its own, this device can't
-    // open the copy it holds again.
-    if (response.status == 401 && throwaway) return const CopyAccessKeyLost();
+    // The core refused the key, a stored one too (A74): a partial restore
+    // can bring the core back with another key, or none. Either way this
+    // device can't open the copy it holds again.
+    if (response.status == 401) return const CopyAccessKeyLost();
     return const CopyAccessFailed(copyCouldNotBeOpened);
   }
 

@@ -145,23 +145,34 @@ void main() {
     expect(await rig.access.token(), 'tok-1');
   });
 
-  test('GivenWrongKey_WhenOpened_ThenFailedWithCouldNotBeOpened', () async {
-    await start();
+  test('GivenStoredKeyRefused_WhenOpened_ThenKeyLost (A74)', () async {
+    // A partial desktop restore: the core is back, its key isn't, and the
+    // key stored now is another one.
+    await start(key: 'c29tZS1vdGhlci1rZXk=');
     rig.core.answers.add(
       CoreResponse(status: 401, body: _envelope(null, errors: ['Wrong key.'])),
     );
 
     await rig.access.open();
 
-    expect(
-      rig.state,
-      isA<CopyAccessFailed>().having(
-        (s) => s.message,
-        'message',
-        "This device's copy could not be opened.",
-      ),
-    );
+    expect(rig.state, isA<CopyAccessKeyLost>());
     expect(await rig.access.token(), isNull);
+    expect(
+      await rig.keys.read(),
+      'c29tZS1vdGhlci1rZXk=',
+      reason: 'only a discard clears it',
+    );
+  });
+
+  test('GivenOpenCopy_WhenRenewalRefusesTheKey_ThenKeyLost (A74)', () async {
+    await start();
+    rig.core.answers
+      ..add(_opened('tok-1', rig.now.add(const Duration(hours: 1))))
+      ..add(CoreResponse(status: 401, body: _envelope(null, errors: ['x'])));
+    await rig.access.open();
+
+    expect(await rig.access.renew(failed: 'tok-1'), isNull);
+    expect(rig.state, isA<CopyAccessKeyLost>());
   });
 
   test('GivenNoKeyStored_WhenCoreHoldsNoCopy_ThenAskedWithThrowawayKeyAnd'
@@ -418,7 +429,7 @@ void main() {
     await start();
     rig.core.answers
       ..add(_opened('tok-1', rig.now.add(const Duration(hours: 1))))
-      ..add(CoreResponse(status: 401, body: _envelope(null, errors: ['x'])));
+      ..add(CoreResponse(status: 500, body: _envelope(null, errors: ['x'])));
     await rig.access.open();
 
     expect(await rig.access.renew(failed: 'tok-1'), isNull);

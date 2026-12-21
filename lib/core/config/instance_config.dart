@@ -333,11 +333,16 @@ class InstanceConfigController extends Notifier<InstanceConfig> {
   /// another tab of this browser may have written or removed it since this
   /// one read it. Nothing is written: a marker for another address, or one
   /// that can't be read, is no copy here. Never in local mode.
+  ///
+  /// A marker this tab writes while the re-read runs is newer than what the
+  /// re-read found (A74): the re-read is then dropped.
   Future<void> reloadLocalCopy() async {
     if (state.mode == AppMode.local) return;
+    final generation = _markerWrites;
     final preferences = ref.read(preferencesStoreProvider);
     await preferences.reload();
     final stored = await preferences.read(PreferenceKey.localCopy);
+    if (!ref.mounted || generation != _markerWrites) return;
     LocalCopyMarker? marker;
     if (stored != null) {
       try {
@@ -355,17 +360,24 @@ class InstanceConfigController extends Notifier<InstanceConfig> {
         : state.copyWith(localCopy: marker);
   }
 
+  /// Bumped by every marker this tab writes, as its state is set, so a
+  /// [reloadLocalCopy] that read the stored marker before cannot overwrite
+  /// it (A74).
+  int _markerWrites = 0;
+
   /// Records the copy this device now holds, once it is complete.
   Future<void> useLocalCopy(LocalCopyMarker marker) async {
     await ref
         .read(preferencesStoreProvider)
         .write(PreferenceKey.localCopy, jsonEncode(marker.toJson()));
+    _markerWrites++;
     state = state.copyWith(localCopy: marker);
   }
 
   /// Forgets the copy, once it is erased or handed up.
   Future<void> leaveLocalCopy() async {
     await ref.read(preferencesStoreProvider).remove(PreferenceKey.localCopy);
+    _markerWrites++;
     state = state.copyWith(clearLocalCopy: true);
   }
 
@@ -392,6 +404,7 @@ class InstanceConfigController extends Notifier<InstanceConfig> {
     } on Object {
       // The next restore removes it: local mode holds no copy.
     }
+    _markerWrites++;
     state = InstanceConfig(
       address: '',
       mode: AppMode.local,

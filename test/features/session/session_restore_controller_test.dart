@@ -601,6 +601,68 @@ void main() {
       );
     });
 
+    /// An unverified copy session whose copy was then discarded, its key
+    /// lost (A69): the marker is gone and no ending was ever set.
+    Future<ProviderContainer> discardedWith(
+      FakeSessionRepository repository,
+    ) async {
+      final store = InMemoryTokenStore();
+      await store.write(tokenWith(_ownerToken));
+      final container = ProviderContainer(
+        overrides: [
+          instanceConfigProvider.overrideWith(CopyInstance.new),
+          preferencesStoreProvider.overrideWithValue(
+            InMemoryPreferencesStore(),
+          ),
+          tokenStoreProvider.overrideWithValue(store),
+          sessionRepositoryProvider.overrideWithValue(repository),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container
+          .read(sessionProvider.notifier)
+          .grant(
+            token: tokenWith(_ownerToken),
+            session: const SignedIn(
+              role: Role.accountOwner,
+              mode: AppMode.connected,
+              subjectReference: 'subject-1',
+              server: ServerSession.unverified,
+            ),
+          );
+      await container.read(instanceConfigProvider.notifier).leaveLocalCopy();
+      return container;
+    }
+
+    test('GivenCopyDiscardedForLostKey_WhenReverifiedAndAccepted_ThenSigned'
+        'InVerified (A74)', () async {
+      final container = await discardedWith(
+        FakeSessionRepository(const Success(VerifiedProfile())),
+      );
+
+      await container.read(sessionRestoreProvider.notifier).reverify();
+
+      final session = container.read(sessionProvider);
+      expect(session, isA<SignedIn>(), reason: 'the server accepted it');
+      expect((session as SignedIn).server, ServerSession.verified);
+    });
+
+    test('GivenCopyDiscardedForLostKey_WhenReverifiedAndRefused_ThenSigned'
+        'OutWithAReason (A74)', () async {
+      final container = await discardedWith(
+        FakeSessionRepository(
+          const Failure(message: 'No.', kind: FailureKind.unauthenticated),
+        ),
+      );
+
+      await container.read(sessionRestoreProvider.notifier).reverify();
+
+      final session = container.read(sessionProvider);
+      expect(session, isA<SignedOut>(), reason: 'no copy to stay open on');
+      expect((session as SignedOut).reason, isNotNull);
+      expect(await container.read(tokenStoreProvider).read(), isNull);
+    });
+
     test(
       'GivenVerified_WhenReverified_ThenTheServerIsNotAsked (FR-SY-06)',
       () async {

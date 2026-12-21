@@ -59,7 +59,7 @@ class _Cycle implements SyncCycle {
   }
 }
 
-/// The copy's access: opens at once.
+/// The copy's access: opens at once, unless its key is lost.
 class _Access extends LocalCopyAccess {
   int opens = 0;
   int resets = 0;
@@ -67,6 +67,8 @@ class _Access extends LocalCopyAccess {
   @override
   Future<void> open() async {
     opens++;
+    // A lost key stays lost: it isn't back when asked again (A74).
+    if (state is CopyAccessKeyLost) return;
     state = CopyAccessOpen(token: 'core-token', expiresAt: DateTime.utc(2027));
   }
 

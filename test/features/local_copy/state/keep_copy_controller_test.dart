@@ -1810,6 +1810,60 @@ void main() {
       },
     );
 
+    test('GivenStoredKeyTheCoreRefuses_WhenStarted_ThenKeyLostAndDiscard'
+        'DropsIt (A74)', () async {
+      // A partial desktop restore: the core came back without its key.
+      final rig = await started(null, pending: 1);
+      rig.device.keys.value = 'another-key';
+      rig.access.reset();
+      await rig.access.open();
+
+      expect(rig.accessState, isA<CopyAccessKeyLost>());
+      expect(rig.container.read(lostCopyProvider).keyLost, isTrue);
+
+      final discarded = await rig.container.read(lostCopyProvider).discard();
+
+      expect(discarded, isTrue);
+      expect(rig.instance.localCopy, isNull);
+      expect(rig.device.keys.value, isNull);
+    });
+
+    test('GivenKeyLost_WhenTheKeyIsBackBeforeTheDiscard_ThenNothingDropped'
+        'AndTheCopyOpens (A74)', () async {
+      final rig = await started(null, pending: 1);
+      rig.device.keys.value = null;
+      rig.access.reset();
+      await rig.access.open();
+      expect(rig.accessState, isA<CopyAccessKeyLost>());
+      // Restored, or written back, while the discard was being asked.
+      rig.device.keys.value = 'k1';
+
+      final discarded = await rig.container.read(lostCopyProvider).discard();
+
+      expect(discarded, isFalse);
+      expect(rig.replica.forgets, 0);
+      expect(rig.instance.localCopy, _marker);
+      expect(rig.device.keys.value, 'k1');
+      expect(rig.accessState, isA<CopyAccessOpen>());
+    });
+
+    test('GivenKeyLostEndingEraseAccount_WhenTheKeyIsBackBeforeTheDiscard_'
+        'ThenTheCopyIsErasedAndSignedOut (A68, A74)', () async {
+      final rig = await started(LocalCopyEnding.eraseAccount);
+      rig.device.keys.value = null;
+      rig.access.reset();
+      await rig.access.open();
+      rig.device.keys.value = 'k1';
+
+      await rig.resolver.resolve();
+
+      expect(rig.replica.forgets, 0, reason: 'the copy opens: it is erased');
+      expect(rig.instance.localCopy, isNull);
+      final session = rig.container.read(sessionProvider);
+      expect(session, isA<SignedOut>());
+      expect((session as SignedOut).reason, accountErasedText);
+    });
+
     test('GivenKeyLostEndingEraseAccount_WhenStarted_ThenDroppedAndSigned'
         'Out (C1, C2, A68, A69)', () async {
       final rig = await started(LocalCopyEnding.eraseAccount);

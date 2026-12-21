@@ -36,15 +36,32 @@ class LostCopy {
   /// lost again and offered again, while a key left without its marker
   /// would be tried on the next start. Answers whether it was dropped;
   /// never a copy that opens.
+  ///
+  /// Under the lock the copy is opened again first, with the key the device
+  /// holds now (A74): a key restored or written back since the copy was
+  /// found lost opens it, and nothing is dropped.
   Future<bool> discard() async {
     if (!keyLost) return false;
     final markers = _ref.read(instanceConfigProvider.notifier);
     final keys = _ref.read(deviceKeyStoreProvider);
     final access = _ref.read(localCopyAccessProvider.notifier);
     return _ref.read(syncControllerProvider.notifier).exclusive(() async {
+      // Whether the open under the lock left the copy other than lost (it
+      // opened, say): that state is kept, not reset.
+      var found = false;
       try {
         if (_ref.read(localCopyAccessProvider) is! CopyAccessKeyLost) {
           return false;
+        }
+        await access.open();
+        if (!_ref.mounted) return false;
+        switch (_ref.read(localCopyAccessProvider)) {
+          // Still lost, or gone from the core: forgotten, as below.
+          case CopyAccessKeyLost() || CopyAccessNotAReplica():
+            break;
+          default:
+            found = true;
+            return false;
         }
         // The core first: a marker dropped before it would leave a copy
         // that nothing on this device can name or erase.
@@ -66,7 +83,7 @@ class LostCopy {
         );
         return false;
       } finally {
-        if (_ref.mounted) access.reset();
+        if (_ref.mounted && !found) access.reset();
       }
     });
   }

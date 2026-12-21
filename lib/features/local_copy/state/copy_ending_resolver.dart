@@ -26,8 +26,9 @@
 ///
 /// A key missing or unreadable still asks the core (A69): a core with no
 /// copy is the end done, as above. A core that holds the copy and refuses
-/// the throwaway key is [CopyAccessKeyLost]: the copy is left for the user
-/// to discard, except an erased account's, which is dropped at once.
+/// the key, the throwaway or a stored one (A74), is [CopyAccessKeyLost]: the
+/// copy is left for the user to discard, except an erased account's, which
+/// is dropped at once (or erased, where its key is back before the discard).
 ///
 /// Routing lives here, in the feature, not in the core's access, which knows
 /// nothing of features.
@@ -75,7 +76,14 @@ class CopyEndingResolver {
         // erased: it is dropped, and the session ended.
         case CopyAccessKeyLost()
             when marker.ending == LocalCopyEnding.eraseAccount:
-          await _ref.read(lostCopyProvider).discard();
+          final discarded = await _ref.read(lostCopyProvider).discard();
+          // A74: the key came back before the discard, so the copy opens
+          // and is erased as one that opens.
+          if (!discarded &&
+              _ref.read(localCopyAccessProvider) is CopyAccessOpen) {
+            await _stillOpens(marker);
+            return;
+          }
           await _endErasedSession(marker, accountErasedKeyLostText);
         // A68: the account is gone, so its session ends even where the
         // copy can't be reached; the ending stays for the next start.

@@ -47,12 +47,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   keeps the copy. Turning the copy off returns the device to *Server only* once every change has been sent or settled
   (conflicts included), and erasing the account erases the device's copy too. A copy that needs a fresh start takes
   one from the server, but only once every change has been sent or settled. A copy whose key is lost from the device
-  can be discarded, so the device works on the server again, and the copy is erased from the device with it. A change
-  made in another tab while the sign-out question is open is always noticed, and the question asked again. A change
-  the server accepted is settled on the device even when the server can no longer list everything it changed, or the
-  device's copy can't take that list, instead of stopping the sync: the records are read again from the server. A
-  redone change shows on the device at once, and a change that depended on it is redone with the server's ids; once
-  the change another one depended on has left the conflict list, that one says it can be redone.
+  can be discarded, so the device works on the server again, and the copy is erased from the device with it. So can a
+  copy its stored key no longer opens, as after a restore that brought the copy back without its key; a key back on
+  the device before the discard opens the copy instead, and a discarded copy no longer signs the user out without a
+  reason once the server answers again. A change made in another tab while the sign-out question is open is always
+  noticed, and the question asked again. A change the server accepted is settled on the device even when the server
+  can no longer list everything it changed, or the device's copy can't take that list, instead of stopping the sync:
+  the records are read again from the server. A redone change shows on the device at once, and a change that depended
+  on it is redone with the server's ids; once the change another one depended on has left the conflict list, that one
+  says it can be redone.
 
 ### Fixed
 

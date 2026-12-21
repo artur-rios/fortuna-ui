@@ -753,6 +753,28 @@ void main() {
       );
     });
 
+    test('GivenReloadReadTheMarkerBeforeASameTabWrite_WhenItEnds_ThenThe'
+        'NewerMarkerIsKept (A74)', () async {
+      final store = _HeldReadStore();
+      final container = containerWith(store);
+      final instances = container.read(instanceConfigProvider.notifier);
+      await instances.useLocalCopy(here);
+
+      // The reload reads the marker as it was, and waits before using it.
+      final hold = store.hold = Completer<void>();
+      final reload = instances.reloadLocalCopy();
+      await store.read$;
+      await instances.markLocalCopyEnding(LocalCopyEnding.eraseAccount);
+      hold.complete();
+      await reload;
+
+      expect(
+        container.read(instanceConfigProvider).localCopy?.ending,
+        LocalCopyEnding.eraseAccount,
+        reason: 'the write came after the reload read the marker',
+      );
+    });
+
     test('GivenMarkerWithoutEnding_WhenRestored_ThenEndingNull', () async {
       final store = InMemoryPreferencesStore();
       await store.write(
@@ -799,6 +821,28 @@ void main() {
 }
 
 /// Writes that fail for [failing] keys, as storage can.
+/// A store whose next read of the marker takes the value as stored, then
+/// waits on [hold] before answering it: a reload overtaken by a write.
+class _HeldReadStore extends InMemoryPreferencesStore {
+  Completer<void>? hold;
+  final _read = Completer<void>();
+
+  /// Completes once the held read has taken its value.
+  Future<void> get read$ => _read.future;
+
+  @override
+  Future<String?> read(PreferenceKey key) async {
+    final value = await super.read(key);
+    final waiting = hold;
+    if (key == PreferenceKey.localCopy && waiting != null) {
+      hold = null;
+      _read.complete();
+      await waiting.future;
+    }
+    return value;
+  }
+}
+
 class _FailingStore extends InMemoryPreferencesStore {
   _FailingStore(this.failing);
 
