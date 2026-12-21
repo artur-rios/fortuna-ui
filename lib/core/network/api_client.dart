@@ -21,6 +21,7 @@ import '../result/result.dart';
 import '../session/session.dart';
 import '../session/session_controller.dart';
 import '../storage/token_store.dart';
+import 'copy_transport.dart';
 import 'date_only_fields.dart';
 import 'explicit_nulls.dart';
 import 'ffi_transport.dart';
@@ -69,6 +70,7 @@ class ApiClientFactory {
     this.onUnauthenticated,
     this.onPaymentRequired,
     this.offlineDispatcher,
+    this.adapter,
   });
 
   final String baseUrl;
@@ -78,6 +80,10 @@ class ApiClientFactory {
   /// core instead of the network — the same `dio`, a different way out of it
   /// (`UC-02`, `FR-DA-02`).
   final CoreDispatcher? offlineDispatcher;
+
+  /// The way out of the `dio`, which wins over [offlineDispatcher]: a local
+  /// copy's routing between the core and the server.
+  final HttpClientAdapter? adapter;
 
   /// Invoked when the API rejects the token, so the session can end
   /// (`FR-SE-19`). Deliberately a callback rather than a direct dependency on
@@ -102,7 +108,10 @@ class ApiClientFactory {
     );
 
     final dispatcher = offlineDispatcher;
-    if (dispatcher != null) {
+    final custom = adapter;
+    if (custom != null) {
+      dio.httpClientAdapter = custom;
+    } else if (dispatcher != null) {
       dio.httpClientAdapter = FfiHttpClientAdapter(dispatcher);
     }
 
@@ -384,8 +393,11 @@ final coreProblemProvider = StreamProvider<CoreUnavailableKind>((ref) {
 /// that talks to it, with no step for anyone to forget.
 final dioProvider = Provider<Dio>((ref) {
   final instance = ref.watch(instanceConfigProvider);
-  // In a local copy the core is reached by the copy's own routing; until that
-  // is in place the app keeps talking to the server over HTTP.
+  final copyDispatcher =
+      instance.holdsLocalCopy && !ref.watch(copyHeldElsewhereProvider)
+      ? ref.watch(coreDispatcherProvider)
+      : null;
+  // In a local copy each request goes to the core or to the server (FR-SY-15).
   final dispatcher = instance.holdsLocalCopy
       ? null
       : ref.watch(coreDispatcherProvider);
@@ -398,6 +410,22 @@ final dioProvider = Provider<Dio>((ref) {
     baseUrl: dispatcher != null ? 'core://fortuna/' : instance.address,
     tokenStore: ref.watch(tokenStoreProvider),
     offlineDispatcher: dispatcher,
+    adapter: copyDispatcher == null
+        ? null
+        : RoutingHttpClientAdapter(
+            core: CopyCoreAdapter(
+              FfiHttpClientAdapter(copyDispatcher),
+              ref.read(localCopyAccessProvider.notifier),
+            ),
+            server: ref.watch(copyServerAdapterProvider),
+            onLocalWrite: () {
+              if (ref.mounted) {
+                ref.read(localWriteSignalProvider.notifier).signal();
+              }
+            },
+            serverSessionVerified: () =>
+                ref.mounted && ref.read(serverSessionVerifiedProvider),
+          ),
     // FR-SE-19: a rejected token ends the session. No silent refresh, and no
     // replay of whatever was interrupted (FR-SE-20).
     onUnauthenticated: () =>

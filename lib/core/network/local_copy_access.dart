@@ -87,6 +87,9 @@ class CopyAccessFailed extends CopyAccessState {
 
 /// Gives the copy's core session to whoever sends to it.
 abstract interface class CoreTokenSource {
+  /// Whether the copy is being taken fresh, so the core is not to be asked.
+  bool get refreshing;
+
   /// The current session token, renewed when it is about to end; `null`
   /// where there is none.
   Future<String?> token();
@@ -114,6 +117,9 @@ class LocalCopyAccess extends Notifier<CopyAccessState>
 
   @override
   CopyAccessState build() => const CopyAccessNone();
+
+  @override
+  bool get refreshing => state is CopyAccessRefreshing;
 
   /// Opens the copy with the device key. A call while one runs waits for it.
   Future<void> open() {
@@ -190,6 +196,9 @@ class LocalCopyAccess extends Notifier<CopyAccessState>
       return unavailable.kind == CoreUnavailableKind.openElsewhere
           ? const CopyAccessElsewhere()
           : const CopyAccessFailed(copyCouldNotBeOpened);
+    } on Object {
+      // Anything else must not leave the state stuck in Opening.
+      return const CopyAccessFailed(copyCouldNotBeOpened);
     }
   }
 

@@ -475,4 +475,14 @@ void main() {
 
     expect(container.read(coreDispatcherProvider), isNull);
   });
+
+  test('GivenDispatcherThrows_WhenOpened_ThenFailed', () async {
+    await start();
+    rig.core.throwing = StateError('the core fell over');
+
+    await rig.access.open();
+
+    expect(rig.state, isA<CopyAccessFailed>());
+    expect(await rig.access.token(), isNull);
+  });
 }

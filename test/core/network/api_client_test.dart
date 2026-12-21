@@ -13,6 +13,7 @@ import 'package:fortuna_ui/core/bindings/worker_core_dispatcher.dart';
 import 'package:fortuna_ui/core/config/app_config.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/network/api_client.dart';
+import 'package:fortuna_ui/core/network/copy_transport.dart';
 import 'package:fortuna_ui/core/network/date_only_fields.dart';
 import 'package:fortuna_ui/core/network/ffi_transport.dart';
 import 'package:fortuna_ui/core/result/result.dart';
@@ -1271,19 +1272,26 @@ void copyDioTests() {
   }
 
   group('dioProvider in a local copy', () {
-    test('GivenCopyHeld_WhenDioRead_ThenPlainHttpToTheServer', () async {
+    test('GivenCopyHeld_WhenServerRouteRequested_ThenServerNotCore', () async {
       final dispatcher = CapturingDispatcher(
         const CoreResponse(status: 200, body: '{}'),
       );
       final container = await copyHeld(dispatcher);
 
       final dio = container.read(dioProvider);
-      final adapter = CapturingHttpAdapter('{"data":null}');
-      dio.httpClientAdapter = adapter;
-      await dio.get<Object?>('/api/ping');
-
       expect(dio.options.baseUrl, 'https://fortuna.example');
-      expect(adapter.requests, 1, reason: 'the HTTP adapter got it');
+      expect(dio.httpClientAdapter, isA<RoutingHttpClientAdapter>());
+      final server = CapturingHttpAdapter('{"data":null}');
+      final routing = RoutingHttpClientAdapter(
+        core: (dio.httpClientAdapter as RoutingHttpClientAdapter).core,
+        server: server,
+        onLocalWrite: () {},
+        serverSessionVerified: () => true,
+      );
+      dio.httpClientAdapter = routing;
+      await dio.get<Object?>('/api/subscription');
+
+      expect(server.requests, 1, reason: 'the server leg got it');
       expect(dispatcher.sent, isNull, reason: 'nothing reaches the core');
     });
   });
