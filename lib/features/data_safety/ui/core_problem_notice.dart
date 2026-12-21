@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/bindings/core_dispatcher.dart';
+import '../../../core/config/instance_config.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/ffi_transport.dart';
 import '../../../core/network/offline_capabilities.dart';
@@ -64,6 +65,12 @@ class _CoreProblemNoticeState extends ConsumerState<CoreProblemNotice> {
     // Only a report counts: while the provider restarts after "Try again" it
     // still carries the problem it had, which is no longer current.
     ref.listen(coreProblemProvider, (_, next) {
+      // The tab works on the server only while another holds the copy's core
+      // (FR-SY-15): no banner, the copy's own indicator says so.
+      if (ref.read(instanceConfigProvider).holdsLocalCopy &&
+          next.value == CoreUnavailableKind.openElsewhere) {
+        return;
+      }
       if (next case AsyncData(:final value)
           when value == CoreUnavailableKind.openElsewhere ||
               value == CoreUnavailableKind.storageUnavailable) {

@@ -62,8 +62,12 @@ the web files the same way for the image. The `Release Windows` workflow builds
 
 Change `CORE_VERSION` together with the vendored header when the core changes,
 to a commit on fortuna-api's `develop` (or a tag) that holds every core change
-the application relies on. It names the merge of fortuna-api's web core
-(#331) into `develop`, which fortuna-api 4.5.0 releases.
+the application relies on. It names the merge of fortuna-api's local copy core
+and its documentation fix (#344 and #345) into `develop`.
+
+The replica routes (`/api/replica/...`) are core-only and the generator does not
+read them from the header, so they are listed by hand in
+`lib/core/bindings/replica_routes.dart`.
 
 ## Routes a core does not implement
 

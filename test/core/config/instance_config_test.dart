@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -563,4 +564,249 @@ void main() {
       expect(container.read(instanceConfigProvider).mode, AppMode.local);
     });
   });
+
+  group('InstanceConfigController local copy', () {
+    const build = AppConfig(
+      apiBaseUrl: 'https://build.example',
+      googleClientId: '',
+      transport: Transport.http,
+      databasePath: '',
+    );
+
+    ProviderContainer containerWith(
+      PreferencesStore store, {
+      CoreLibraryAvailability core = CoreLibraryAvailability.available,
+    }) {
+      final container = ProviderContainer(
+        overrides: [
+          appConfigProvider.overrideWithValue(build),
+          preferencesStoreProvider.overrideWithValue(store),
+          coreLibraryProbeProvider.overrideWithValue(
+            FixedCoreLibraryProbe(core),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      return container;
+    }
+
+    Future<InMemoryPreferencesStore> storeWith(LocalCopyMarker marker) async {
+      final store = InMemoryPreferencesStore();
+      await store.write(PreferenceKey.localCopy, jsonEncode(marker.toJson()));
+      return store;
+    }
+
+    const here = LocalCopyMarker(
+      address: 'https://build.example',
+      subject: 'user-1',
+    );
+
+    test('GivenMarkerForThisAddress_WhenRestored_ThenHoldsLocalCopy', () async {
+      final container = containerWith(await storeWith(here));
+
+      await container.read(instanceConfigProvider.notifier).restore();
+
+      final config = container.read(instanceConfigProvider);
+      expect(config.holdsLocalCopy, isTrue);
+      expect(config.localCopy?.subject, 'user-1');
+    });
+
+    test(
+      'GivenMarkerForAnotherAddress_WhenRestored_ThenNoCopyAndMarkerRemoved',
+      () async {
+        final store = await storeWith(
+          const LocalCopyMarker(address: 'https://other.example', subject: 's'),
+        );
+        final container = containerWith(store);
+
+        await container.read(instanceConfigProvider.notifier).restore();
+
+        expect(container.read(instanceConfigProvider).holdsLocalCopy, isFalse);
+        expect(container.read(instanceConfigProvider).localCopy, isNull);
+        expect(await store.read(PreferenceKey.localCopy), isNull);
+      },
+    );
+
+    test('GivenLocalModeAndMarker_WhenRestored_ThenNoCopy', () async {
+      final store = await storeWith(here);
+      await store.write(PreferenceKey.instanceMode, 'local');
+      final container = containerWith(store);
+
+      await container.read(instanceConfigProvider.notifier).restore();
+
+      final config = container.read(instanceConfigProvider);
+      expect(config.mode, AppMode.local);
+      expect(config.holdsLocalCopy, isFalse);
+    });
+
+    test('GivenCopy_WhenLeft_ThenMarkerRemovedAndNoCopy', () async {
+      final store = InMemoryPreferencesStore();
+      final container = containerWith(store);
+      final instances = container.read(instanceConfigProvider.notifier);
+
+      await instances.useLocalCopy(here);
+      expect(container.read(instanceConfigProvider).holdsLocalCopy, isTrue);
+      expect(await store.read(PreferenceKey.localCopy), isNotNull);
+
+      await instances.leaveLocalCopy();
+
+      expect(container.read(instanceConfigProvider).holdsLocalCopy, isFalse);
+      expect(container.read(instanceConfigProvider).localCopy, isNull);
+      expect(await store.read(PreferenceKey.localCopy), isNull);
+    });
+
+    test('GivenCopy_WhenLeftForLocalMode_ThenMarkerGoneAndLocalModeIn'
+        'OneWrite (UC-61, A62)', () async {
+      final store = await storeWith(here);
+      final container = containerWith(store);
+      final instances = container.read(instanceConfigProvider.notifier);
+      await instances.restore();
+
+      expect(await instances.leaveLocalCopyForLocalMode(), isTrue);
+
+      final config = container.read(instanceConfigProvider);
+      expect(config.mode, AppMode.local);
+      expect(config.localCopy, isNull);
+      expect(await store.read(PreferenceKey.instanceMode), 'local');
+      expect(await store.read(PreferenceKey.localCopy), isNull);
+    });
+
+    test('GivenModeWriteFails_WhenLeftForLocalMode_ThenFalseAndMarker'
+        'Kept (UC-61, A62)', () async {
+      final store = _FailingStore({PreferenceKey.instanceMode});
+      await store.write(PreferenceKey.localCopy, jsonEncode(here.toJson()));
+      final container = containerWith(store);
+      final instances = container.read(instanceConfigProvider.notifier);
+      await instances.restore();
+
+      expect(await instances.leaveLocalCopyForLocalMode(), isFalse);
+
+      final config = container.read(instanceConfigProvider);
+      expect(config.holdsLocalCopy, isTrue, reason: 'neither part happened');
+      expect(config.mode, isNot(AppMode.local));
+      expect(await store.read(PreferenceKey.localCopy), isNotNull);
+      expect(await store.read(PreferenceKey.instanceMode), isNull);
+    });
+
+    test('GivenLocalModeWrittenMarkerNotRemoved_WhenRestored_ThenMarker'
+        'Removed (UC-61, A62)', () async {
+      final store = await storeWith(here);
+      await store.write(PreferenceKey.instanceMode, 'local');
+      final container = containerWith(store);
+
+      await container.read(instanceConfigProvider.notifier).restore();
+
+      expect(container.read(instanceConfigProvider).mode, AppMode.local);
+      expect(container.read(instanceConfigProvider).localCopy, isNull);
+      expect(
+        await store.read(PreferenceKey.localCopy),
+        isNull,
+        reason: 'local mode written is the combined write done',
+      );
+    });
+
+    test('GivenCopy_WhenUseInstance_ThenRefused', () async {
+      final store = InMemoryPreferencesStore();
+      final container = containerWith(store);
+      final instances = container.read(instanceConfigProvider.notifier);
+      await instances.useLocalCopy(here);
+
+      await expectLater(
+        instances.useInstance('https://fortuna.example'),
+        throwsStateError,
+      );
+      await expectLater(instances.useDefaultInstance(), throwsStateError);
+      await expectLater(instances.useLocalMode(), throwsStateError);
+      expect(container.read(instanceConfigProvider).address, build.apiBaseUrl);
+      expect(await store.read(PreferenceKey.instanceAddress), isNull);
+    });
+
+    test('GivenCopy_WhenEndingMarked_ThenRestoredMarkerCarriesIt', () async {
+      final store = InMemoryPreferencesStore();
+      final first = containerWith(store);
+      final instances = first.read(instanceConfigProvider.notifier);
+      await instances.useLocalCopy(here);
+
+      await instances.markLocalCopyEnding(LocalCopyEnding.erase);
+
+      expect(
+        first.read(instanceConfigProvider).localCopy?.ending,
+        LocalCopyEnding.erase,
+      );
+      final second = containerWith(store);
+      await second.read(instanceConfigProvider.notifier).restore();
+      expect(
+        second.read(instanceConfigProvider).localCopy?.ending,
+        LocalCopyEnding.erase,
+      );
+      expect(second.read(instanceConfigProvider).holdsLocalCopy, isTrue);
+    });
+
+    test('GivenNoCopy_WhenEndingMarked_ThenStateError', () async {
+      final container = containerWith(InMemoryPreferencesStore());
+
+      await expectLater(
+        container
+            .read(instanceConfigProvider.notifier)
+            .markLocalCopyEnding(LocalCopyEnding.keep),
+        throwsStateError,
+      );
+    });
+
+    test('GivenMarkerWithoutEnding_WhenRestored_ThenEndingNull', () async {
+      final store = InMemoryPreferencesStore();
+      await store.write(
+        PreferenceKey.localCopy,
+        '{"address":"https://build.example","subject":"user-1"}',
+      );
+      final container = containerWith(store);
+
+      await container.read(instanceConfigProvider.notifier).restore();
+
+      final marker = container.read(instanceConfigProvider).localCopy;
+      expect(marker, isNotNull);
+      expect(marker!.ending, isNull);
+      expect(marker.toJson().containsKey('ending'), isFalse);
+    });
+
+    test('GivenMarkerWithUnknownEnding_WhenRestored_ThenMarkerKeptEnding'
+        'Null (T2)', () async {
+      final store = InMemoryPreferencesStore();
+      await store.write(
+        PreferenceKey.localCopy,
+        '{"address":"https://build.example","subject":"user-1",'
+        '"ending":"somethingNewer"}',
+      );
+      final container = containerWith(store);
+
+      await container.read(instanceConfigProvider.notifier).restore();
+
+      final marker = container.read(instanceConfigProvider).localCopy;
+      expect(marker, here, reason: 'the copy is not forgotten for it');
+    });
+
+    test('GivenCopy_WhenConfigCopied_ThenMarkerIsCarried', () async {
+      final container = containerWith(InMemoryPreferencesStore());
+      await container.read(instanceConfigProvider.notifier).useLocalCopy(here);
+
+      final copy = container
+          .read(instanceConfigProvider)
+          .copyWith(localModeLost: true);
+
+      expect(copy.localCopy, here);
+    });
+  });
+}
+
+/// Writes that fail for [failing] keys, as storage can.
+class _FailingStore extends InMemoryPreferencesStore {
+  _FailingStore(this.failing);
+
+  final Set<PreferenceKey> failing;
+
+  @override
+  Future<void> write(PreferenceKey key, String value) {
+    if (failing.contains(key)) throw StateError('storage failed');
+    return super.write(key, value);
+  }
 }

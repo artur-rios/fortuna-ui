@@ -10,6 +10,7 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/network/copy_transport.dart';
 import '../../../core/result/result.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
@@ -55,7 +56,11 @@ final class PlansShown extends PlansState {
 final ownSubscriptionProvider = FutureProvider.autoDispose<SubscriptionStatus?>(
   (ref) async {
     final session = ref.watch(sessionProvider);
-    if (session is! SignedIn || session.mode == AppMode.local) return null;
+    if (!ref.watch(serverSessionVerifiedProvider) ||
+        session is! SignedIn ||
+        session.mode == AppMode.local) {
+      return null;
+    }
     final result = await ref.watch(billingRepositoryProvider).subscription();
     return result.valueOrNull;
   },

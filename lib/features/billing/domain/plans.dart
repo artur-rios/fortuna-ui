@@ -63,9 +63,16 @@ class PlanOffer {
 /// What `GET /api/server` says about payments.
 @immutable
 class ServerOffer {
-  const ServerOffer({required this.paymentsEnabled, required this.plans});
+  const ServerOffer({
+    required this.paymentsEnabled,
+    required this.plans,
+    this.localCopies = false,
+  });
 
   final bool paymentsEnabled;
+
+  /// Whether the instance syncs local copies (`GET /api/server`).
+  final bool localCopies;
   final List<PlanOffer> plans;
 }
 

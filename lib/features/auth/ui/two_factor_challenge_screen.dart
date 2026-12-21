@@ -188,7 +188,8 @@ class _TwoFactorChallengeScreenState
 
   static (String, bool)? _message(ChallengeFormState state) => switch (state) {
     ChallengeInvalid(:final reason) ||
-    ChallengeRefused(:final reason) => (reason, true),
+    ChallengeRefused(:final reason) ||
+    ChallengeHeldByCopy(:final reason) => (reason, true),
     ChallengeReady(:final notice?) => (notice, false),
     _ => null,
   };

@@ -80,6 +80,22 @@ final class ChallengePending extends SessionState {
 /// installation has one account, so a fixed marker stands in for it.
 const localSubjectReference = 'local';
 
+/// What the server says of a session (FR-SE-18, FR-SY-06).
+///
+/// Only a device that holds a local copy ever sees anything but [verified]:
+/// there the copy stays open while the server cannot vouch for the session.
+enum ServerSession {
+  /// The server accepted the token.
+  verified,
+
+  /// The server could not be asked (offline, or it failed), so the stored
+  /// token is neither confirmed nor refused.
+  unverified,
+
+  /// The server refused the token, or there is none. The copy stays open.
+  ended,
+}
+
 /// A verified session.
 @immutable
 final class SignedIn extends SessionState {
@@ -87,7 +103,18 @@ final class SignedIn extends SessionState {
     required this.role,
     required this.mode,
     required this.subjectReference,
+    this.server = ServerSession.verified,
   });
+
+  /// What the server says of this session.
+  final ServerSession server;
+
+  SignedIn copyWith({ServerSession? server}) => SignedIn(
+    role: role,
+    mode: mode,
+    subjectReference: subjectReference,
+    server: server ?? this.server,
+  );
 
   final Role role;
   final AppMode mode;

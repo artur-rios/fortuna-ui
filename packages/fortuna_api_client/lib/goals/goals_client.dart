@@ -17,7 +17,8 @@ import 'package:retrofit/retrofit.dart'
         Body,
         Headers,
         Path,
-        Query;
+        Query,
+        Header;
 
 import 'models/create_goal_command.dart' show CreateGoalCommand;
 import 'models/goal_command_output_data_output_response.dart'
@@ -92,6 +93,8 @@ abstract class GoalsClient {
     },
     CancelToken? cancelToken,
     Options? options,
+    String? fortunaAssignedIds,
+    String? fortunaReplayId,
     required CreateGoalCommand body,
   }) async {
     final _options = (options ?? Options()).copyWith(
@@ -104,6 +107,9 @@ abstract class GoalsClient {
             in (options?.headers ?? const <String, Object?>{}).entries)
           if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
         'Accept': "application/json",
+        if (fortunaAssignedIds != null)
+          "Fortuna-Assigned-Ids": fortunaAssignedIds,
+        if (fortunaReplayId != null) "Fortuna-Replay-Id": fortunaReplayId,
       },
     );
     final response = await _transport.request<dynamic>(
@@ -127,6 +133,12 @@ abstract class GoalsClient {
     },
     @CancelRequest() CancelToken? cancelToken,
     Options? options,
+
+    /// Ids the client gave the records this request creates, as a JSON object of role to GUID (for example `{"account":"<guid>"}`); the server uses them instead of making its own. Honoured whatever `FORTUNA_SYNC_ENABLED` says. A malformed value is refused as `invalid-assigned-ids` (400) and an id already used as `id-taken` (409). An id a natural key answers with an existing server record comes back in `Fortuna-Superseded`.
+    @Header('Fortuna-Assigned-Ids') String? fortunaAssignedIds,
+
+    /// Names this delivery of the request, so that sending it again after a lost answer applies it once: the second delivery gets the first one's answer, with `Fortuna-Replayed: true`. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; not a GUID is refused (400). While the first delivery is still being applied the answer is 503 with `Retry-After`.
+    @Header('Fortuna-Replay-Id') String? fortunaReplayId,
     @Body() required CreateGoalCommand body,
   });
   Future<GoalOutputDataOutput$Response> _getApiGoalsByIdWithOptions({
@@ -178,6 +190,9 @@ abstract class GoalsClient {
     CancelToken? cancelToken,
     Options? options,
     required String id,
+    String? fortunaAssignedIds,
+    String? fortunaReplayId,
+    String? ifMatch,
     required UpdateGoalCommand body,
   }) async {
     final _options = (options ?? Options()).copyWith(
@@ -190,6 +205,10 @@ abstract class GoalsClient {
             in (options?.headers ?? const <String, Object?>{}).entries)
           if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
         'Accept': "application/json",
+        if (fortunaAssignedIds != null)
+          "Fortuna-Assigned-Ids": fortunaAssignedIds,
+        if (fortunaReplayId != null) "Fortuna-Replay-Id": fortunaReplayId,
+        if (ifMatch != null) "If-Match": ifMatch,
       },
     );
     final response = await _transport.request<dynamic>(
@@ -214,6 +233,15 @@ abstract class GoalsClient {
     @CancelRequest() CancelToken? cancelToken,
     Options? options,
     @Path('id') required String id,
+
+    /// Ids the client gave the records this request creates, as a JSON object of role to GUID (for example `{"account":"<guid>"}`); the server uses them instead of making its own. Honoured whatever `FORTUNA_SYNC_ENABLED` says. A malformed value is refused as `invalid-assigned-ids` (400) and an id already used as `id-taken` (409). An id a natural key answers with an existing server record comes back in `Fortuna-Superseded`.
+    @Header('Fortuna-Assigned-Ids') String? fortunaAssignedIds,
+
+    /// Names this delivery of the request, so that sending it again after a lost answer applies it once: the second delivery gets the first one's answer, with `Fortuna-Replayed: true`. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; not a GUID is refused (400). While the first delivery is still being applied the answer is 503 with `Retry-After`.
+    @Header('Fortuna-Replay-Id') String? fortunaReplayId,
+
+    /// The record's version the client's change is based on, a non-negative whole number in quotes (for example `"42"`; 0 for a record never journaled). The write is refused as `changed-since` (412) when the record's current version is greater. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; a malformed value is refused (400).
+    @Header('If-Match') String? ifMatch,
     @Body() required UpdateGoalCommand body,
   });
   Future<GoalCommandOutputDataOutput$Response> _deleteApiGoalsByIdWithOptions({
@@ -224,12 +252,22 @@ abstract class GoalsClient {
     CancelToken? cancelToken,
     Options? options,
     required String id,
+    String? fortunaAssignedIds,
+    String? fortunaReplayId,
+    String? ifMatch,
   }) async {
     final _options = (options ?? Options()).copyWith(
       method: "DELETE",
       responseType: ResponseType.json,
       extra: {...?options?.extra, ...extra},
-      headers: {...?options?.headers, 'Accept': "application/json"},
+      headers: {
+        ...?options?.headers,
+        'Accept': "application/json",
+        if (fortunaAssignedIds != null)
+          "Fortuna-Assigned-Ids": fortunaAssignedIds,
+        if (fortunaReplayId != null) "Fortuna-Replay-Id": fortunaReplayId,
+        if (ifMatch != null) "If-Match": ifMatch,
+      },
     );
     final response = await _transport.request<dynamic>(
       "/api/goals/" + id.toString(),
@@ -251,6 +289,15 @@ abstract class GoalsClient {
     @CancelRequest() CancelToken? cancelToken,
     Options? options,
     @Path('id') required String id,
+
+    /// Ids the client gave the records this request creates, as a JSON object of role to GUID (for example `{"account":"<guid>"}`); the server uses them instead of making its own. Honoured whatever `FORTUNA_SYNC_ENABLED` says. A malformed value is refused as `invalid-assigned-ids` (400) and an id already used as `id-taken` (409). An id a natural key answers with an existing server record comes back in `Fortuna-Superseded`.
+    @Header('Fortuna-Assigned-Ids') String? fortunaAssignedIds,
+
+    /// Names this delivery of the request, so that sending it again after a lost answer applies it once: the second delivery gets the first one's answer, with `Fortuna-Replayed: true`. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; not a GUID is refused (400). While the first delivery is still being applied the answer is 503 with `Retry-After`.
+    @Header('Fortuna-Replay-Id') String? fortunaReplayId,
+
+    /// The record's version the client's change is based on, a non-negative whole number in quotes (for example `"42"`; 0 for a record never journaled). The write is refused as `changed-since` (412) when the record's current version is greater. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; a malformed value is refused (400).
+    @Header('If-Match') String? ifMatch,
   });
   Future<GoalProgressDetailOutputDataOutput$Response>
   _getApiGoalsByIdProgressWithOptions({
@@ -333,6 +380,8 @@ class _GoalsClientWithOptions extends _GoalsClient {
     },
     CancelToken? cancelToken,
     Options? options,
+    String? fortunaAssignedIds,
+    String? fortunaReplayId,
     required CreateGoalCommand body,
   }) {
     return options == null
@@ -340,12 +389,16 @@ class _GoalsClientWithOptions extends _GoalsClient {
             extra: extra,
             cancelToken: cancelToken,
             options: options,
+            fortunaAssignedIds: fortunaAssignedIds,
+            fortunaReplayId: fortunaReplayId,
             body: body,
           )
         : _postApiGoalsWithOptions(
             extra: extra,
             cancelToken: cancelToken,
             options: options,
+            fortunaAssignedIds: fortunaAssignedIds,
+            fortunaReplayId: fortunaReplayId,
             body: body,
           );
   }
@@ -387,6 +440,9 @@ class _GoalsClientWithOptions extends _GoalsClient {
     CancelToken? cancelToken,
     Options? options,
     required String id,
+    String? fortunaAssignedIds,
+    String? fortunaReplayId,
+    String? ifMatch,
     required UpdateGoalCommand body,
   }) {
     return options == null
@@ -395,6 +451,9 @@ class _GoalsClientWithOptions extends _GoalsClient {
             cancelToken: cancelToken,
             options: options,
             id: id,
+            fortunaAssignedIds: fortunaAssignedIds,
+            fortunaReplayId: fortunaReplayId,
+            ifMatch: ifMatch,
             body: body,
           )
         : _putApiGoalsByIdWithOptions(
@@ -402,6 +461,9 @@ class _GoalsClientWithOptions extends _GoalsClient {
             cancelToken: cancelToken,
             options: options,
             id: id,
+            fortunaAssignedIds: fortunaAssignedIds,
+            fortunaReplayId: fortunaReplayId,
+            ifMatch: ifMatch,
             body: body,
           );
   }
@@ -415,6 +477,9 @@ class _GoalsClientWithOptions extends _GoalsClient {
     CancelToken? cancelToken,
     Options? options,
     required String id,
+    String? fortunaAssignedIds,
+    String? fortunaReplayId,
+    String? ifMatch,
   }) {
     return options == null
         ? super.deleteApiGoalsById(
@@ -422,12 +487,18 @@ class _GoalsClientWithOptions extends _GoalsClient {
             cancelToken: cancelToken,
             options: options,
             id: id,
+            fortunaAssignedIds: fortunaAssignedIds,
+            fortunaReplayId: fortunaReplayId,
+            ifMatch: ifMatch,
           )
         : _deleteApiGoalsByIdWithOptions(
             extra: extra,
             cancelToken: cancelToken,
             options: options,
             id: id,
+            fortunaAssignedIds: fortunaAssignedIds,
+            fortunaReplayId: fortunaReplayId,
+            ifMatch: ifMatch,
           );
   }
 

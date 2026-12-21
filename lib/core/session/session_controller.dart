@@ -8,6 +8,8 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
 
+import '../config/instance_config.dart';
+import '../network/local_copy_access.dart' show copyHeldElsewhereProvider;
 import '../storage/token_store.dart';
 import 'session.dart';
 import 'session_teardown.dart';
@@ -51,6 +53,53 @@ class SessionController extends Notifier<SessionState> {
   @override
   SessionState build() => const SignedOut();
 
+  /// The copy's session, set aside while a sign-in attempt replaces it, so a
+  /// failed attempt gives it back (FR-SY-06).
+  SignedIn? _aside;
+
+  /// The copy's session in [candidate], where this device holds a copy and
+  /// [candidate] is the copy's own subject's.
+  SignedIn? _copySession(SessionState candidate) {
+    final copy = ref.read(instanceConfigProvider);
+    if (!copy.holdsLocalCopy || candidate is! SignedIn) return null;
+    return candidate.subjectReference == copy.localCopy!.subject
+        ? candidate
+        : null;
+  }
+
+  void _setAside() {
+    final copy = _copySession(state);
+    if (copy != null) _aside = copy;
+  }
+
+  /// Opens the copy's session without a granted token: restored as unverified
+  /// or ended, or verified again. With [clearToken] the stored token goes.
+  ///
+  /// Not where the copy is gone, or marked for its account's erasure (A68):
+  /// a start that raced the erase is signed out instead, and the copy never
+  /// opens without a password for an account that no longer exists.
+  Future<void> openCopySession(
+    SignedIn session, {
+    bool clearToken = false,
+  }) async {
+    if (clearToken) await _clearToken();
+    final copy = ref.read(instanceConfigProvider);
+    if (!copy.holdsLocalCopy ||
+        copy.localCopy?.ending == LocalCopyEnding.eraseAccount) {
+      if (state is! SignedOut) state = const SignedOut();
+      return;
+    }
+    state = session;
+  }
+
+  Future<void> _clearToken() async {
+    try {
+      await ref.read(tokenStoreProvider).clear();
+    } on Object {
+      // The session ends regardless, as in [rejectedByApi].
+    }
+  }
+
   /// Restores a session at start-up (`UC-11`).
   ///
   /// [verify] asks the API whether the stored token is still good. The session
@@ -78,10 +127,16 @@ class SessionController extends Notifier<SessionState> {
   }
 
   /// Records that credentials have been submitted.
-  void beginAuthentication() => state = const Authenticating();
+  void beginAuthentication() {
+    _setAside();
+    state = const Authenticating();
+  }
 
   /// Records that the API answered with a two-factor challenge (`UC-04`).
-  void challenge(ChallengePending pending) => state = pending;
+  void challenge(ChallengePending pending) {
+    _setAside();
+    state = pending;
+  }
 
   /// Returns to signed out from an authentication that did not complete.
   ///
@@ -89,13 +144,34 @@ class SessionController extends Notifier<SessionState> {
   /// challenge (`UC-04 AF-03`). Named for what it means rather than reusing
   /// [signOut], which tears down caches and view state that a failed sign-in
   /// never built.
-  void challengeAbandoned({String? reason}) =>
-      state = SignedOut(reason: reason);
+  ///
+  /// Where a copy's session was set aside, it comes back instead: a failed
+  /// sign-in does not end the copy's offline session (FR-SY-06).
+  void challengeAbandoned({String? reason}) {
+    // Only an attempt can be abandoned: a session is not one (a second call
+    // must not end a copy's session).
+    if (state is! Authenticating && state is! ChallengePending) return;
+    final aside = _aside;
+    _aside = null;
+    state = aside ?? SignedOut(reason: reason);
+  }
 
   /// Grants a session and persists its token.
   Future<void> grant({required String token, required SignedIn session}) async {
     await ref.read(tokenStoreProvider).write(token);
+    _aside = null;
     state = session;
+  }
+
+  /// Ends the session for good, copy or not: the token goes, everything is
+  /// torn down and the session is signed out with [reason]. For an account
+  /// that no longer exists, where keeping a copy's session open would be
+  /// wrong ([rejectedByApi] keeps it).
+  Future<void> endSession({String? reason}) async {
+    await _clearToken();
+    await ref.read(sessionTeardownProvider).runAll();
+    _aside = null;
+    state = SignedOut(reason: reason);
   }
 
   /// Signs out deliberately (`UC-12` main flow).
@@ -114,6 +190,7 @@ class SessionController extends Notifier<SessionState> {
     }
 
     await ref.read(sessionTeardownProvider).runAll();
+    _aside = null;
     state = const SignedOut();
     return const SignedOutCleanly();
   }
@@ -132,12 +209,30 @@ class SessionController extends Notifier<SessionState> {
   Future<void> rejectedByApi({
     String reason = 'Your session expired. Please sign in again.',
   }) async {
-    try {
-      await ref.read(tokenStoreProvider).clear();
-    } on Object {
-      // Deliberately swallowed: see above. The session ends regardless.
+    await _clearToken();
+
+    // A copy outlives the server session (FR-SY-07): the token goes and the
+    // session ends on the server's side only, with nothing torn down. While a
+    // sign-in attempt holds the copy's session aside, that one ends instead.
+    // An ended session stays the instance it was: a new one would wake what
+    // watches the session, which asks the server again, which refuses again.
+    // A72: a tab where another tab holds the copy holds none: its session
+    // ends as one without a copy does.
+    final elsewhere = ref.read(copyHeldElsewhereProvider);
+    final copy = elsewhere ? null : _copySession(state);
+    if (copy != null) {
+      if (copy.server != ServerSession.ended) {
+        state = copy.copyWith(server: ServerSession.ended);
+      }
+      return;
+    }
+    final aside = _aside;
+    if (!elsewhere && aside != null && state is! SignedIn) {
+      _aside = aside.copyWith(server: ServerSession.ended);
+      return;
     }
 
+    _aside = null;
     await ref.read(sessionTeardownProvider).runAll();
     state = SignedOut(reason: reason);
   }

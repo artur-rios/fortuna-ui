@@ -21,9 +21,11 @@ import '../result/result.dart';
 import '../session/session.dart';
 import '../session/session_controller.dart';
 import '../storage/token_store.dart';
+import 'copy_transport.dart';
 import 'date_only_fields.dart';
 import 'explicit_nulls.dart';
 import 'ffi_transport.dart';
+import 'local_copy_access.dart';
 
 /// Routes a caller reaches without a session (`UC-03`, `UC-04`, `UC-05`, `UC-09`,
 /// `UC-47`, `UC-48`). A 401 from one of them is the API refusing what was submitted — a
@@ -68,6 +70,7 @@ class ApiClientFactory {
     this.onUnauthenticated,
     this.onPaymentRequired,
     this.offlineDispatcher,
+    this.adapter,
   });
 
   final String baseUrl;
@@ -77,6 +80,10 @@ class ApiClientFactory {
   /// core instead of the network — the same `dio`, a different way out of it
   /// (`UC-02`, `FR-DA-02`).
   final CoreDispatcher? offlineDispatcher;
+
+  /// The way out of the `dio`, which wins over [offlineDispatcher]: a local
+  /// copy's routing between the core and the server.
+  final HttpClientAdapter? adapter;
 
   /// Invoked when the API rejects the token, so the session can end
   /// (`FR-SE-19`). Deliberately a callback rather than a direct dependency on
@@ -101,7 +108,10 @@ class ApiClientFactory {
     );
 
     final dispatcher = offlineDispatcher;
-    if (dispatcher != null) {
+    final custom = adapter;
+    if (custom != null) {
+      dio.httpClientAdapter = custom;
+    } else if (dispatcher != null) {
       dio.httpClientAdapter = FfiHttpClientAdapter(dispatcher);
     }
 
@@ -329,8 +339,20 @@ final databasePathResolverProvider = Provider<String Function(String)>(
 /// `null` on every other transport, which is what makes the offline branch in
 /// [dioProvider] a single question rather than a mode flag threaded everywhere.
 final coreDispatcherProvider = Provider<CoreDispatcher?>((ref) {
-  final instance = ref.watch(instanceConfigProvider);
-  if (instance.mode != AppMode.local) return null;
+  // Only what decides whether there is a core: a rewrite of the copy's
+  // marker (its ending, marked and cleared around a refresh) must not shut
+  // down the core the copy is working in.
+  final (:mode, :holdsLocalCopy) = ref.watch(
+    instanceConfigProvider.select(
+      (instance) =>
+          (mode: instance.mode, holdsLocalCopy: instance.holdsLocalCopy),
+    ),
+  );
+  // A device that holds a local copy opens the same core, for the copy
+  // (FR-SY-15): unless another tab holds it, when this one works on the
+  // server only.
+  final holdsCopy = holdsLocalCopy && !ref.watch(copyHeldElsewhereProvider);
+  if (mode != AppMode.local && !holdsCopy) return null;
 
   final path = ref.watch(coreLibraryProbeProvider).libraryPath;
   if (path == null) return null;
@@ -377,23 +399,68 @@ final coreProblemProvider = StreamProvider<CoreUnavailableKind>((ref) {
 /// that pointing the application at a different instance rebuilds the client
 /// that talks to it, with no step for anyone to forget.
 final dioProvider = Provider<Dio>((ref) {
-  final instance = ref.watch(instanceConfigProvider);
-  final dispatcher = ref.watch(coreDispatcherProvider);
+  // M1: only what the client is built from. A copy's marker rewritten (its
+  // ending marked) does not replace the client, nor the requests in flight.
+  final (address, _, holdsLocalCopy) = ref.watch(
+    instanceConfigProvider.select(
+      (instance) => (instance.address, instance.mode, instance.holdsLocalCopy),
+    ),
+  );
+  final copyDispatcher = holdsLocalCopy && !ref.watch(copyHeldElsewhereProvider)
+      ? ref.watch(coreDispatcherProvider)
+      : null;
+  // In a local copy each request goes to the core or to the server (FR-SY-15).
+  final dispatcher = holdsLocalCopy ? null : ref.watch(coreDispatcherProvider);
 
   return ApiClientFactory(
     // In offline mode nothing is ever sent anywhere, but `dio` still requires a
     // base against which to resolve a path. This one names the transport rather
     // than a host, so a request that somehow escaped would fail visibly instead
     // of reaching a real address.
-    baseUrl: dispatcher != null ? 'core://fortuna/' : instance.address,
+    baseUrl: dispatcher != null ? 'core://fortuna/' : address,
     tokenStore: ref.watch(tokenStoreProvider),
     offlineDispatcher: dispatcher,
+    adapter: copyDispatcher == null
+        ? null
+        : RoutingHttpClientAdapter(
+            core: CopyCoreAdapter(
+              FfiHttpClientAdapter(copyDispatcher),
+              ref.read(localCopyAccessProvider.notifier),
+            ),
+            server: ref.watch(copyServerAdapterProvider),
+            onLocalWrite: () {
+              if (ref.mounted) {
+                ref.read(localWriteSignalProvider.notifier).signal();
+              }
+            },
+            serverSessionVerified: () =>
+                ref.mounted && ref.read(serverSessionVerifiedProvider),
+          ),
     // FR-SE-19: a rejected token ends the session. No silent refresh, and no
     // replay of whatever was interrupted (FR-SE-20).
     onUnauthenticated: () =>
         unawaited(ref.read(sessionProvider.notifier).rejectedByApi()),
     // UC-52: a 402 anywhere has the subscription read again.
     // Not once this client has been replaced and its ref disposed.
+    onPaymentRequired: () {
+      if (ref.mounted) {
+        ref.read(paymentRequiredSignalProvider.notifier).signal();
+      }
+    },
+  ).create();
+});
+
+/// A `dio` on the instance's address that never reaches the in-process core
+/// (sync's server side, FR-SY): the bearer token, `onUnauthenticated` and
+/// `onPaymentRequired` as [dioProvider] has them.
+final serverDioProvider = Provider<Dio>((ref) {
+  final instance = ref.watch(instanceConfigProvider);
+
+  return ApiClientFactory(
+    baseUrl: instance.address,
+    tokenStore: ref.watch(tokenStoreProvider),
+    onUnauthenticated: () =>
+        unawaited(ref.read(sessionProvider.notifier).rejectedByApi()),
     onPaymentRequired: () {
       if (ref.mounted) {
         ref.read(paymentRequiredSignalProvider.notifier).signal();

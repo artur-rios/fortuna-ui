@@ -8,6 +8,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
@@ -38,6 +39,63 @@ final coreLibraryProbeProvider = Provider<CoreLibraryProbe>(
   (ref) => defaultCoreLibraryProbe(),
 );
 
+/// How a local copy is being ended, written to its marker before the end
+/// starts so that a crash in the middle can be told apart later.
+///
+/// [kept] follows [keep] once the local account that now owns the records
+/// has had its recovery codes confirmed (UC-61, A63): what is left is only
+/// to hand the device over to local mode.
+enum LocalCopyEnding { keep, erase, refresh, kept, eraseAccount }
+
+/// The mark of a complete local copy on this device: the instance it was taken
+/// from and the account it belongs to.
+@immutable
+class LocalCopyMarker {
+  const LocalCopyMarker({
+    required this.address,
+    required this.subject,
+    this.ending,
+  });
+
+  factory LocalCopyMarker.fromJson(Map<String, Object?> json) {
+    final ending = json['ending'];
+    return LocalCopyMarker(
+      address: json['address']! as String,
+      subject: json['subject']! as String,
+      // An ending this build doesn't know (a newer build's) is none, rather
+      // than the whole marker dropped with the copy it marks (T2).
+      ending: ending is String
+          ? LocalCopyEnding.values.asNameMap()[ending]
+          : null,
+    );
+  }
+
+  final String address;
+  final String subject;
+
+  /// How the copy is being ended, or `null` while it is not.
+  final LocalCopyEnding? ending;
+
+  LocalCopyMarker withEnding(LocalCopyEnding ending) =>
+      LocalCopyMarker(address: address, subject: subject, ending: ending);
+
+  Map<String, Object?> toJson() => {
+    'address': address,
+    'subject': subject,
+    if (ending != null) 'ending': ending!.name,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is LocalCopyMarker &&
+      other.address == address &&
+      other.subject == subject &&
+      other.ending == ending;
+
+  @override
+  int get hashCode => Object.hash(address, subject, ending);
+}
+
 /// The resolved instance and mode.
 @immutable
 class InstanceConfig {
@@ -46,6 +104,7 @@ class InstanceConfig {
     required this.mode,
     required this.coreLibrary,
     this.localModeLost = false,
+    this.localCopy,
   });
 
   /// Where the API is. Empty in local mode, and empty before the user
@@ -63,6 +122,15 @@ class InstanceConfig {
   /// that will not load as [CoreLibraryAvailability.absent], so the probe
   /// alone cannot tell this installation's user that something went wrong.
   final bool localModeLost;
+
+  /// The local copy this device holds, if any. Meaningful only while
+  /// [holdsLocalCopy] says the copy is for the instance in use.
+  final LocalCopyMarker? localCopy;
+
+  /// Whether this device holds a local copy of the instance in use. Never in
+  /// local mode, where the core is the data's only home.
+  bool get holdsLocalCopy =>
+      mode != AppMode.local && localCopy?.address == address;
 
   /// Whether local mode can be offered (`AF-03`).
   bool get offlineAvailable => coreLibrary.canRunOffline;
@@ -84,11 +152,14 @@ class InstanceConfig {
     String? address,
     AppMode? mode,
     bool? localModeLost,
+    LocalCopyMarker? localCopy,
+    bool clearLocalCopy = false,
   }) => InstanceConfig(
     address: address ?? this.address,
     mode: mode ?? this.mode,
     coreLibrary: coreLibrary,
     localModeLost: localModeLost ?? this.localModeLost,
+    localCopy: clearLocalCopy ? null : localCopy ?? this.localCopy,
   );
 }
 
@@ -129,6 +200,39 @@ class InstanceConfigController extends Notifier<InstanceConfig> {
     if (state.mode == AppMode.local) return;
 
     final preferences = ref.read(preferencesStoreProvider);
+    await _resolveMode(preferences);
+    await _restoreLocalCopy(preferences);
+  }
+
+  /// Reads the copy's marker once the address is resolved. A marker for
+  /// another address is a copy of an instance this device no longer uses, and
+  /// is removed; local mode holds none.
+  Future<void> _restoreLocalCopy(PreferencesStore preferences) async {
+    final stored = await preferences.read(PreferenceKey.localCopy);
+    if (stored == null) return;
+    if (state.mode == AppMode.local) {
+      // Local mode holds no copy: a marker left here is one whose hand-over
+      // to local mode was written and not finished (A62).
+      await preferences.remove(PreferenceKey.localCopy);
+      return;
+    }
+
+    LocalCopyMarker? marker;
+    try {
+      marker = LocalCopyMarker.fromJson(
+        jsonDecode(stored) as Map<String, Object?>,
+      );
+    } on Object {
+      marker = null;
+    }
+    if (marker == null || marker.address != state.address) {
+      await preferences.remove(PreferenceKey.localCopy);
+      return;
+    }
+    state = state.copyWith(localCopy: marker);
+  }
+
+  Future<void> _resolveMode(PreferencesStore preferences) async {
     final mode = await preferences.read(PreferenceKey.instanceMode);
     final stored = await preferences.read(PreferenceKey.instanceAddress);
     final hasAddress = stored != null && stored.isNotEmpty;
@@ -163,6 +267,7 @@ class InstanceConfigController extends Notifier<InstanceConfig> {
   /// contract this build understands — `AF-02` requires that a bad address
   /// leave no trace to come back to on the next start.
   Future<void> useInstance(String address) async {
+    _refuseWhileHoldingCopy();
     final preferences = ref.read(preferencesStoreProvider);
     // Removed first: a crash between the two writes must not bring the
     // installation back in local mode.
@@ -182,6 +287,7 @@ class InstanceConfigController extends Notifier<InstanceConfig> {
   /// database and the local account are not touched, so [useLocalMode] brings
   /// the user back to them. Refuses where the build names no default instance.
   Future<void> useDefaultInstance() async {
+    _refuseWhileHoldingCopy();
     final config = ref.read(appConfigProvider);
     if (!config.hasDefaultInstance) {
       throw StateError('This build names no default instance.');
@@ -209,6 +315,7 @@ class InstanceConfigController extends Notifier<InstanceConfig> {
   /// dismissed prompt never answers. A refusal does not stop local mode
   /// either: Privacy shows whether it was granted.
   Future<bool> useLocalMode() async {
+    _refuseWhileHoldingCopy();
     if (!state.offlineAvailable) return false;
 
     if (ref.read(isWebProvider)) {
@@ -222,6 +329,95 @@ class InstanceConfigController extends Notifier<InstanceConfig> {
     return true;
   }
 
+  /// Reads the copy's marker again from preferences (A72): on the web,
+  /// another tab of this browser may have written or removed it since this
+  /// one read it. Nothing is written: a marker for another address, or one
+  /// that can't be read, is no copy here. Never in local mode.
+  Future<void> reloadLocalCopy() async {
+    if (state.mode == AppMode.local) return;
+    final preferences = ref.read(preferencesStoreProvider);
+    await preferences.reload();
+    final stored = await preferences.read(PreferenceKey.localCopy);
+    LocalCopyMarker? marker;
+    if (stored != null) {
+      try {
+        marker = LocalCopyMarker.fromJson(
+          jsonDecode(stored) as Map<String, Object?>,
+        );
+      } on Object {
+        marker = null;
+      }
+    }
+    if (marker != null && marker.address != state.address) marker = null;
+    if (marker == state.localCopy) return;
+    state = marker == null
+        ? state.copyWith(clearLocalCopy: true)
+        : state.copyWith(localCopy: marker);
+  }
+
+  /// Records the copy this device now holds, once it is complete.
+  Future<void> useLocalCopy(LocalCopyMarker marker) async {
+    await ref
+        .read(preferencesStoreProvider)
+        .write(PreferenceKey.localCopy, jsonEncode(marker.toJson()));
+    state = state.copyWith(localCopy: marker);
+  }
+
+  /// Forgets the copy, once it is erased or handed up.
+  Future<void> leaveLocalCopy() async {
+    await ref.read(preferencesStoreProvider).remove(PreferenceKey.localCopy);
+    state = state.copyWith(clearLocalCopy: true);
+  }
+
+  /// Hands a copy kept as a local account over to local mode (UC-61, A62):
+  /// the marker goes and local mode starts in one persisted write, the
+  /// instance mode's. A marker still stored beside local mode is removed by
+  /// [restore], so a stop in between is the hand-over done.
+  ///
+  /// Answers `false`, with neither part done, where local mode can't run or
+  /// the write fails.
+  Future<bool> leaveLocalCopyForLocalMode() async {
+    if (!state.offlineAvailable) return false;
+    if (ref.read(isWebProvider)) {
+      unawaited(ref.read(persistentStorageRequestProvider).request());
+    }
+    final preferences = ref.read(preferencesStoreProvider);
+    try {
+      await preferences.write(PreferenceKey.instanceMode, _localMode);
+    } on Object {
+      return false;
+    }
+    try {
+      await preferences.remove(PreferenceKey.localCopy);
+    } on Object {
+      // The next restore removes it: local mode holds no copy.
+    }
+    state = InstanceConfig(
+      address: '',
+      mode: AppMode.local,
+      coreLibrary: state.coreLibrary,
+    );
+    return true;
+  }
+
+  /// Rewrites the stored marker with how the copy is being ended, before the
+  /// end starts. Refuses where no copy is held.
+  Future<void> markLocalCopyEnding(LocalCopyEnding ending) async {
+    final marker = state.localCopy;
+    if (marker == null) {
+      throw StateError('This device holds no local copy.');
+    }
+    await useLocalCopy(marker.withEnding(ending));
+  }
+
+  void _refuseWhileHoldingCopy() {
+    if (state.holdsLocalCopy) {
+      throw StateError(
+        'This device holds a local copy of this instance; end it first.',
+      );
+    }
+  }
+
   static const _localMode = 'local';
 
   void _enterLocal() {
@@ -229,6 +425,7 @@ class InstanceConfigController extends Notifier<InstanceConfig> {
       address: '',
       mode: AppMode.local,
       coreLibrary: state.coreLibrary,
+      localCopy: state.localCopy,
     );
   }
 

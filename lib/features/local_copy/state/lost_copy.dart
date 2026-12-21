@@ -1,0 +1,63 @@
+/// Discarding a copy this device can no longer open (A69): the core holds
+/// it, and the device key that opens it is gone (Android restores the
+/// preferences from a backup, never the keystore).
+///
+/// Only the marker and the key go: the copy can't be opened to be ended,
+/// so the core keeps it, unreadable, until the core can discard it on its
+/// own. A later start on this device then answers `core-not-empty`.
+library;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/config/instance_config.dart';
+import '../../../core/network/local_copy_access.dart';
+import '../../../core/storage/device_key_store.dart';
+import 'sync_controller.dart';
+
+final lostCopyProvider = Provider<LostCopy>(LostCopy.new);
+
+class LostCopy {
+  LostCopy(this._ref);
+
+  final Ref _ref;
+
+  /// Whether this device's copy can't be opened because its key is gone.
+  bool get keyLost =>
+      _ref.read(instanceConfigProvider).holdsLocalCopy &&
+      _ref.read(localCopyAccessProvider) is CopyAccessKeyLost;
+
+  /// Drops the marker and the key of a copy whose key is lost, under
+  /// sync's lock (A15), the key first: a marker left without its key is
+  /// lost again and offered again, while a key left without its marker
+  /// would be tried on the next start. Answers whether it was dropped;
+  /// never a copy that opens.
+  Future<bool> discard() async {
+    if (!keyLost) return false;
+    final markers = _ref.read(instanceConfigProvider.notifier);
+    final keys = _ref.read(deviceKeyStoreProvider);
+    final access = _ref.read(localCopyAccessProvider.notifier);
+    return _ref.read(syncControllerProvider.notifier).exclusive(() async {
+      try {
+        if (_ref.read(localCopyAccessProvider) is! CopyAccessKeyLost) {
+          return false;
+        }
+        await keys.clear();
+        await markers.leaveLocalCopy();
+        return true;
+      } on Object catch (error, stack) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: error,
+            stack: stack,
+            library: 'local copy',
+            context: ErrorDescription("while discarding this device's copy"),
+          ),
+        );
+        return false;
+      } finally {
+        if (_ref.mounted) access.reset();
+      }
+    });
+  }
+}

@@ -1,9 +1,14 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/app/route_guard.dart';
 import 'package:fortuna_ui/app/routes.dart';
 import 'package:fortuna_ui/core/bindings/core_library.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/session/session.dart';
+import 'package:fortuna_ui/core/session/session_controller.dart';
+import 'package:fortuna_ui/core/storage/token_store.dart';
+
+import '../support/copy_instance.dart';
 
 const _configured = InstanceConfig(
   address: 'https://fortuna.example',
@@ -674,6 +679,35 @@ void main() {
         );
       });
 
+      test('GivenAdministrator_WhenDeviceOpened_ThenSentHome (FR-SY-01, '
+          'FR-AD-03)', () {
+        for (final location in [
+          Routes.settingsDevice,
+          Routes.settingsDeviceConflicts,
+        ]) {
+          expect(
+            redirect(
+              instance: _configured,
+              session: _admin,
+              location: location,
+            ),
+            Routes.admin,
+            reason: location,
+          );
+        }
+      });
+
+      test('GivenOwner_WhenDeviceOpened_ThenAdmitted (UC-55)', () {
+        expect(
+          redirect(
+            instance: _configured,
+            session: _owner,
+            location: Routes.settingsDevice,
+          ),
+          isNull,
+        );
+      });
+
       test('Given an owner '
           'When Settings billing is opened '
           'Then it is admitted', () {
@@ -712,6 +746,94 @@ void main() {
           isNull,
         );
       });
+    });
+  });
+
+  group('resolveRedirect with a server session that is not verified', () {
+    SignedIn owner(ServerSession server) => SignedIn(
+      role: Role.accountOwner,
+      mode: AppMode.connected,
+      subjectReference: 'subject-1',
+      server: server,
+    );
+
+    test('GivenEndedServerSession_WhenSignInOpened_ThenAdmitted '
+        '(FR-SE-18/19)', () {
+      for (final server in [ServerSession.ended, ServerSession.unverified]) {
+        expect(
+          redirect(
+            instance: _configured,
+            session: owner(server),
+            location: Routes.signIn,
+          ),
+          isNull,
+          reason: '$server',
+        );
+      }
+    });
+
+    test('GivenEndedServerSession_WhenTwoFactorOpenedWithoutChallenge_'
+        'ThenSentToSignIn (FR-SE-18/19)', () {
+      for (final server in [ServerSession.ended, ServerSession.unverified]) {
+        expect(
+          redirect(
+            instance: _configured,
+            session: owner(server),
+            location: Routes.twoFactor,
+          ),
+          Routes.signIn,
+          reason: '$server',
+        );
+      }
+    });
+
+    test('GivenCopy_WhenChallengeAbandonedTwice_ThenRouterLandsOnSignIn'
+        ' (FR-SE-18/19)', () async {
+      final container = ProviderContainer(
+        overrides: [
+          instanceConfigProvider.overrideWith(CopyInstance.new),
+          tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+        ],
+      );
+      addTearDown(container.dispose);
+      final session = container.read(sessionProvider.notifier);
+      await session.openCopySession(owner(ServerSession.ended));
+      session.beginAuthentication();
+      session.challenge(_pending);
+      session.challengeAbandoned();
+
+      String? where() => redirect(
+        instance: _configured,
+        session: container.read(sessionProvider),
+        location: Routes.twoFactor,
+      );
+
+      expect(where(), Routes.signIn);
+      session.challengeAbandoned();
+      expect(container.read(sessionProvider), isA<SignedIn>());
+      expect(where(), Routes.signIn);
+    });
+
+    test('GivenVerified_WhenSignInOpened_ThenSentHome (FR-SE-18/19)', () {
+      expect(
+        redirect(
+          instance: _configured,
+          session: owner(ServerSession.verified),
+          location: Routes.signIn,
+        ),
+        Routes.home,
+      );
+    });
+
+    test('GivenEndedServerSession_WhenAProtectedRouteOpened_ThenAdmitted (FR-SE-18/19)', () {
+      expect(
+        redirect(
+          instance: _configured,
+          session: owner(ServerSession.ended),
+          location: Routes.home,
+        ),
+        isNull,
+      );
     });
   });
 }

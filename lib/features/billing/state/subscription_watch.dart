@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../core/network/copy_transport.dart';
 import '../../../core/result/result.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
@@ -83,7 +84,11 @@ final subscriptionWatchProvider = FutureProvider.autoDispose<SubscriptionWatch>(
 
 Future<SubscriptionWatch> _read(Ref ref) async {
   final session = ref.watch(sessionProvider);
-  if (session is! SignedIn || session.mode == AppMode.local) {
+  // The server is asked only of a session it has verified: in a copy an ended
+  // one would be refused again, and the refusal would wake this read again.
+  if (!ref.watch(serverSessionVerifiedProvider) ||
+      session is! SignedIn ||
+      session.mode == AppMode.local) {
     return SubscriptionWatch.none;
   }
   final subject = session.subjectReference;

@@ -17,9 +17,14 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/routes.dart';
+import '../../../core/config/instance_config.dart';
 import '../../../core/format/supported_locales.dart';
+import '../../../core/network/local_copy_access.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
+import '../../local_copy/state/keep_copy_controller.dart';
+import '../../local_copy/ui/copy_sign_out_dialog.dart';
+import '../../local_copy/ui/local_copy_texts.dart';
 import '../../preferences/state/preferences_controller.dart';
 import '../domain/subscription.dart';
 import '../state/data_move_controller.dart';
@@ -86,6 +91,24 @@ class _SubscriptionNoticeState extends ConsumerState<SubscriptionNotice> {
 
   @override
   Widget build(BuildContext context) {
+    // UC-61 AF-01: subscribed again before the copy was kept. The keep not
+    // begun in the core is left, and sync goes on.
+    ref.listen(subscriptionWatchProvider, (previous, next) {
+      final was = previous?.value;
+      final now = next.value;
+      final session = ref.read(sessionProvider);
+      // The gate was the signed-in account's; what lifts it may carry no
+      // subject (nothing to say).
+      if (was != null &&
+          now != null &&
+          was.kind == SubscriptionNoticeKind.gate &&
+          now.kind != SubscriptionNoticeKind.gate &&
+          session is SignedIn &&
+          was.subject == session.subjectReference &&
+          (now.subject == null || now.subject == was.subject)) {
+        ref.read(keepCopyControllerProvider.notifier).subscribedAgain();
+      }
+    });
     // What was read for another account, while this one's is read, is
     // nothing: a gate or a banner never follows a user to another account.
     final subject = switch (ref.watch(sessionProvider)) {
@@ -150,6 +173,42 @@ String _dateOf(WidgetRef ref, DateTime date) => DateFormat.yMMMd(
   SupportedLocales.tagOf(ref.watch(preferencesProvider).locale),
 ).format(date.toLocal());
 
+/// Whether this tab holds a local copy of the signed-in account's data: the
+/// copy is then kept as a local account (UC-61), in place of taking the
+/// server's data, which a device holding a copy can't (FR-BL-16).
+bool _keepsCopy(WidgetRef ref) {
+  final instance = ref.watch(instanceConfigProvider);
+  final session = ref.watch(sessionProvider);
+  return instance.holdsLocalCopy &&
+      session is SignedIn &&
+      instance.localCopy?.subject == session.subjectReference &&
+      !ref.watch(copyHeldElsewhereProvider);
+}
+
+/// Whether another tab holds this device's copy: this tab can neither keep
+/// it nor take the server's data into local mode (A65).
+bool _copyElsewhere(WidgetRef ref) =>
+    ref.watch(instanceConfigProvider.select((i) => i.holdsLocalCopy)) &&
+    ref.watch(copyHeldElsewhereProvider);
+
+/// UC-61: *Keep this device's copy*.
+class _KeepCopy extends ConsumerWidget {
+  const _KeepCopy({this.outlined = false});
+
+  final bool outlined;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    void keep() =>
+        unawaited(ref.read(keepCopyControllerProvider.notifier).begin());
+    const label = Text(keepThisDevicesCopyLabel);
+    const key = Key('localCopy.keep');
+    return outlined
+        ? OutlinedButton(key: key, onPressed: keep, child: label)
+        : TextButton(key: key, onPressed: keep, child: label);
+  }
+}
+
 /// FR-BL-13's ended text, as Settings → Billing says it.
 String _endedText(BuildContext context, WidgetRef ref, SubscriptionStatus s) =>
     subscriptionEndedText(s, (at) => _dateOf(ref, at));
@@ -200,7 +259,9 @@ class _Banner extends ConsumerWidget {
                   spacing: 8,
                   children: [
                     if (payNow) const _PayNow(),
-                    if (takeData)
+                    if (takeData && _keepsCopy(ref))
+                      const _KeepCopy()
+                    else if (takeData && !_copyElsewhere(ref))
                       TextButton(
                         key: const Key('billing.notice.takeData'),
                         onPressed: () => unawaited(_takeData(context)),
@@ -252,7 +313,8 @@ Future<void> _takeData(BuildContext context) =>
     );
 
 /// FR-BL-11: in place of the owner's screens, the plans, the way to subscribe,
-/// the way to take the server's data while it is kept, and the way out.
+/// the way to take the server's data while it is kept (in a local copy, the
+/// way to keep the copy, UC-61), and the way out.
 class _Gate extends ConsumerWidget {
   const _Gate({required this.watch});
 
@@ -293,7 +355,17 @@ class _Gate extends ConsumerWidget {
                   onPressed: () => context.go(Routes.plans),
                   child: const Text('See plans'),
                 ),
-                if (watch.endedAndKept) ...[
+                if (_copyElsewhere(ref)) ...[
+                  // A65: the copy is another tab's to keep.
+                  const SizedBox(height: 8),
+                  const Text(
+                    copyHeldElsewhere,
+                    key: Key('localCopy.heldElsewhere'),
+                  ),
+                ] else if (_keepsCopy(ref)) ...[
+                  const SizedBox(height: 8),
+                  const _KeepCopy(outlined: true),
+                ] else if (watch.endedAndKept) ...[
                   const SizedBox(height: 8),
                   OutlinedButton(
                     key: const Key('billing.notice.takeData'),
@@ -325,11 +397,7 @@ class _Gate extends ConsumerWidget {
     );
   }
 
-  Future<void> _signOut(BuildContext context, WidgetRef ref) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final outcome = await ref.read(sessionProvider.notifier).signOut();
-    if (outcome case SignOutFailed(:final message)) {
-      messenger.showSnackBar(SnackBar(content: Text(message)));
-    }
-  }
+  /// UC-12, and UC-60 on a device keeping a copy: the copy is erased first.
+  Future<void> _signOut(BuildContext context, WidgetRef ref) =>
+      signOutOfDevice(context, ref);
 }

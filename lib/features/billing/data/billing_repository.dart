@@ -60,6 +60,7 @@ class HttpBillingRepository implements BillingRepository {
     return Success(
       ServerOffer(
         paymentsEnabled: output.paymentsEnabled ?? false,
+        localCopies: output.localCopies ?? false,
         plans: [
           for (final offer in output.plans ?? const <api.PlanOffer>[])
             ?_offer(offer),

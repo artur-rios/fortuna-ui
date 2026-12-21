@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart' show Headers, ResponseBody;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/bindings/core_library.dart';
 import 'package:fortuna_ui/core/config/app_config.dart';
@@ -17,8 +18,15 @@ import 'package:fortuna_ui/core/time/clock.dart';
 import 'package:fortuna_ui/features/auth/data/credentials_repository.dart';
 import 'package:fortuna_ui/features/auth/data/google_identity.dart';
 import 'package:fortuna_ui/features/auth/state/sign_in_controller.dart';
+import 'package:fortuna_ui/features/local_copy/state/held_sign_in.dart';
 
 import '../../support/api_stub.dart' show ApiStub;
+import '../../support/copy_instance.dart';
+
+/// When every [tokenFor] token expires: one fixed instant, far ahead of any
+/// clock a test runs on, so two tokens made for the same claims are equal
+/// (a token's `exp` read from the wall clock differed across a second).
+final _tokenExpiry = DateTime.utc(2100);
 
 /// A token the client can actually read, so `grant` reaches a real session.
 String tokenFor({int role = 1, String subject = 'user-1'}) {
@@ -26,7 +34,7 @@ String tokenFor({int role = 1, String subject = 'user-1'}) {
       base64Url.encode(utf8.encode(jsonEncode(claims))).replaceAll('=', '');
 
   return '${segment({'alg': 'none'})}.'
-      '${segment({'id': subject, 'role': role, 'exp': DateTime.now().add(const Duration(hours: 1)).millisecondsSinceEpoch ~/ 1000})}.signature';
+      '${segment({'id': subject, 'role': role, 'exp': _tokenExpiry.millisecondsSinceEpoch ~/ 1000})}.signature';
 }
 
 class FakeCredentials implements CredentialsRepository {
@@ -110,6 +118,8 @@ ProviderContainer containerWith(
   CredentialsRepository credentials, {
   GoogleIdentityService? google,
   Clock? clock,
+  List<Override> extra = const [],
+  PreferencesStore? preferences,
 }) {
   final container = ProviderContainer(
     overrides: [
@@ -121,7 +131,9 @@ ProviderContainer containerWith(
           databasePath: '',
         ),
       ),
-      preferencesStoreProvider.overrideWithValue(InMemoryPreferencesStore()),
+      preferencesStoreProvider.overrideWithValue(
+        preferences ?? InMemoryPreferencesStore(),
+      ),
       coreLibraryProbeProvider.overrideWithValue(
         const FixedCoreLibraryProbe(CoreLibraryAvailability.absent),
       ),
@@ -130,6 +142,7 @@ ProviderContainer containerWith(
       if (google != null)
         googleIdentityServiceProvider.overrideWithValue(google),
       if (clock != null) clockProvider.overrideWithValue(clock),
+      ...extra,
     ],
   );
   addTearDown(container.dispose);
@@ -494,4 +507,202 @@ void main() {
       expect(container.read(signInControllerProvider), isA<SignInReady>());
     });
   });
+
+  group('SignInController in a copy', () {
+    final copyOfUser1 = instanceConfigProvider.overrideWith(
+      () => CopyInstance('user-1'),
+    );
+
+    SignInController signInOf(ProviderContainer container) {
+      container.listen(signInControllerProvider, (_, _) {});
+      return container.read(signInControllerProvider.notifier);
+    }
+
+    FakeCredentials signingInAs(String subject) => FakeCredentials(
+      (_, _) => Success(
+        SignInGranted(token: tokenFor(subject: subject), emailVerified: true),
+      ),
+    );
+
+    test('GivenCopyOfA_WhenASignsIn_ThenGrantedVerified (FR-SE-36)', () async {
+      final container = containerWith(
+        signingInAs('user-1'),
+        extra: [copyOfUser1],
+      );
+
+      await signInOf(container)
+          .submit(email: 'a@example.com', password: 'secret');
+
+      final session = container.read(sessionProvider) as SignedIn;
+      expect(session.server, ServerSession.verified);
+      expect(session.subjectReference, 'user-1');
+      expect(container.read(signInControllerProvider), isA<SignInDone>());
+      expect(container.read(heldSignInProvider), isNull);
+    });
+
+    test(
+      'GivenCopyOfA_WhenBSignsIn_ThenHeldNotGranted (UC-60 AF-04)',
+      () async {
+        final writes = <PreferenceKey>[];
+        final container = containerWith(
+          signingInAs('user-2'),
+          extra: [copyOfUser1],
+          preferences: _RecordingPreferences(writes),
+        );
+
+        await signInOf(container)
+            .submit(email: 'b@example.com', password: 'secret');
+
+        final state = container.read(signInControllerProvider);
+        expect(state, isA<SignInHeldByCopy>());
+        expect(state.message, isNotEmpty);
+        expect(container.read(sessionProvider), isA<SignedOut>());
+        final held = container.read(heldSignInProvider)!;
+        expect(held.subject, 'user-2');
+        expect(held.token, tokenFor(subject: 'user-2'));
+        // In memory only: nothing reached the token store or the preferences.
+        expect(await container.read(tokenStoreProvider).read(), isNull);
+        expect(writes, isEmpty);
+      },
+    );
+
+    test(
+      'GivenCopyEndedAndBSignsIn_WhenHeld_ThenCopySessionKept (UC-60 AF-04)',
+      () async {
+        final container = containerWith(
+          signingInAs('user-2'),
+          extra: [copyOfUser1],
+        );
+        await container
+            .read(sessionProvider.notifier)
+            .grant(
+              token: 't',
+              session: const SignedIn(
+                role: Role.accountOwner,
+                mode: AppMode.connected,
+                subjectReference: 'user-1',
+                server: ServerSession.ended,
+              ),
+            );
+        await container.read(tokenStoreProvider).clear();
+
+        await signInOf(container)
+            .submit(email: 'b@example.com', password: 'secret');
+
+        expect(
+          container.read(signInControllerProvider),
+          isA<SignInHeldByCopy>(),
+        );
+        final session = container.read(sessionProvider) as SignedIn;
+        expect(session.server, ServerSession.ended);
+        expect(session.subjectReference, 'user-1');
+      },
+    );
+
+    test(
+      'GivenCopyEnded_WhenSignInRefused_ThenCopySessionKept (FR-SY-06)',
+      () async {
+        final container = containerWith(
+          FakeCredentials(
+            (_, _) => const Failure(
+              message: 'Nope.',
+              kind: FailureKind.unauthenticated,
+            ),
+          ),
+          extra: [copyOfUser1],
+        );
+        await container
+            .read(sessionProvider.notifier)
+            .grant(
+              token: 't',
+              session: const SignedIn(
+                role: Role.accountOwner,
+                mode: AppMode.connected,
+                subjectReference: 'user-1',
+                server: ServerSession.ended,
+              ),
+            );
+        await container.read(tokenStoreProvider).clear();
+
+        await signInOf(container)
+            .submit(email: 'a@example.com', password: 'wrong');
+
+        expect(container.read(signInControllerProvider), isA<SignInRefused>());
+        final session = container.read(sessionProvider) as SignedIn;
+        expect(session.server, ServerSession.ended);
+      },
+    );
+
+    test('GivenHeldSignIn_WhenDropped_ThenForgotten (UC-60 AF-04)', () async {
+      final container = containerWith(
+        signingInAs('user-2'),
+        extra: [copyOfUser1],
+      );
+      await signInOf(container)
+          .submit(email: 'b@example.com', password: 'secret');
+
+      container.read(heldSignInProvider.notifier).drop();
+
+      expect(container.read(heldSignInProvider), isNull);
+    });
+
+    test('GivenHeldSignIn_WhenReleasedWithTheCopyStanding_ThenHeldAgain (UC-60 AF-04)', () async {
+      final container = containerWith(
+        signingInAs('user-2'),
+        extra: [copyOfUser1],
+      );
+      await signInOf(container)
+          .submit(email: 'b@example.com', password: 'secret');
+
+      expect(
+        await container.read(heldSignInProvider.notifier).release(),
+        isFalse,
+      );
+
+      expect(container.read(heldSignInProvider), isNotNull);
+      expect(container.read(sessionProvider), isA<SignedOut>());
+    });
+
+    test(
+      'GivenHeldSignIn_WhenReleasedWithTheCopyGone_ThenGranted (UC-60 AF-04)',
+      () async {
+        final container = containerWith(signingInAs('user-2'));
+        container
+            .read(heldSignInProvider.notifier)
+            .hold(
+              HeldSignIn(
+                token: tokenFor(subject: 'user-2'),
+                subject: 'user-2',
+              ),
+            );
+
+        expect(
+          await container.read(heldSignInProvider.notifier).release(),
+          isTrue,
+        );
+
+        expect(container.read(heldSignInProvider), isNull);
+        expect(
+          (container.read(sessionProvider) as SignedIn).subjectReference,
+          'user-2',
+        );
+        expect(
+          await container.read(tokenStoreProvider).read(),
+          tokenFor(subject: 'user-2'),
+        );
+      },
+    );
+  });
+}
+
+class _RecordingPreferences extends InMemoryPreferencesStore {
+  _RecordingPreferences(this.writes);
+
+  final List<PreferenceKey> writes;
+
+  @override
+  Future<void> write(PreferenceKey key, String value) async {
+    writes.add(key);
+    await super.write(key, value);
+  }
 }

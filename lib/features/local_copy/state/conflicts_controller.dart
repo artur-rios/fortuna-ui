@@ -1,0 +1,225 @@
+/// The conflict list (UC-59, FR-SY-12, FR-SY-13): the changes the server
+/// refused, oldest first, and their Redo and Discard.
+///
+/// **Redo** sends the refused change straight to the server, against its
+/// current data, with a new replay id and the same body and assigned ids
+/// (design section 3.5). It does not go back through the core, whose data
+/// the refusal already reverted: on success the conflict is discarded and a
+/// cycle requested, and the records arrive through the feed. Nothing is
+/// applied directly.
+///
+/// **Discard** removes the conflict and nothing else: the device already
+/// holds the server's state of what it touched, taken when it was refused
+/// (or by the next cycle, from `toRefresh`). A cycle is requested after it
+/// too, so a copy waiting in `freshCopyNeeded` moves on once the last
+/// conflict is gone (A44).
+///
+/// Neither runs under the sync controller's lock: they write only the
+/// conflict rows, which a cycle never reads to send, and a cycle writes a
+/// conflict row only to add one (a refusal) or to rewrite a superseded id
+/// in it (a settle). A Redo that sent the row as it was before such a
+/// rewrite names an id the server never took, so it is refused, and the
+/// refusal keeps the rewritten row for the next Redo. Waiting for a cycle
+/// (attachment downloads included) would only hold the user back.
+library;
+
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/config/instance_config.dart';
+import '../../../core/result/result.dart';
+import '../../../core/session/session.dart';
+import '../../../core/session/session_controller.dart';
+import '../data/replica_providers.dart';
+import '../data/replica_repository.dart';
+import '../data/sync_server_repository.dart';
+import '../domain/identifiers.dart';
+import '../domain/replica.dart';
+import '../ui/local_copy_texts.dart';
+import 'sync_controller.dart';
+
+final conflictsProvider =
+    AsyncNotifierProvider<ConflictsController, List<ReplicaConflict>>(
+      ConflictsController.new,
+    );
+
+/// Whether Redo may reach the server: the copy's own subject, verified by
+/// the server (FR-SE-36, BR-49; UC-59 AF-02).
+bool redoAvailable(SessionState session, InstanceConfig instance) {
+  final marker = instance.holdsLocalCopy ? instance.localCopy : null;
+  return marker != null &&
+      session is SignedIn &&
+      session.subjectReference == marker.subject &&
+      session.server == ServerSession.verified;
+}
+
+/// The core could not list the conflicts.
+class ConflictsUnavailable implements Exception {
+  const ConflictsUnavailable(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// Kept while the app runs, not disposed with the screen: a Redo the user
+/// leaves the screen during still discards its conflict and requests its
+/// cycle.
+class ConflictsController extends AsyncNotifier<List<ReplicaConflict>> {
+  /// A Redo or a Discard is running: another one waits for nothing and does
+  /// nothing. A second Redo of one change would apply it twice, under two
+  /// replay ids.
+  bool _acting = false;
+
+  /// Conflicts the server accepted on Redo whose discard the core then
+  /// failed: Redo only discards them again, and never sends them twice.
+  final _accepted = <String>{};
+
+  @override
+  Future<List<ReplicaConflict>> build() async {
+    // A cycle that refused a change changes the count: the list is read
+    // again. Sync is not built for a device that keeps no copy.
+    if (ref.watch(instanceConfigProvider.select((i) => i.holdsLocalCopy))) {
+      ref.watch(syncControllerProvider.select((status) => status.conflicts));
+    }
+    return _read();
+  }
+
+  Future<List<ReplicaConflict>> _read() async {
+    final read = await ref.read(replicaRepositoryProvider).conflicts();
+    return switch (read) {
+      Failure<List<ReplicaConflict>>(:final message) =>
+        throw ConflictsUnavailable(message),
+      // The core lists them by sequence; kept so, since a dependant always
+      // comes after the change it depends on (AF-04).
+      Success<List<ReplicaConflict>>(:final value) => [
+        ...value,
+      ]..sort((a, b) => a.entry.sequence.compareTo(b.entry.sequence)),
+    };
+  }
+
+  /// Reads the list again from the core.
+  Future<void> _reload() async {
+    if (!ref.mounted) return;
+    final next = await AsyncValue.guard(_read);
+    if (ref.mounted) state = next;
+  }
+
+  /// Sends [conflict]'s change to the server again. Answers what to tell
+  /// the user, or null: accepted (the conflict is gone) or refused again
+  /// (it stays, with the server's new reason).
+  Future<String?> redo(ReplicaConflict conflict) => _act(() => _redo(conflict));
+
+  /// Removes the conflict [id] (UC-59 AF-03). Answers what to tell the user,
+  /// or null once it is gone.
+  Future<String?> discard(String id) => _act(() async {
+    final discarded = await ref.read(replicaRepositoryProvider).discard(id);
+    if (discarded case Failure<void>(:final message)) {
+      await _reload();
+      return message;
+    }
+    await _reload();
+    _requestCycle();
+    return null;
+  });
+
+  Future<String?> _act(Future<String?> Function() action) async {
+    if (_acting) return null;
+    _acting = true;
+    try {
+      return await action();
+    } finally {
+      _acting = false;
+    }
+  }
+
+  Future<String?> _redo(ReplicaConflict conflict) async {
+    // 1. Online, as the copy's subject (AF-02).
+    if (!redoAvailable(
+      ref.read(sessionProvider),
+      ref.read(instanceConfigProvider),
+    )) {
+      return redoNeedsConnection;
+    }
+    final server = ref.read(syncServerRepositoryProvider);
+    final replica = ref.read(replicaRepositoryProvider);
+    final entry = conflict.entry;
+    if (_accepted.contains(conflict.id)) return _settled(replica, conflict);
+
+    // 2. The base: the greatest current version among the records the entry
+    // was made against. Versions only grow within an account and the
+    // server refuses only a current version greater than the base, so this
+    // is the server's current data for whichever one the core targeted. No
+    // target is derived from the route.
+    int? base;
+    if (entry.ifMatch != null && entry.baseVersions.isNotEmpty) {
+      final read = await server.records(entry.baseVersions.keys.toList());
+      switch (read) {
+        case Failure<List<Map<String, Object?>>>(:final message):
+          return message;
+        case Success<List<Map<String, Object?>>>(:final value):
+          // A record never journaled answers version 0.
+          var greatest = 0;
+          for (final change in value) {
+            final version = change['version'];
+            if (version is num && version.toInt() > greatest) {
+              greatest = version.toInt();
+            }
+          }
+          base = greatest;
+      }
+    }
+
+    // 3. Sent as it was made, under a new replay id; no If-Match when the
+    // entry has none.
+    final outcome = await server.send(
+      entry,
+      replayId: newReplayId(),
+      baseVersion: base,
+    );
+
+    // 4.
+    switch (outcome) {
+      case SendSettled():
+        _accepted.add(conflict.id);
+        return _settled(replica, conflict);
+      case SendRefused(:final status, :final code, :final message):
+        final recorded = await replica.refusedAgain(
+          conflict.id,
+          status: status,
+          code: code,
+          message: message,
+        );
+        // Read again from the core: the reason shown is the one a restart
+        // would show (AF-01).
+        await _reload();
+        return switch (recorded) {
+          Failure<void>(:final message) => message,
+          Success<void>() => null,
+        };
+      case SendStopped(:final message):
+        return message;
+    }
+  }
+
+  /// The server accepted [conflict]: it leaves the list, and a cycle brings
+  /// in what it changed through the feed.
+  Future<String?> _settled(
+    ReplicaRepository replica,
+    ReplicaConflict conflict,
+  ) async {
+    final discarded = await replica.discard(conflict.id);
+    await _reload();
+    if (discarded case Failure<void>(:final message)) return message;
+    _accepted.remove(conflict.id);
+    _requestCycle();
+    return null;
+  }
+
+  void _requestCycle() {
+    if (!ref.mounted) return;
+    unawaited(ref.read(syncControllerProvider.notifier).requestCycle());
+  }
+}

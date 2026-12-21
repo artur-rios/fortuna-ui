@@ -1,11 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/features/auth/data/credentials_repository.dart';
 import 'package:fortuna_ui/features/auth/state/two_factor_challenge_controller.dart';
+import 'package:fortuna_ui/features/local_copy/state/held_sign_in.dart';
 
+import '../../support/copy_instance.dart';
 import 'sign_in_controller_test.dart'
     show FakeCredentials, containerWith, tokenFor;
 
@@ -16,10 +20,12 @@ ProviderContainer challenged(
   List<String> methods = const ['app', 'email'],
   DateTime? now,
   DateTime Function()? clock,
+  List<Override> extra = const [],
 }) {
   final container = containerWith(
     credentials,
     clock: clock ?? () => now ?? issued,
+    extra: extra,
   );
   container
       .read(sessionProvider.notifier)
@@ -217,6 +223,88 @@ void main() {
           .submit('123456', answer: ChallengeAnswer.code);
 
       expect(fake.verified, isEmpty);
+    });
+  });
+
+  group('TwoFactorChallengeController in a copy', () {
+    final copyOfUser1 = instanceConfigProvider.overrideWith(
+      () => CopyInstance('user-1'),
+    );
+
+    test('GivenCopyOfA_WhenBAnswersTheChallenge_ThenHeldNotGranted '
+        '(UC-60 AF-04)', () async {
+      final fake = credentials()
+        ..verifyAnswer = () => Success(
+          SignInGranted(
+            token: tokenFor(subject: 'user-2'),
+            emailVerified: true,
+          ),
+        );
+      final container = challenged(fake, extra: [copyOfUser1]);
+
+      await controllerOf(container)
+          .submit('123456', answer: ChallengeAnswer.code);
+
+      expect(
+        container.read(twoFactorChallengeControllerProvider),
+        isA<ChallengeHeldByCopy>(),
+      );
+      expect(container.read(sessionProvider), isA<SignedOut>());
+      expect(container.read(heldSignInProvider)!.subject, 'user-2');
+      expect(await container.read(tokenStoreProvider).read(), isNull);
+    });
+
+    test(
+      'GivenCopyOfA_WhenAAnswersTheChallenge_ThenGrantedVerified (FR-SE-36)',
+      () async {
+        final fake = credentials()
+          ..verifyAnswer = () => Success(
+            SignInGranted(
+              token: tokenFor(subject: 'user-1'),
+              emailVerified: true,
+            ),
+          );
+        final container = challenged(fake, extra: [copyOfUser1]);
+
+        await controllerOf(container)
+            .submit('123456', answer: ChallengeAnswer.code);
+
+        final session = container.read(sessionProvider) as SignedIn;
+        expect(session.server, ServerSession.verified);
+      },
+    );
+
+    test('GivenCopyEndedAndChallenge_WhenStartedOver_ThenCopySessionKept (FR-SY-06)', () async {
+      final container = containerWith(
+        credentials(),
+        clock: () => issued,
+        extra: [copyOfUser1],
+      );
+      final session = container.read(sessionProvider.notifier);
+      await session.grant(
+        token: 't',
+        session: const SignedIn(
+          role: Role.accountOwner,
+          mode: AppMode.connected,
+          subjectReference: 'user-1',
+          server: ServerSession.ended,
+        ),
+      );
+      session.beginAuthentication();
+      session.challenge(
+        ChallengePending(
+          challengeToken: 'challenge-token',
+          methods: const ['app'],
+          expiresAt: issued.add(const Duration(minutes: 5)),
+        ),
+      );
+
+      controllerOf(container).startOver();
+
+      expect(
+        (container.read(sessionProvider) as SignedIn).server,
+        ServerSession.ended,
+      );
     });
   });
 }

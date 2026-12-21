@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/app/entry_location.dart';
 import 'package:fortuna_ui/app/routes.dart';
+import 'package:fortuna_ui/core/storage/device_key_store.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
 import 'package:fortuna_ui/main.dart';
@@ -18,6 +19,7 @@ ProviderContainer startedWith(WidgetTester tester, String defaultRouteName) {
     overrides: startupOverrides(
       preferences: InMemoryPreferencesStore(),
       tokens: InMemoryTokenStore(),
+      deviceKeys: InMemoryDeviceKeyStore(),
     ),
   );
   addTearDown(container.dispose);

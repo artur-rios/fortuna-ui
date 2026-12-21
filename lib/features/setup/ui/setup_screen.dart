@@ -103,8 +103,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                 // AF-03: offered only where it can work, and first, because
                 // local mode is the default (FR-CF-11). Not on a browser that
                 // cannot run the core, nor on a desktop or Android
-                // installation without it.
-                if (instance.offlineAvailable) ...[
+                // installation without it. Nor while this device holds a
+                // copy of a server's data (A73): the copy is ended first.
+                if (instance.offlineAvailable && !instance.holdsLocalCopy) ...[
                   OutlinedButton.icon(
                     key: const Key('setup.offline'),
                     onPressed: state.isBusy

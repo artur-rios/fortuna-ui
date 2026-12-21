@@ -55,6 +55,35 @@ void main() {
       expect(plan.prices[BillingPeriod.yearly]!.single.minorUnits, 19900);
     });
 
+    test(
+      'GivenServerOffersLocalCopies_WhenOfferRead_ThenLocalCopiesTrue',
+      () async {
+        final stub = ApiStub.data({
+          'paymentsEnabled': false,
+          'localCopies': true,
+          'plans': <Object>[],
+        });
+
+        final offer = (await _repository(stub).offer()).valueOrNull!;
+
+        expect(offer.localCopies, isTrue);
+      },
+    );
+
+    test(
+      'GivenServerWithoutField_WhenOfferRead_ThenLocalCopiesFalse',
+      () async {
+        final stub = ApiStub.data({
+          'paymentsEnabled': false,
+          'plans': <Object>[],
+        });
+
+        final offer = (await _repository(stub).offer()).valueOrNull!;
+
+        expect(offer.localCopies, isFalse);
+      },
+    );
+
     test('GivenPaymentsOff_WhenOfferRead_ThenNoPlans', () async {
       final stub = ApiStub.data({
         'paymentsEnabled': false,

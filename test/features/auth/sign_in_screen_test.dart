@@ -79,9 +79,9 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
-      container
-          .read(sessionProvider.notifier)
-          .challengeAbandoned(reason: 'The sign-in took too long.');
+      container.read(sessionProvider.notifier)
+        ..beginAuthentication()
+        ..challengeAbandoned(reason: 'The sign-in took too long.');
 
       await tester.pumpWidget(
         UncontrolledProviderScope(

@@ -13,6 +13,10 @@ abstract interface class PreferencesStore {
   Future<String?> read(PreferenceKey key);
   Future<void> write(PreferenceKey key, String value);
   Future<void> remove(PreferenceKey key);
+
+  /// Reads the stored values again, for what another tab of this browser
+  /// (or another process) may have written since (A72).
+  Future<void> reload();
 }
 
 /// The preferences this application stores. An enum rather than free strings so
@@ -56,7 +60,17 @@ enum PreferenceKey {
   /// to import job id: while one is stored for the signed-in account, the
   /// job is read again before anything else is offered, so a restart cannot
   /// start a second upload beside it.
-  pendingDataImport('fortuna.preference.pendingDataImport');
+  pendingDataImport('fortuna.preference.pendingDataImport'),
+
+  /// What this device does with the user's data: `keepCopy`, or absent for
+  /// server only. Kept after sign-out (`FR-SY-01`).
+  deviceMode('fortuna.preference.deviceMode'),
+
+  /// The marker of a complete local copy, as JSON `{address, subject}`
+  /// (plus how the copy is being ended, while it is). Written only once a
+  /// copy is complete and removed when it is erased. Opaque references,
+  /// never a credential or a device key.
+  localCopy('fortuna.preference.localCopy');
 
   const PreferenceKey(this.storageKey);
 
@@ -86,6 +100,9 @@ class SharedPreferencesStore implements PreferencesStore {
   Future<void> remove(PreferenceKey key) async {
     await _preferences.remove(key.storageKey);
   }
+
+  @override
+  Future<void> reload() => _preferences.reload();
 }
 
 /// An in-memory [PreferencesStore] for tests.
@@ -101,4 +118,7 @@ class InMemoryPreferencesStore implements PreferencesStore {
 
   @override
   Future<void> remove(PreferenceKey key) async => _values.remove(key);
+
+  @override
+  Future<void> reload() async {}
 }

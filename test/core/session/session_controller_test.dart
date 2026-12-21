@@ -1,9 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fortuna_ui/core/config/instance_config.dart';
+import 'package:fortuna_ui/core/network/local_copy_access.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/core/session/session_teardown.dart';
+import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
+
+import '../../support/copy_instance.dart';
 
 /// A store whose `clear` always fails, for `AF-04`.
 class UnclearableTokenStore implements TokenStore {
@@ -27,9 +32,14 @@ const _session = SignedIn(
   subjectReference: 'subject-1',
 );
 
-ProviderContainer containerWith(TokenStore store, [SessionTeardown? teardown]) {
+ProviderContainer containerWith(
+  TokenStore store, [
+  SessionTeardown? teardown,
+  bool copy = false,
+]) {
   final container = ProviderContainer(
     overrides: [
+      if (copy) instanceConfigProvider.overrideWith(CopyInstance.new),
       tokenStoreProvider.overrideWithValue(store),
       if (teardown != null) sessionTeardownProvider.overrideWithValue(teardown),
     ],
@@ -251,6 +261,210 @@ void main() {
         'The stored session could not be read.',
       );
     });
+  });
+
+  group('SessionController in a copy', () {
+    Future<(ProviderContainer, InMemoryTokenStore, SessionTeardown)> open({
+      ServerSession server = ServerSession.verified,
+      String subject = 'subject-1',
+    }) async {
+      final store = InMemoryTokenStore();
+      await store.write('a-token');
+      final teardown = SessionTeardown();
+      final container = containerWith(store, teardown, true);
+      await container
+          .read(sessionProvider.notifier)
+          .grant(
+            token: 'a-token',
+            session: SignedIn(
+              role: Role.accountOwner,
+              mode: AppMode.connected,
+              subjectReference: subject,
+              server: server,
+            ),
+          );
+      return (container, store, teardown);
+    }
+
+    test('GivenCopyMarkedForAccountErasure_WhenCopySessionOpened_ThenSigned'
+        'Out (UC-44, C1, A68)', () async {
+      final container = ProviderContainer(
+        overrides: [
+          instanceConfigProvider.overrideWith(CopyInstance.new),
+          preferencesStoreProvider.overrideWithValue(
+            InMemoryPreferencesStore(),
+          ),
+          tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container
+          .read(instanceConfigProvider.notifier)
+          .markLocalCopyEnding(LocalCopyEnding.eraseAccount);
+
+      await container
+          .read(sessionProvider.notifier)
+          .openCopySession(_session.copyWith(server: ServerSession.ended));
+
+      expect(container.read(sessionProvider), isA<SignedOut>());
+    });
+
+    test('GivenCopyHeldElsewhere_When401_ThenSessionEndedWithTeardown '
+        '(I3, A72)', () async {
+      final (container, store, teardown) = await open();
+      var tornDown = false;
+      teardown.register('accounts', () async => tornDown = true);
+      container.read(copyHeldElsewhereProvider.notifier).report(true);
+
+      await container.read(sessionProvider.notifier).rejectedByApi();
+
+      expect(container.read(sessionProvider), isA<SignedOut>());
+      expect(tornDown, isTrue, reason: 'this tab holds no copy');
+      expect(await store.read(), isNull);
+    });
+
+    test('GivenCopy_When401_ThenTokenClearedServerEndedNoTeardown (FR-SY-07, UC-57 AF-03)', () async {
+      final (container, store, teardown) = await open();
+      var tornDown = false;
+      teardown.register('accounts', () async => tornDown = true);
+
+      await container.read(sessionProvider.notifier).rejectedByApi();
+
+      final session = container.read(sessionProvider) as SignedIn;
+      expect(session.server, ServerSession.ended);
+      expect(session.subjectReference, 'subject-1');
+      expect(await store.read(), isNull);
+      expect(tornDown, isFalse);
+    });
+
+    test(
+      'GivenCopyEnded_When401Again_ThenSessionNotReassigned (FR-SY-07)',
+      () async {
+        final (container, _, _) = await open(server: ServerSession.ended);
+        final before = container.read(sessionProvider);
+        var changes = 0;
+        container.listen(sessionProvider, (_, _) => changes++);
+
+        await container.read(sessionProvider.notifier).rejectedByApi();
+        await container.read(sessionProvider.notifier).rejectedByApi();
+
+        expect(changes, 0);
+        expect(identical(container.read(sessionProvider), before), isTrue);
+      },
+    );
+
+    test(
+      'GivenCopy_WhenEndSession_ThenSignedOutWithReasonAndTornDown (UC-44)',
+      () async {
+        final (container, store, teardown) = await open();
+        var tornDown = false;
+        teardown.register('accounts', () async => tornDown = true);
+
+        await container
+            .read(sessionProvider.notifier)
+            .endSession(reason: 'Gone.');
+
+        expect((container.read(sessionProvider) as SignedOut).reason, 'Gone.');
+        expect(await store.read(), isNull);
+        expect(tornDown, isTrue);
+      },
+    );
+
+    test('GivenCopySession_WhenChallengeAbandonedWithNoAttempt_ThenNoOp (FR-SY-06)', () async {
+      final (container, _, _) = await open(server: ServerSession.unverified);
+      final before = container.read(sessionProvider);
+
+      container.read(sessionProvider.notifier).challengeAbandoned();
+
+      expect(identical(container.read(sessionProvider), before), isTrue);
+    });
+
+    test('GivenNoCopy_When401_ThenSignedOutAsToday (UC-12 AF-01)', () async {
+      final store = InMemoryTokenStore();
+      final container = containerWith(store);
+      await container
+          .read(sessionProvider.notifier)
+          .grant(token: 'a-token', session: _session);
+
+      await container.read(sessionProvider.notifier).rejectedByApi();
+
+      expect(container.read(sessionProvider), isA<SignedOut>());
+    });
+
+    test(
+      'GivenCopyOfAnotherSubject_When401_ThenSignedOutAsToday (FR-SY-07)',
+      () async {
+        final (container, _, _) = await open(subject: 'someone-else');
+
+        await container.read(sessionProvider.notifier).rejectedByApi();
+
+        expect(container.read(sessionProvider), isA<SignedOut>());
+      },
+    );
+
+    test(
+      'GivenCopyEnded_WhenSignInRefused_ThenCopySessionKept (FR-SY-06)',
+      () async {
+        final (container, _, _) = await open(server: ServerSession.ended);
+        final session = container.read(sessionProvider.notifier);
+
+        session.beginAuthentication();
+        expect(container.read(sessionProvider), isA<Authenticating>());
+        session.challengeAbandoned();
+
+        final restored = container.read(sessionProvider) as SignedIn;
+        expect(restored.server, ServerSession.ended);
+        expect(restored.subjectReference, 'subject-1');
+      },
+    );
+
+    test('GivenCopyUnverified_WhenChallengeAbandoned_ThenSessionAsItWas (FR-SY-06)', () async {
+      final (container, _, _) = await open(server: ServerSession.unverified);
+      final session = container.read(sessionProvider.notifier);
+
+      session.beginAuthentication();
+      session.challenge(
+        ChallengePending(
+          challengeToken: 'c',
+          methods: const ['app'],
+          expiresAt: DateTime.utc(2030),
+        ),
+      );
+      session.challengeAbandoned();
+
+      expect(
+        (container.read(sessionProvider) as SignedIn).server,
+        ServerSession.unverified,
+      );
+    });
+
+    test(
+      'GivenCopy_WhenChallengeAbandoned_ThenCopySessionEnded (FR-SY-06)',
+      () async {
+        final (container, store, _) = await open();
+        final session = container.read(sessionProvider.notifier);
+
+        session.beginAuthentication();
+        await session.rejectedByApi();
+        session.challengeAbandoned();
+
+        final restored = container.read(sessionProvider) as SignedIn;
+        expect(restored.server, ServerSession.ended);
+        expect(await store.read(), isNull);
+      },
+    );
+
+    test(
+      'GivenCopy_WhenChallengeAbandonedWithoutCopySession_ThenSignedOut',
+      () async {
+        final container = containerWith(InMemoryTokenStore(), null, true);
+
+        container.read(sessionProvider.notifier).beginAuthentication();
+        container.read(sessionProvider.notifier).challengeAbandoned();
+
+        expect(container.read(sessionProvider), isA<SignedOut>());
+      },
+    );
   });
 }
 

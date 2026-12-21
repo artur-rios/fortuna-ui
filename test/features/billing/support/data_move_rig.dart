@@ -29,6 +29,7 @@ import 'package:fortuna_ui/features/billing/domain/billing_users.dart';
 import 'package:fortuna_ui/features/billing/domain/plans.dart';
 import 'package:fortuna_ui/features/billing/domain/subscription.dart';
 import 'package:fortuna_ui/features/billing/state/data_move_controller.dart';
+import 'package:fortuna_ui/features/local_copy/domain/replica.dart';
 import 'package:fortuna_ui/features/privacy/data/archive_saver.dart';
 import 'package:fortuna_ui/features/privacy/data/personal_export_repository.dart';
 
@@ -81,6 +82,34 @@ class FakeCore {
   int opens = 0;
   int openSessions = 0;
   final List<ArchiveImportMode> imports = [];
+
+  /// What erasing the local account answers; by default it is erased.
+  Result<void> erasure = const Success(null);
+
+  /// The copy the core holds, opened with [copyKey]: `null` when it holds
+  /// none (`409 not-a-replica`).
+  ReplicaState? copy;
+  String? copyKey;
+
+  /// What opening the copy answers instead, when set.
+  Failure<ReplicaState>? openReplicaFailure;
+
+  /// What a start answers; by default the copy is made.
+  Result<ImportOutcome> startResult = const Success(ImportOutcome());
+
+  /// Each start's request, as the core got it.
+  final List<
+    ({
+      String serverAddress,
+      String subject,
+      String deviceKey,
+      PersonalArchive archive,
+    })
+  >
+  starts = [];
+
+  /// Set to hold a start until it completes.
+  Future<void>? startHold;
 
   Future<Result<LocalCoreSession>> open() async {
     opens++;
@@ -183,6 +212,86 @@ class _FakeCoreSession implements LocalCoreSession {
     final result = core.importResult;
     if (result is Success<ImportOutcome>) core.data = zip;
     return result;
+  }
+
+  @override
+  Future<Result<void>> eraseLocalAccount() async {
+    core.events.add('core.erase');
+    if (!_unlocked) {
+      return const Failure(
+        message: 'Not signed in to the core.',
+        kind: FailureKind.unauthenticated,
+      );
+    }
+    final result = core.erasure;
+    if (result is Success<void>) {
+      core
+        ..accountExists = false
+        ..data = Uint8List(0);
+    }
+    return result;
+  }
+
+  @override
+  Future<Result<ReplicaState>> openReplica(String deviceKey) async {
+    core.events.add('core.replicaOpen');
+    final refused = core.openReplicaFailure;
+    if (refused != null) return refused;
+    final copy = core.copy;
+    if (copy == null) {
+      return const Failure(
+        message: 'This core holds no local copy.',
+        kind: FailureKind.conflict,
+        code: notAReplicaCode,
+      );
+    }
+    if (deviceKey != core.copyKey) {
+      return const Failure(
+        message: 'The device key is not this copy\'s.',
+        kind: FailureKind.unauthenticated,
+      );
+    }
+    return Success(copy);
+  }
+
+  @override
+  Future<Result<ImportOutcome>> startReplica({
+    required String serverAddress,
+    required String subject,
+    required String deviceKey,
+    required PersonalArchive archive,
+  }) async {
+    core.events.add('core.replicaStart');
+    core.starts.add((
+      serverAddress: serverAddress,
+      subject: subject,
+      deviceKey: deviceKey,
+      archive: archive,
+    ));
+    await core.startHold;
+    final result = core.startResult;
+    if (result is Success<ImportOutcome>) {
+      core
+        ..copyKey = deviceKey
+        ..copy = ReplicaState(
+          serverAddress: serverAddress,
+          subject: subject,
+          cursor: 'c1',
+          pending: 0,
+          conflicts: 0,
+          missingAttachments: 0,
+        );
+    }
+    return result;
+  }
+
+  @override
+  Future<Result<void>> endReplica() async {
+    core.events.add('core.replicaEnd');
+    core
+      ..copy = null
+      ..copyKey = null;
+    return const Success(null);
   }
 
   @override
@@ -466,6 +575,7 @@ class DataMoveRig {
     String? libraryPath,
     CoreDispatcher Function(String libraryPath)? dispatcherFactory,
     bool saveUnconfirmed = false,
+    List<Override> extraOverrides = const [],
   }) {
     core = FakeCore(events);
     serverImports = FakeServerImports(events);
@@ -488,11 +598,12 @@ class DataMoveRig {
       localAccountRepositoryProvider.overrideWithValue(localAccounts),
       dataMoveWaitProvider.overrideWithValue((_) async {}),
       clockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 20, 10)),
-      coreDispatcherProvider.overrideWith(
-        (ref) => ref.watch(instanceConfigProvider).mode == AppMode.local
-            ? dispatcher
-            : null,
-      ),
+      coreDispatcherProvider.overrideWith((ref) {
+        final instance = ref.watch(instanceConfigProvider);
+        if (instance.mode == AppMode.local) return dispatcher;
+        // A local copy's own core, where a test gives one.
+        return instance.holdsLocalCopy ? copyCore : null;
+      }),
       coreLibraryProbeProvider.overrideWithValue(
         FixedCoreLibraryProbe(
           CoreLibraryAvailability.available,
@@ -507,6 +618,7 @@ class DataMoveRig {
           databasePath: '',
         ),
       ),
+      ...extraOverrides,
     ];
     container = ProviderContainer(overrides: overrides);
     // Every step a test asserts the order of, in one list.
@@ -529,6 +641,10 @@ class DataMoveRig {
   final preferences = InMemoryPreferencesStore();
   final billing = FakeBilling();
   final dispatcher = IdleDispatcher();
+
+  /// The main dispatcher while the device holds a local copy; none unless a
+  /// test sets one.
+  CoreDispatcher? copyCore;
   late final FakeCore core;
   late final FakeServerImports serverImports;
   late final FakeServerExports serverExports;

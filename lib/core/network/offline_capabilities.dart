@@ -25,6 +25,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
 
 import '../bindings/core_dispatcher.dart';
+import '../config/instance_config.dart';
 import 'api_client.dart';
 
 /// One route the core exports but does not implement, and the core's reason.
@@ -220,6 +221,11 @@ Future<CoreCapabilities> readCoreCapabilities(CoreDispatcher dispatcher) async {
 /// The core's capabilities, read once per dispatcher — that is, once per
 /// offline start. [CoreCapabilities.none] on every other transport.
 final coreCapabilitiesProvider = FutureProvider<CoreCapabilities>((ref) async {
+  // In a local copy the routes the core lacks go to the server, so its
+  // capabilities are not read.
+  if (ref.watch(instanceConfigProvider).holdsLocalCopy) {
+    return CoreCapabilities.none;
+  }
   final dispatcher = ref.watch(coreDispatcherProvider);
   if (dispatcher == null) return CoreCapabilities.none;
   return readCoreCapabilities(dispatcher);

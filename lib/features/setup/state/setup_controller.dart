@@ -157,6 +157,8 @@ class SetupController extends Notifier<SetupState> {
   /// failure they prevent is an application talking to nothing.
   Future<void> useLocalMode() async {
     final instance = ref.read(instanceConfigProvider);
+    // A73: not offered while this device holds a copy; refused here too.
+    if (instance.holdsLocalCopy) return;
 
     if (instance.offlineFailed) {
       // AF-04: name what happened, and leave the connected paths on offer.

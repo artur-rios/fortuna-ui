@@ -218,8 +218,11 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
 
                 // The way back from a server to local mode, symmetric to the
                 // local screens' "Use a server instead" (UC-01 AF-08). Offered
-                // only where the core loads (AF-03).
-                if (!offline && instance.offlineAvailable)
+                // only where the core loads (AF-03), and not while this
+                // device holds a copy of the server's data (A73).
+                if (!offline &&
+                    instance.offlineAvailable &&
+                    !instance.holdsLocalCopy)
                   TextButton(
                     key: const Key('signIn.useThisDevice'),
                     onPressed: state.isBusy

@@ -41,6 +41,12 @@ import 'package:fortuna_ui/features/billing/domain/subscription.dart';
 import 'package:fortuna_ui/features/billing/state/data_move_controller.dart';
 import 'package:fortuna_ui/features/billing/ui/plans_screen.dart';
 import 'package:fortuna_ui/features/insight/ui/projections_screen.dart';
+import 'package:fortuna_ui/features/local_copy/data/replica_providers.dart';
+import 'package:fortuna_ui/features/local_copy/domain/sync_status.dart';
+import 'package:fortuna_ui/features/local_copy/state/sync_controller.dart';
+import 'package:fortuna_ui/features/local_copy/state/turn_off_controller.dart';
+import 'package:fortuna_ui/features/local_copy/ui/conflicts_screen.dart';
+import 'package:fortuna_ui/features/local_copy/ui/device_screen.dart';
 import 'package:fortuna_ui/features/preferences/data/currency_repository.dart';
 import 'package:fortuna_ui/features/preferences/ui/settings_screen.dart';
 import 'package:fortuna_ui/features/recurring/ui/recurring_screen.dart';
@@ -58,6 +64,11 @@ import '../features/auth/sign_up_controller_test.dart' show inMode;
 import '../features/auth/two_factor_test.dart' show FakeTwoFactor;
 import '../features/billing/support/data_move_rig.dart'
     show FakeBilling, FakeCore, FakeServerImports, serverSubject;
+import '../features/local_copy/support/fake_controllers.dart'
+    show FakeSync, FakeTurnOff;
+import '../features/local_copy/support/replica_rig.dart'
+    show FakeConflict, ReplicaRig;
+import '../support/copy_instance.dart';
 import '../support/fake_document_navigator.dart';
 
 class _Health implements HealthRepository {
@@ -555,6 +566,142 @@ void main() {
     });
   });
 
+  group('Settings → This device and the status line (UC-55, FR-SY-11)', () {
+    testWidgets('GivenOwner_WhenThisDeviceOpened_ThenItsScreenInTheShell '
+        '(UC-55)', (tester) async {
+      final (_, router) = await pumpApp(
+        tester,
+        session: _owner,
+        at: Routes.settingsDevice,
+      );
+
+      expect(locationOf(router), Routes.settingsDevice);
+      expect(find.byType(DeviceScreen), findsOneWidget);
+    });
+
+    testWidgets('GivenAdministrator_WhenDeviceOpened_ThenSentHome', (
+      tester,
+    ) async {
+      final (_, router) = await pumpApp(
+        tester,
+        session: _admin,
+        at: Routes.settingsDevice,
+      );
+
+      expect(locationOf(router), Routes.admin);
+      expect(find.byType(DeviceScreen), findsNothing);
+    });
+
+    testWidgets('GivenConflicts_WhenCountTapped_ThenConflictsOpened (UC-59, '
+        'FR-SY-11)', (tester) async {
+      final replica = ReplicaRig().replica;
+      final entry = replica.write(route: '/api/goals');
+      replica.pending.remove(entry);
+      replica.conflictList.add(
+        FakeConflict(
+          entry: entry,
+          status: 422,
+          code: null,
+          message: 'A goal needs a name.',
+          dependsOn: null,
+        ),
+      );
+      final (_, router) = await pumpApp(
+        tester,
+        session: _owner,
+        at: Routes.settings,
+        extra: [
+          instanceConfigProvider.overrideWith(() => CopyInstance('owner')),
+          syncControllerProvider.overrideWith(
+            () => FakeSync(const SyncStatus(SyncPhase.synced, conflicts: 1)),
+          ),
+          replicaRepositoryProvider.overrideWithValue(replica),
+        ],
+      );
+
+      await tester.tap(find.byKey(const Key('localCopy.conflicts')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ConflictsScreen), findsOneWidget);
+      expect(
+        router.routerDelegate.currentConfiguration.last.matchedLocation,
+        Routes.settingsDeviceConflicts,
+      );
+      expect(find.text('Added a goal'), findsOneWidget);
+      // Inside the shell: the status line stays over it.
+      expect(find.byKey(const Key('localCopy.statusLine')), findsOneWidget);
+    });
+
+    testWidgets('GivenConflictsKeptTheCopy_WhenSeeConflictsTapped_Then'
+        'ConflictsOpened (UC-56 AF-02)', (tester) async {
+      final (_, router) = await pumpApp(
+        tester,
+        session: _owner,
+        at: Routes.settingsDevice,
+        extra: [
+          instanceConfigProvider.overrideWith(() => CopyInstance('owner')),
+          syncControllerProvider.overrideWith(
+            () => FakeSync(const SyncStatus(SyncPhase.synced, conflicts: 1)),
+          ),
+          replicaRepositoryProvider.overrideWithValue(ReplicaRig().replica),
+          turnOffControllerProvider.overrideWith(
+            () => FakeTurnOff(const TurnOffConflicts(1)),
+          ),
+        ],
+      );
+
+      await tester.tap(find.byKey(const Key('localCopy.turnOff.seeConflicts')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ConflictsScreen), findsOneWidget);
+      expect(
+        router.routerDelegate.currentConfiguration.last.matchedLocation,
+        Routes.settingsDeviceConflicts,
+      );
+    });
+
+    testWidgets('GivenAdministrator_WhenConflictsOpened_ThenSentHome', (
+      tester,
+    ) async {
+      final (_, router) = await pumpApp(
+        tester,
+        session: _admin,
+        at: Routes.settingsDeviceConflicts,
+      );
+
+      expect(locationOf(router), Routes.admin);
+      expect(find.byType(ConflictsScreen), findsNothing);
+    });
+
+    testWidgets('GivenNoCopy_WhenShellShown_ThenNoStatusLine (FR-SY-11)', (
+      tester,
+    ) async {
+      await pumpApp(tester, session: _owner, at: Routes.settings);
+
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      expect(find.byKey(const Key('localCopy.statusLine')), findsNothing);
+    });
+
+    testWidgets('GivenCopyHeld_WhenShellShown_ThenStatusLineOverTheScreens '
+        '(FR-SY-11)', (tester) async {
+      await pumpApp(
+        tester,
+        session: _owner,
+        at: Routes.settings,
+        extra: [
+          instanceConfigProvider.overrideWith(() => CopyInstance('owner')),
+          syncControllerProvider.overrideWith(
+            () => FakeSync(const SyncStatus(SyncPhase.synced)),
+          ),
+        ],
+      );
+
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      expect(find.byKey(const Key('localCopy.statusLine')), findsOneWidget);
+      expect(find.text('Synced'), findsOneWidget);
+    });
+  });
+
   group('The destination a location is in', () {
     test('Given a screen under a destination '
         'When its destination is looked up '
@@ -950,6 +1097,18 @@ void main() {
       addTearDown(restarted.dispose);
       await restarted.read(instanceConfigProvider.notifier).restore();
       expect(restarted.read(instanceConfigProvider).mode, AppMode.local);
+    });
+
+    testWidgets('GivenThisDeviceHoldsACopy_WhenTheSignInOpens_ThenUseThis'
+        'DeviceOnlyIsNotOffered (I4, A73)', (tester) async {
+      await pumpApp(
+        tester,
+        core: CoreLibraryAvailability.available,
+        extra: [instanceConfigProvider.overrideWith(CopyInstance.new)],
+      );
+
+      expect(find.byType(SignInScreen), findsOneWidget);
+      expect(find.byKey(const Key('signIn.useThisDevice')), findsNothing);
     });
 
     for (final core in [
