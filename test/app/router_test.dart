@@ -1099,6 +1099,18 @@ void main() {
       expect(restarted.read(instanceConfigProvider).mode, AppMode.local);
     });
 
+    testWidgets('GivenThisDeviceHoldsACopy_WhenTheSignInOpens_ThenUseThis'
+        'DeviceOnlyIsNotOffered (I4, A73)', (tester) async {
+      await pumpApp(
+        tester,
+        core: CoreLibraryAvailability.available,
+        extra: [instanceConfigProvider.overrideWith(CopyInstance.new)],
+      );
+
+      expect(find.byType(SignInScreen), findsOneWidget);
+      expect(find.byKey(const Key('signIn.useThisDevice')), findsNothing);
+    });
+
     for (final core in [
       CoreLibraryAvailability.absent,
       CoreLibraryAvailability.failedToLoad,
