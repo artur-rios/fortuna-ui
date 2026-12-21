@@ -78,9 +78,10 @@ class _RestoringScreen extends StatelessWidget {
   );
 }
 
-/// `AF-03` and `AF-04`. Says which happened, and offers a retry only where one
-/// could help — an offer to retry something that will fail identically is worse
-/// than no offer.
+/// `AF-03`, and a core open in another tab. Says which happened, and offers a
+/// retry only where one could help — an offer to retry something that will
+/// fail identically is worse than no offer. Storage that can't be used
+/// (`AF-04`) never stops here: the restore goes on to sign-in.
 class _FailedScreen extends StatelessWidget {
   const _FailedScreen({
     required this.message,

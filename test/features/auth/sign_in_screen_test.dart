@@ -17,8 +17,9 @@ import 'sign_in_controller_test.dart' show FakeCredentials, tokenFor;
 
 Future<void> pumpSignIn(
   WidgetTester tester,
-  FakeCredentials credentials,
-) async {
+  FakeCredentials credentials, {
+  TokenStore? tokens,
+}) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -34,7 +35,7 @@ Future<void> pumpSignIn(
         coreLibraryProbeProvider.overrideWithValue(
           const FixedCoreLibraryProbe(CoreLibraryAvailability.absent),
         ),
-        tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+        tokenStoreProvider.overrideWithValue(tokens ?? InMemoryTokenStore()),
         credentialsRepositoryProvider.overrideWithValue(credentials),
       ],
       child: const MaterialApp(home: SignInScreen()),
@@ -93,6 +94,36 @@ void main() {
 
       expect(find.byKey(const Key('signIn.ended')), findsOneWidget);
       expect(find.text('The sign-in took too long.'), findsOneWidget);
+    });
+
+    testWidgets('GivenSecureStorageThatCannotKeepTheSession_WhenTheSignIn'
+        'ScreenIsShown_ThenItSaysTheUserWillSignInEachStart (UC-11 AF-04)', (
+      tester,
+    ) async {
+      await pumpSignIn(
+        tester,
+        FakeCredentials(
+          (_, _) =>
+              Success(SignInGranted(token: tokenFor(), emailVerified: true)),
+        ),
+        tokens: InMemoryTokenStore(usable: false),
+      );
+
+      expect(find.text(cannotStaySignedIn), findsOneWidget);
+      expect(find.byKey(const Key('signIn.submit')), findsOneWidget);
+    });
+
+    testWidgets('GivenSecureStorageThatKeepsTheSession_WhenTheSignInScreenIs'
+        'Shown_ThenNothingIsSaidAboutIt', (tester) async {
+      await pumpSignIn(
+        tester,
+        FakeCredentials(
+          (_, _) =>
+              Success(SignInGranted(token: tokenFor(), emailVerified: true)),
+        ),
+      );
+
+      expect(find.text(cannotStaySignedIn), findsNothing);
     });
 
     testWidgets('Given the screen is shown '

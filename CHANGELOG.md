@@ -66,7 +66,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   sign-in, where the local account created adopts it. On the web, a tab whose account no longer matches the copy
   another tab took signs out and says why, and an account erased from another tab has its copy erased by the tab that
   keeps it. On Android, an error reading the device's secure storage doesn't erase the key that opens the copy; the
-  one exception is a storage that can't be opened at all, which is reset, and that drops the key. A copy whose account
+  one exception is a storage that can't be opened at all, which is reset, and that drops the key: a copy can't then
+  be started until Fortuna restarts, which the start says before anything is downloaded. A copy whose account
   was erased stops syncing, also after Fortuna starts again, keeps its changes and conflicts, and offers to keep it as
   local data or to sign out; with nothing left to send and no conflict, *Server only* erases it.
 
@@ -75,6 +76,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A stored session that can't be read is dropped and the app goes on to sign-in, instead of stopping at start-up.
 - On Android, a secure storage that can't be opened at all, as after a restore onto another phone, is reset instead of
   stopping the app at start-up. That also drops a local copy's key, so that copy can then only be discarded.
+- A device whose secure storage can't be used at all (neither read nor reset) no longer stops at start-up: the app goes
+  on to sign-in, and the session signed in holds until Fortuna closes, as it now does where the storage can't save the
+  session. The sign-in screen then says the device can't keep the user signed in.
 - Local mode on the web is offered where the server sends the core's module, `core/fortuna_core_bg.wasm`, as a generic
   binary (`application/octet-stream` or `binary/octet-stream`), as a server whose types do not know `.wasm` does, and
   not only as `application/wasm`. The core loads the same way in Chromium, Firefox and WebKit, compiled from its bytes

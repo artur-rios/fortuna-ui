@@ -20,6 +20,7 @@ import 'core/network/offline_capabilities.dart';
 import 'core/session/session_controller.dart';
 import 'core/storage/device_key_store.dart';
 import 'core/storage/preferences_store.dart';
+import 'core/storage/secure_storage_health.dart';
 import 'core/storage/token_store.dart';
 import 'features/session/ui/startup_gate.dart';
 
@@ -40,12 +41,16 @@ Future<void> main() async {
   await preparePlatformDirectories();
 
   final preferences = await SharedPreferencesStore.open();
+  // What the token store learns of the secure storage at the restore, for
+  // the rest of the app to read (A74).
+  final storageHealth = SecureStorageHealth();
 
   final container = ProviderContainer(
     overrides: startupOverrides(
       preferences: preferences,
-      tokens: SecureTokenStore(),
+      tokens: SecureTokenStore(null, storageHealth),
       deviceKeys: SecureDeviceKeyStore(),
+      storageHealth: storageHealth,
     ),
   );
 
@@ -67,8 +72,9 @@ Future<void> main() async {
   );
 }
 
-/// What start-up hands the application: the platform stores, and the address
-/// the application was opened at.
+/// What start-up hands the application: the platform stores, what the token
+/// store learns of the secure storage ([storageHealth]), and the address the
+/// application was opened at.
 ///
 /// Called before [runApp], because it reads that address from the platform's
 /// default route, and on the web the engine forgets it — reports `/` instead —
@@ -82,9 +88,11 @@ List<Override> startupOverrides({
   required PreferencesStore preferences,
   required TokenStore tokens,
   required DeviceKeyStore deviceKeys,
+  required SecureStorageHealth storageHealth,
 }) => [
   preferencesStoreProvider.overrideWithValue(preferences),
   tokenStoreProvider.overrideWithValue(tokens),
+  secureStorageHealthProvider.overrideWithValue(storageHealth),
   deviceKeyStoreProvider.overrideWithValue(deviceKeys),
   entryLocationProvider.overrideWithValue(
     EntryLocation.opened(

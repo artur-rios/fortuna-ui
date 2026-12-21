@@ -504,7 +504,7 @@ graph LR
 | AF-01 | No token is stored | The user is routed to sign-in; no screen holding data is shown first |
 | AF-02 | The API rejects the token | The token is discarded and the user is routed to sign-in |
 | AF-03 | The API is unreachable during verification | The system reports it and offers a retry, and does not admit the user on an unverified token |
-| AF-04 | Secure storage is unavailable on this platform | The system reports that the session cannot be restored and asks the user to sign in |
+| AF-04 | Secure storage can't be used on this device: it can be neither read nor reset, or a write to it fails | The system goes on to sign-in, never stopping at start-up. It can't keep the session: one signed in holds until the app ends, and the sign-in screen says the user will sign in each time Fortuna starts |
 | AF-05 | A stored token names a role the current instance does not recognize | The token is discarded and the user signs in again |
 | AF-06 | The device holds a local copy and the API cannot be reached | The system opens the copy with the device key and admits the subject that holds it to the screens the core answers, verifying the token once the API is reachable (FR-SY-06, UC-57) |
 

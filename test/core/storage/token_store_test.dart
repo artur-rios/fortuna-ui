@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/storage/device_key_store.dart';
+import 'package:fortuna_ui/core/storage/secure_storage_health.dart';
 import 'package:fortuna_ui/core/storage/secure_storage_options.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
 import 'package:mocktail/mocktail.dart';
@@ -83,21 +84,116 @@ void main() {
       ).called(1);
     });
 
-    test('GivenStorageThatCannotBeReset_WhenTheTokenIsRead_ThenItFails (UC-11 '
-        'AF-04)', () async {
+    test('GivenStorageThatCannotOpen_WhenTheTokenIsRead_ThenTheResetIsKnown'
+        'ForThisRun (A74)', () async {
       when(() => storage.read(key: any(named: 'key')))
-          .thenThrow(PlatformException(code: 'init', message: 'no storage'));
+          .thenThrow(PlatformException(code: 'init', message: 'key mismatch'));
+      when(() => storage.delete(key: any(named: 'key')))
+          .thenThrow(PlatformException(code: 'init', message: 'key mismatch'));
       when(
         () => storage.delete(
           key: any(named: 'key'),
-          aOptions: any(named: 'aOptions'),
+          aOptions: resettingAndroidOptions,
         ),
-      ).thenThrow(PlatformException(code: 'init', message: 'no storage'));
+      ).thenAnswer((_) async {});
+      final health = SecureStorageHealth();
+      final store = SecureTokenStore(storage, health);
 
-      expect(
-        SecureTokenStore(storage).read(),
-        throwsA(isA<PlatformException>()),
-      );
+      await store.read();
+
+      // The reset wiped the device key too: no copy starts until a restart.
+      expect(health.resetThisRun, isTrue);
+      expect(store.usable, isTrue);
+    });
+
+    test('GivenAnUnreadableTokenDeleted_WhenRead_ThenNoResetIsKnown', () async {
+      when(() => storage.read(key: any(named: 'key')))
+          .thenThrow(PlatformException(code: 'read', message: 'bad block'));
+      when(() => storage.delete(key: any(named: 'key')))
+          .thenAnswer((_) async {});
+      final health = SecureStorageHealth();
+      final store = SecureTokenStore(storage, health);
+
+      await store.read();
+
+      expect(health.resetThisRun, isFalse);
+      expect(store.usable, isTrue);
+    });
+
+    group('Given storage that can be neither read nor reset (UC-11 AF-04)', () {
+      late SecureStorageHealth health;
+      late SecureTokenStore store;
+
+      setUp(() {
+        when(() => storage.read(key: any(named: 'key')))
+            .thenThrow(PlatformException(code: 'init', message: 'no storage'));
+        when(
+          () => storage.delete(
+            key: any(named: 'key'),
+            aOptions: any(named: 'aOptions'),
+          ),
+        ).thenThrow(PlatformException(code: 'init', message: 'no storage'));
+        when(
+          () => storage.write(
+            key: any(named: 'key'),
+            value: any(named: 'value'),
+          ),
+        ).thenThrow(PlatformException(code: 'init', message: 'no storage'));
+        health = SecureStorageHealth();
+        store = SecureTokenStore(storage, health);
+      });
+
+      test('When the token is read '
+          'Then none is answered and the store is no longer usable', () async {
+        expect(await store.read(), isNull);
+
+        expect(store.usable, isFalse);
+        expect(health.usable, isFalse);
+        expect(health.resetThisRun, isFalse);
+      });
+
+      test('When a token is written after the read '
+          'Then it is held in memory for this run', () async {
+        await store.read();
+
+        await store.write('a-token');
+
+        expect(await store.read(), 'a-token');
+        verifyNever(
+          () => storage.write(
+            key: any(named: 'key'),
+            value: any(named: 'value'),
+          ),
+        );
+      });
+
+      test('When the held token is cleared '
+          'Then it is gone and the clear does not fail', () async {
+        await store.read();
+        await store.write('a-token');
+
+        await store.clear();
+
+        expect(await store.read(), isNull);
+      });
+    });
+
+    test('GivenAWriteThatFails_WhenATokenIsWritten_ThenItIsHeldInMemoryAnd'
+        'TheStoreIsNoLongerUsable', () async {
+      when(
+        () => storage.write(
+          key: any(named: 'key'),
+          value: any(named: 'value'),
+        ),
+      ).thenThrow(PlatformException(code: 'write', message: 'locked'));
+      when(() => storage.read(key: any(named: 'key')))
+          .thenAnswer((_) async => 'an-older-token');
+      final store = SecureTokenStore(storage);
+
+      await store.write('a-token');
+
+      expect(store.usable, isFalse);
+      expect(await store.read(), 'a-token');
     });
 
     test('Given a new token '

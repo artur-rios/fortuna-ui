@@ -29,6 +29,7 @@ import '../../../core/result/result.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
 import '../../../core/storage/device_key_store.dart';
+import '../../../core/storage/secure_storage_health.dart';
 import '../../../core/storage/token_store.dart';
 import '../../../core/time/clock.dart';
 import '../../../core/web/storage_safety.dart';
@@ -304,6 +305,7 @@ class StartCopyController extends Notifier<StartCopyState> {
         _set(const StartNothingChanged(_accountChanged));
         return;
       }
+      if (_blockedByStorageReset()) return;
       _working(StartStep.checking);
       final unlocked = await session.unlock(name: name, password: password);
       if (unlocked case Failure(:final message, :final kind, :final code)) {
@@ -404,6 +406,7 @@ class StartCopyController extends Notifier<StartCopyState> {
       _set(const StartIdle());
       return;
     }
+    if (_blockedByStorageReset()) return;
     _busy = true;
     const notDiscarded = StartBlockedByUnownedData(discardFailed: true);
     try {
@@ -577,6 +580,7 @@ class StartCopyController extends Notifier<StartCopyState> {
       _set(const StartNothingChanged(_alreadyKept));
       return;
     }
+    if (_blockedByStorageReset()) return;
 
     final opened = await ref.read(localCoreSessionOpenerProvider)();
     final LocalCoreSession session;
@@ -652,6 +656,17 @@ class StartCopyController extends Notifier<StartCopyState> {
     }
   }
 
+  /// A74: the token store reset the secure storage in this run, which
+  /// dropped any device key; the reset's options hold until the app ends,
+  /// and a key written now could be wiped by the next error. Said before
+  /// the core is asked anything or anything is downloaded; answers whether
+  /// the start stopped. Signing in, the server and local mode go on.
+  bool _blockedByStorageReset() {
+    if (!ref.read(secureStorageHealthProvider).resetThisRun) return false;
+    _set(const StartNothingChanged(startBlockedAfterStorageReset));
+    return true;
+  }
+
   /// What the core holds decides, before anything is downloaded: the core
   /// refuses a start (`core-not-empty`) for anything but an empty core, and
   /// only once the server's archive is in hand.
@@ -696,6 +711,8 @@ class StartCopyController extends Notifier<StartCopyState> {
   /// clears it, except a start whose end is unknown.
   Future<void> _take(LocalCoreSession session, _Origin origin) async {
     if (!ref.mounted) return;
+    // Never a key written into a storage reset in this run.
+    if (_blockedByStorageReset()) return;
     final keys = ref.read(deviceKeyStoreProvider);
     final key = newDeviceKey();
     await keys.write(key);

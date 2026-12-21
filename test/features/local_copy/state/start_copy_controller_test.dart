@@ -16,6 +16,7 @@ import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/core/storage/device_key_store.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
+import 'package:fortuna_ui/core/storage/secure_storage_health.dart';
 import 'package:fortuna_ui/core/web/storage_safety.dart';
 import 'package:fortuna_ui/features/billing/data/billing_repository.dart';
 import 'package:fortuna_ui/features/billing/data/data_import_repository.dart';
@@ -2037,6 +2038,94 @@ void main() {
         );
         expect(rig.keys.value, 'k1');
         expect(rig.access, isA<CopyAccessNotAReplica>());
+      },
+    );
+  });
+
+  group('After the secure storage was reset in this run (A74)', () {
+    _Rig resetRig() => _rig(
+      overrides: [
+        secureStorageHealthProvider.overrideWithValue(
+          SecureStorageHealth()..markReset(),
+        ),
+      ],
+    );
+
+    test('GivenTheStorageResetInThisRun_WhenStarted_ThenRefusedBeforeThe'
+        'VacancyOrAnyDownload', () async {
+      final rig = resetRig();
+      rig.data.core.accountExists = false;
+
+      await rig.controller.start();
+
+      expect(
+        rig.state,
+        isA<StartNothingChanged>().having(
+          (s) => s.reason,
+          'reason',
+          startBlockedAfterStorageReset,
+        ),
+      );
+      expect(rig.events, isNot(contains('core.vacancy')));
+      expect(rig.events.where((e) => e.startsWith('serverDio:')), isEmpty);
+      expect(rig.events.where((e) => e.startsWith('key.')), isEmpty);
+      expect(rig.data.core.opens, 0);
+      expect(rig.data.core.starts, isEmpty);
+      expect(rig.instance.localCopy, isNull);
+    });
+
+    test('GivenTheStorageResetInThisRun_WhenTheDeviceKeepsACopyByChoice_Then'
+        'TheAutomaticStartIsRefusedToo', () async {
+      final rig = resetRig();
+      rig.data.core.accountExists = false;
+      await rig.container
+          .read(deviceModeProvider.notifier)
+          .choose(DeviceMode.keepCopy);
+
+      await rig.controller.startIfChosen();
+
+      expect(
+        rig.state,
+        isA<StartNothingChanged>().having(
+          (s) => s.reason,
+          'reason',
+          startBlockedAfterStorageReset,
+        ),
+      );
+      expect(rig.events, isNot(contains('core.vacancy')));
+      expect(rig.events.where((e) => e.startsWith('serverDio:')), isEmpty);
+      expect(rig.data.core.starts, isEmpty);
+    });
+
+    test('GivenTheStorageResetInThisRun_WhenStarted_ThenTheSessionAndTheMode'
+        'AreUnaffected', () async {
+      final rig = resetRig();
+      rig.data.core.accountExists = false;
+      final session = rig.container.read(sessionProvider);
+      final mode = rig.instance.mode;
+
+      await rig.controller.start();
+
+      expect(rig.container.read(sessionProvider), session);
+      expect(rig.instance.mode, mode);
+    });
+
+    test(
+      'GivenNoReset_WhenStarted_ThenTheVacancyIsAskedAndTheCopyTaken',
+      () async {
+        final rig = _rig(
+          realCoreSession: true,
+          overrides: [
+            secureStorageHealthProvider.overrideWithValue(
+              SecureStorageHealth(),
+            ),
+          ],
+        );
+
+        await rig.controller.start();
+
+        expect(rig.state, isA<StartDone>());
+        expect(rig.core.sent('fortuna_replica_vacancy'), hasLength(1));
       },
     );
   });

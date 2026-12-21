@@ -492,6 +492,16 @@ const deviceHoldsUnownedData =
     'keep a copy on this device.';
 
 // ---------------------------------------------------------------------------
+// Text the fixed copy has none for (secure storage reset in this run, A74),
+// listed for the owner's review.
+
+/// A start after the token store reset the device's secure storage in this
+/// run: the reset dropped the device key, and its options hold until the
+/// app ends, so a key written now might not stay.
+const startBlockedAfterStorageReset =
+    'Restart Fortuna before keeping a copy on this device.';
+
+// ---------------------------------------------------------------------------
 // Text the fixed copy has none for (another tab's copy, A74), listed for the
 // owner's review.
 

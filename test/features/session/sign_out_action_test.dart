@@ -23,6 +23,9 @@ class _UnclearableStore implements TokenStore {
 
   @override
   Future<void> clear() async => throw StateError('cannot clear');
+
+  @override
+  bool get usable => true;
 }
 
 const _session = SignedIn(
