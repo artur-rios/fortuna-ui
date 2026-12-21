@@ -8,6 +8,7 @@ import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/features/local_copy/domain/sync_status.dart';
 import 'package:fortuna_ui/features/local_copy/state/sync_controller.dart';
+import 'package:fortuna_ui/features/local_copy/ui/local_copy_texts.dart';
 import 'package:fortuna_ui/features/local_copy/ui/sync_status_line.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -115,6 +116,15 @@ String _text(WidgetTester tester) =>
 
 void main() {
   group('The status line (FR-SY-11)', () {
+    testWidgets('GivenKeyLost_WhenShown_ThenItSaysSoNotBlank (C2, A69)', (
+      tester,
+    ) async {
+      await _pump(tester, status: const SyncStatus(SyncPhase.keyLost));
+
+      expect(_line, findsOneWidget);
+      expect(_text(tester), copyKeyLostText);
+    });
+
     testWidgets('GivenEachPhase_WhenShown_ThenItsFixedText (FR-SY-11)', (
       tester,
     ) async {

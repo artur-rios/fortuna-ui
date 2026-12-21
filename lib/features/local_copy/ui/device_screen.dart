@@ -23,6 +23,7 @@ import '../../billing/data/billing_repository.dart';
 import '../../billing/data/data_import_repository.dart';
 import '../state/device_mode.dart';
 import '../state/eligibility.dart';
+import '../state/lost_copy.dart';
 import '../state/start_copy_controller.dart';
 import '../state/sync_controller.dart';
 import '../state/turn_off_controller.dart';
@@ -80,6 +81,9 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     final start = ref.watch(startCopyControllerProvider);
     final turnOff = ref.watch(turnOffControllerProvider);
     final holds = ref.watch(instanceConfigProvider).holdsLocalCopy;
+    // A69: the core holds the copy and its key is gone.
+    final keyLost =
+        holds && ref.watch(localCopyAccessProvider) is CopyAccessKeyLost;
     final elsewhere = ref.watch(copyHeldElsewhereProvider);
     final eligibility = ref.watch(localCopyEligibilityProvider);
     final starting =
@@ -138,6 +142,15 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
           if (holds || elsewhere) ...[
             const Divider(height: 32),
             _statusSection(elsewhere: elsewhere),
+            // Offered here unless turning off offers it already.
+            if (keyLost && turnOff is! TurnOffKeyLost) ...[
+              const SizedBox(height: 16),
+              _DiscardLost(
+                onDiscard: () async {
+                  await ref.read(lostCopyProvider).discard();
+                },
+              ),
+            ],
           ],
         ],
       ),
@@ -183,6 +196,8 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     );
     return switch (turnOff) {
       TurnOffIdle() => const SizedBox.shrink(),
+      // A69: the status says why; discarding is what turning off can do.
+      TurnOffKeyLost() => _DiscardLost(onDiscard: controller.discardLostCopy),
       TurnOffSending() => const Center(
         child: CircularProgressIndicator(key: Key('localCopy.turningOff')),
       ),
@@ -269,6 +284,47 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
       ],
     );
   }
+}
+
+/// A69: *Discard this device's copy*, once the user is warned that what
+/// wasn't sent from this device can't be recovered.
+class _DiscardLost extends StatelessWidget {
+  const _DiscardLost({required this.onDiscard});
+
+  final Future<void> Function() onDiscard;
+
+  Future<void> _confirm(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        key: const Key('localCopy.discardLost.dialog'),
+        content: const Text(discardLostCopyWarning),
+        actions: [
+          TextButton(
+            key: const Key('localCopy.discardLost.cancel'),
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text(cancelLabel),
+          ),
+          FilledButton(
+            key: const Key('localCopy.discardLost.confirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text(discardLostCopyLabel),
+          ),
+        ],
+      ),
+    );
+    if (confirmed ?? false) await onDiscard();
+  }
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: AlignmentDirectional.centerStart,
+    child: OutlinedButton(
+      key: const Key('localCopy.discardLost'),
+      onPressed: () => unawaited(_confirm(context)),
+      child: const Text(discardLostCopyLabel),
+    ),
+  );
 }
 
 /// Why *Keep a copy on this device* is not offered here (UC-55 AF-03).

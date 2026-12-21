@@ -134,6 +134,23 @@ void main() {
       expect(_key('localCopy.signOut'), findsNothing, reason: 'closed');
     });
 
+    testWidgets('GivenKeyLost_WhenAsked_ThenWarnedAndDiscardOffered '
+        '(C2, A69)', (tester) async {
+      final signOut = FakeCopySignOut()
+        ..onBegin = (c) => c.become(const CopySignOutKeyLost());
+      await _pump(tester, signOut: signOut);
+
+      await tester.tap(_key('test.signOut'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(copyKeyLostText), findsOneWidget);
+      expect(find.text(discardLostCopyWarning), findsOneWidget);
+      expect(find.text(sendThemLabel), findsNothing);
+      await tester.tap(_key('localCopy.signOut.discardLost'));
+      await tester.pump();
+      expect(signOut.calls, ['begin', 'discardLostAndSignOut']);
+    });
+
     testWidgets('GivenOneUnsent_WhenAsked_ThenTheCountIsSingular '
         '(UC-60 AF-01)', (tester) async {
       final signOut = FakeCopySignOut()

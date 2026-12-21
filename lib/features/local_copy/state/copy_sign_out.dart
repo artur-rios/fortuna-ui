@@ -38,6 +38,7 @@ import '../domain/sync_status.dart';
 import '../ui/local_copy_texts.dart';
 import 'held_sign_in.dart';
 import 'local_copy_eraser.dart';
+import 'lost_copy.dart';
 import 'sync_controller.dart';
 
 @immutable
@@ -89,6 +90,13 @@ final class CopySignOutConfirmSave extends CopySignOutState {
   const CopySignOutConfirmSave(this.fileName);
 
   final String fileName;
+}
+
+/// A69: the core holds the copy and its key is gone: it can't be sent,
+/// saved or erased, only discarded ([CopySignOutController.discardLost
+/// AndSignOut]) after a warning.
+final class CopySignOutKeyLost extends CopySignOutState {
+  const CopySignOutKeyLost();
 }
 
 /// The copy could not be erased, or the session could not be ended: the
@@ -154,11 +162,18 @@ class CopySignOutController extends Notifier<CopySignOutState> {
       state = const CopySignOutFailed(copyHeldElsewhere);
       return;
     }
+    // A69: a copy whose key is lost can only be discarded, once warned.
+    if (_keyLost) {
+      state = const CopySignOutKeyLost();
+      return;
+    }
     state = const CopySignOutWorking();
     final mark = _writes();
     final unsent = await _unsent();
     if (!ref.mounted) return;
     switch (unsent) {
+      case Failure() when _keyLost:
+        state = const CopySignOutKeyLost();
       case Failure(:final message):
         state = CopySignOutFailed(_failureText(message));
       case Success(:final value) when value == 0 && !_forAnother:
@@ -276,6 +291,27 @@ class CopySignOutController extends Notifier<CopySignOutState> {
     await _eraseAndSignOut(seen: 0, mark: _mark);
   }
 
+  /// A69: the copy whose key is lost is discarded (its marker and key),
+  /// then the session ended; for a held sign-in, the held account is then
+  /// signed in. A discard that fails keeps the session (BR-50).
+  Future<void> discardLostAndSignOut() async {
+    if (state is! CopySignOutKeyLost) return;
+    final forAnother = _forAnother;
+    state = const CopySignOutWorking();
+    var discarded = false;
+    try {
+      discarded = await ref.read(lostCopyProvider).discard();
+    } on Object catch (error, stack) {
+      _report(error, stack);
+    }
+    if (!ref.mounted) return;
+    if (!discarded) {
+      state = const CopySignOutFailed(copyNotDiscarded);
+      return;
+    }
+    await _signOutOnceErased(forAnother: forAnother);
+  }
+
   /// On the web: the user has the archive in hand.
   void confirmSaved() {
     if (state is CopySignOutConfirmSave) _reply(true);
@@ -363,7 +399,12 @@ class CopySignOutController extends Notifier<CopySignOutState> {
       state = CopySignOutFailed(_failureText(message));
       return;
     }
+    await _signOutOnceErased(forAnother: forAnother);
+  }
 
+  /// The copy is gone: the session ended, and a held sign-in granted
+  /// (AF-04).
+  Future<void> _signOutOnceErased({required bool forAnother}) async {
     final outcome = await ref.read(sessionProvider.notifier).signOut();
     if (!ref.mounted) return;
     if (outcome case SignOutFailed(:final message)) {
@@ -410,6 +451,9 @@ class CopySignOutController extends Notifier<CopySignOutState> {
         state = CopySignOutFailed(_failureText(message));
     }
   }
+
+  /// Whether the copy can't be opened because its key is gone (A69).
+  bool get _keyLost => ref.read(lostCopyProvider).keyLost;
 
   /// Whether another tab keeps the copy (FR-SY-15).
   bool get _elsewhere =>

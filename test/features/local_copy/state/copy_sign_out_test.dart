@@ -86,6 +86,8 @@ class _Access extends LocalCopyAccess {
     resets++;
     super.reset();
   }
+
+  void set(CopyAccessState next) => state = next;
 }
 
 /// The core's replica routes; [onState] runs as each state is read.
@@ -378,6 +380,38 @@ Future<void> _settle() async {
 }
 
 void main() {
+  group('A copy whose key is lost (C2, A69)', () {
+    test(
+      'GivenKeyLost_WhenSignedOut_ThenDiscardOfferedAndStillSignedIn',
+      () async {
+        final rig = _Rig();
+        await rig.holdCopy();
+        rig.access.set(const CopyAccessKeyLost());
+
+        await rig.controller.begin();
+
+        expect(rig.state, isA<CopySignOutKeyLost>());
+        expect(rig.session, isA<SignedIn>());
+        expect(rig.container.read(instanceConfigProvider).localCopy, _marker);
+      },
+    );
+
+    test('GivenKeyLost_WhenDiscarded_ThenMarkerKeyGoneAndSignedOut', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.access.set(const CopyAccessKeyLost());
+      await rig.controller.begin();
+
+      await rig.controller.discardLostAndSignOut();
+
+      expect(rig.state, isA<CopySignOutIdle>());
+      expect(rig.container.read(instanceConfigProvider).localCopy, isNull);
+      expect(rig.keys.value, isNull);
+      expect(rig.replica.ends, isEmpty);
+      expect(rig.session, isA<SignedOut>());
+    });
+  });
+
   group('Signing out of a device holding a copy (UC-60)', () {
     test('GivenNothingUnsent_WhenSignedOut_ThenCopyErasedSessionEnded'
         'DeviceModeKept (UC-60 main flow)', () async {

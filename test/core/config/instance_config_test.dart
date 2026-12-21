@@ -769,6 +769,22 @@ void main() {
       expect(marker.toJson().containsKey('ending'), isFalse);
     });
 
+    test('GivenMarkerWithUnknownEnding_WhenRestored_ThenMarkerKeptEnding'
+        'Null (T2)', () async {
+      final store = InMemoryPreferencesStore();
+      await store.write(
+        PreferenceKey.localCopy,
+        '{"address":"https://build.example","subject":"user-1",'
+        '"ending":"somethingNewer"}',
+      );
+      final container = containerWith(store);
+
+      await container.read(instanceConfigProvider.notifier).restore();
+
+      final marker = container.read(instanceConfigProvider).localCopy;
+      expect(marker, here, reason: 'the copy is not forgotten for it');
+    });
+
     test('GivenCopy_WhenConfigCopied_ThenMarkerIsCarried', () async {
       final container = containerWith(InMemoryPreferencesStore());
       await container.read(instanceConfigProvider.notifier).useLocalCopy(here);

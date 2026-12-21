@@ -17,6 +17,7 @@ import '../domain/sync_status.dart';
 import '../ui/local_copy_texts.dart';
 import 'device_mode.dart';
 import 'local_copy_eraser.dart';
+import 'lost_copy.dart';
 import 'sync_controller.dart';
 
 @immutable
@@ -58,6 +59,12 @@ final class TurnOffDone extends TurnOffState {
   const TurnOffDone();
 }
 
+/// A69: the core holds the copy and its key is gone: nothing can be sent,
+/// and only discarding the copy returns the device to server only.
+final class TurnOffKeyLost extends TurnOffState {
+  const TurnOffKeyLost();
+}
+
 /// Erasing failed, and nothing was changed: [reason] says why.
 final class TurnOffFailed extends TurnOffState {
   const TurnOffFailed(this.reason);
@@ -94,6 +101,12 @@ class TurnOffController extends Notifier<TurnOffState> {
       return;
     }
     _for = marker.subject;
+
+    // A69: a copy whose key is lost can't be sent or ended: only discarded.
+    if (ref.read(lostCopyProvider).keyLost) {
+      state = const TurnOffKeyLost();
+      return;
+    }
 
     // AF-01: sending needs the copy's account, verified by the server.
     final session = ref.read(sessionProvider);
@@ -132,6 +145,29 @@ class TurnOffController extends Notifier<TurnOffState> {
       outcome = const TurnOffFailed(copyNotErased);
     }
     if (ref.mounted) state = outcome;
+  }
+
+  /// A69: the copy whose key is lost is discarded (its marker and key; the
+  /// user was warned that what wasn't sent is lost), and the device works
+  /// on the server only.
+  Future<void> discardLostCopy() async {
+    if (state is! TurnOffKeyLost) return;
+    state = const TurnOffSending();
+    var discarded = false;
+    try {
+      discarded = await ref.read(lostCopyProvider).discard();
+      if (discarded && ref.mounted) {
+        await ref
+            .read(deviceModeProvider.notifier)
+            .choose(DeviceMode.serverOnly);
+      }
+    } on Object catch (error, stack) {
+      _report(error, stack);
+    }
+    if (!ref.mounted) return;
+    state = discarded
+        ? const TurnOffDone()
+        : const TurnOffFailed(copyNotDiscarded);
   }
 
   /// Leaves an outcome; with conflicts, it is *Keep the copy*.

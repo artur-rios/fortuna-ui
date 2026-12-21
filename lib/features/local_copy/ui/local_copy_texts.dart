@@ -394,3 +394,38 @@ const eraseOutcomeUnknown =
     "Fortuna could not tell whether this device's copy was erased. It "
     'checks the next time it starts: the copy is erased then if every '
     'change made here has reached the server, and kept otherwise.';
+
+// ---------------------------------------------------------------------------
+// Text the fixed copy has none for (final fix wave), listed for the owner's
+// review.
+
+/// A69: the account was erased, and this device's copy of it could not be
+/// opened to erase it: its key is gone.
+const accountErasedKeyLostText =
+    "Your account was erased. This device's copy of it can't be opened any "
+    'more, because its key is gone, so it could not be erased.';
+
+/// A69: the core holds this device's copy, and the key that opens it is no
+/// longer on this device (a backup restored without it).
+const copyKeyLostText =
+    "This device's copy can't be opened: the key that opens it is no longer "
+    "on this device. Discard this device's copy to go on working on the "
+    'server.';
+
+/// A69: drops the marker and the key of a copy whose key is lost.
+const discardLostCopyLabel = "Discard this device's copy";
+
+/// A69: said before the copy is discarded.
+const discardLostCopyWarning =
+    "Changes made on this device that haven't reached the server can't be "
+    'recovered: they are lost with the copy.';
+
+/// A69: a start refused because the core still holds a copy that can no
+/// longer be opened (`core-not-empty` after a discard).
+const coreHoldsLostCopyText =
+    'This device still holds an earlier copy that can no longer be opened, '
+    "so a new copy can't be taken here yet. This device works on the server "
+    'only.';
+
+/// A69: discarding the copy whose key is lost failed (storage).
+const copyNotDiscarded = "This device's copy could not be discarded.";

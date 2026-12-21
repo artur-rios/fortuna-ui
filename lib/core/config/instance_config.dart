@@ -62,9 +62,11 @@ class LocalCopyMarker {
     return LocalCopyMarker(
       address: json['address']! as String,
       subject: json['subject']! as String,
-      ending: ending == null
-          ? null
-          : LocalCopyEnding.values.byName(ending as String),
+      // An ending this build doesn't know (a newer build's) is none, rather
+      // than the whole marker dropped with the copy it marks (T2).
+      ending: ending is String
+          ? LocalCopyEnding.values.asNameMap()[ending]
+          : null,
     );
   }
 

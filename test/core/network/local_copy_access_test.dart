@@ -164,14 +164,60 @@ void main() {
     expect(await rig.access.token(), isNull);
   });
 
-  test('GivenNoKeyStored_WhenOpened_ThenFailedAndCoreNotCalled', () async {
+  test('GivenNoKeyStored_WhenCoreHoldsNoCopy_ThenAskedWithThrowawayKeyAnd'
+      'NotAReplica (C2, A69)', () async {
     await start(key: null);
+    rig.core.answers.add(
+      CoreResponse(
+        status: 409,
+        body: _envelope({'code': 'not-a-replica'}, errors: ['No copy.']),
+      ),
+    );
 
     await rig.access.open();
 
-    expect(rig.state, isA<CopyAccessFailed>());
-    expect(rig.core.calls, isEmpty);
+    expect(rig.state, isA<CopyAccessNotAReplica>());
+    final (symbol, request) = rig.core.calls.single;
+    expect(symbol, 'fortuna_replica_open');
+    final sent = (request['body']! as Map)['deviceKey']! as String;
+    expect(base64Decode(sent), hasLength(32), reason: '32 random bytes');
+    expect(await rig.keys.read(), isNull, reason: 'the throwaway is not kept');
   });
+
+  test('GivenNoKeyStored_WhenCoreHoldsACopy_ThenKeyLost (C2, A69)', () async {
+    await start(key: null);
+    rig.core.answers.add(
+      CoreResponse(status: 401, body: _envelope(null, errors: ['Wrong key.'])),
+    );
+
+    await rig.access.open();
+
+    expect(rig.state, isA<CopyAccessKeyLost>());
+    expect(await rig.access.token(), isNull);
+    expect(await rig.keys.read(), isNull);
+  });
+
+  test(
+    'GivenNoKeyStored_WhenTwoThrowawayOpens_ThenDifferentKeys (C2)',
+    () async {
+      await start(key: null);
+      for (var i = 0; i < 2; i++) {
+        rig.core.answers.add(
+          CoreResponse(status: 401, body: _envelope(null, errors: ['x'])),
+        );
+      }
+
+      await rig.access.open();
+      rig.access.reset();
+      await rig.access.open();
+
+      final keys = [
+        for (final (_, request) in rig.core.calls)
+          (request['body']! as Map)['deviceKey'],
+      ];
+      expect(keys.toSet(), hasLength(2));
+    },
+  );
 
   test('GivenAnotherTabHoldsCore_WhenOpened_ThenElsewhereAndDispatcherNull '
       '(FR-SY-15, UC-57 AF-04)', () async {
@@ -374,13 +420,22 @@ void main() {
     expect(container.read(localCopyAccessProvider), isA<CopyAccessFailed>());
   });
 
-  test('GivenKeyStoreThrows_WhenOpened_ThenFailed', () async {
-    await start(store: _ThrowingKeys());
+  test(
+    'GivenKeyStoreThrows_WhenCoreHoldsACopy_ThenKeyLost (C2, A69)',
+    () async {
+      await start(store: _ThrowingKeys());
+      rig.core.answers.add(
+        CoreResponse(
+          status: 401,
+          body: _envelope(null, errors: ['Wrong key.']),
+        ),
+      );
 
-    await rig.access.open();
+      await rig.access.open();
 
-    expect(rig.state, isA<CopyAccessFailed>());
-  });
+      expect(rig.state, isA<CopyAccessKeyLost>());
+    },
+  );
 
   test(
     'GivenOpenInFlight_WhenRefreshBegins_ThenStaleOpenDoesNotOverwrite',

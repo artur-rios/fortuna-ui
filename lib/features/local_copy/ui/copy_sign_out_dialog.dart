@@ -306,6 +306,11 @@ class _Question extends StatelessWidget {
               child: Text(reason, key: const Key('localCopy.signOut.failure')),
             ),
           ],
+          CopySignOutKeyLost() => const [
+            Text(copyKeyLostText, key: Key('localCopy.signOut.keyLost')),
+            SizedBox(height: 12),
+            Text(discardLostCopyWarning),
+          ],
           CopySignOutWorking() || CopySignOutIdle() => [
             const Row(
               children: [
@@ -389,5 +394,17 @@ List<Widget> _actions(
               child: const Text(closeLabel),
             ),
           ],
+  CopySignOutKeyLost() => [
+    TextButton(
+      key: const Key('localCopy.signOut.cancel'),
+      onPressed: controller.cancel,
+      child: const Text(cancelLabel),
+    ),
+    FilledButton(
+      key: const Key('localCopy.signOut.discardLost'),
+      onPressed: () => unawaited(controller.discardLostAndSignOut()),
+      child: const Text(discardLostCopyLabel),
+    ),
+  ],
   CopySignOutWorking() || CopySignOutIdle() => const [],
 };

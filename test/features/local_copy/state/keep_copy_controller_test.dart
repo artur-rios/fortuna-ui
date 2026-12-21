@@ -22,10 +22,12 @@ import 'package:fortuna_ui/features/billing/data/data_import_repository.dart';
 import 'package:fortuna_ui/features/billing/data/local_core_session.dart';
 import 'package:fortuna_ui/features/local_copy/data/replica_providers.dart';
 import 'package:fortuna_ui/features/local_copy/domain/replica.dart';
+import 'package:fortuna_ui/features/local_copy/domain/sync_status.dart';
 import 'package:fortuna_ui/features/local_copy/state/copy_ending_resolver.dart';
 import 'package:fortuna_ui/features/local_copy/state/device_mode.dart';
 import 'package:fortuna_ui/features/local_copy/state/eligibility.dart';
 import 'package:fortuna_ui/features/local_copy/state/keep_copy_controller.dart';
+import 'package:fortuna_ui/features/local_copy/state/lost_copy.dart';
 import 'package:fortuna_ui/features/local_copy/state/start_copy_controller.dart';
 import 'package:fortuna_ui/features/local_copy/state/sync_controller.dart';
 import 'package:fortuna_ui/features/local_copy/state/sync_cycle.dart';
@@ -67,6 +69,9 @@ class _Core implements CoreDispatcher {
   /// Whether the core holds a copy: `end` takes it away.
   bool replica = true;
 
+  /// The device key the copy was started with: another is refused (401).
+  String startedWith = 'k1';
+
   /// Whether the core holds a local account, and its secret.
   bool accountExists = false;
   String? name;
@@ -90,6 +95,15 @@ class _Core implements CoreDispatcher {
     switch (symbol) {
       case 'fortuna_replica_open':
         log.add('open');
+        final sent =
+            ((jsonDecode(requestJson) as Map<String, Object?>)['body']
+                as Map<String, Object?>?)?['deviceKey'];
+        if (replica && sent != startedWith) {
+          return CoreResponse(
+            status: 401,
+            body: _envelope(null, errors: ['The device key is not valid.']),
+          );
+        }
         return replica
             ? CoreResponse(
                 status: 200,
@@ -1381,10 +1395,12 @@ void main() {
 
     test('GivenKeyGoneEndingKeep_WhenStarted_ThenAccountForm (A8a)', () async {
       final rig = await started(LocalCopyEnding.keep);
+      // The key goes only after the end: the core holds no copy.
+      rig.device.core.replica = false;
       rig.device.keys.value = null;
       rig.access.reset();
       await rig.access.open();
-      expect(rig.accessState, isA<CopyAccessFailed>());
+      expect(rig.accessState, isA<CopyAccessNotAReplica>());
 
       await rig.resolver.resolve();
 
@@ -1395,10 +1411,11 @@ void main() {
       'GivenKeyGoneEndingErase_WhenStarted_ThenEraseFinished (A8a)',
       () async {
         final rig = await started(LocalCopyEnding.erase);
+        rig.device.core.replica = false;
         rig.device.keys.value = null;
         rig.access.reset();
         await rig.access.open();
-        expect(rig.accessState, isA<CopyAccessFailed>());
+        expect(rig.accessState, isA<CopyAccessNotAReplica>());
 
         await rig.resolver.resolve();
 
@@ -1602,6 +1619,100 @@ void main() {
 
       expect(rig.replica.ends, [false]);
       expect(rig.instance.localCopy, isNull);
+    });
+
+    testWidgets('GivenKeyMissingNoEndingNoCopyInCore_WhenHostStarts_ThenMarker'
+        'DroppedAndFreshCopyAsked (C2, A69)', (tester) async {
+      late final _Rig rig;
+      final start = _Start(() => rig.instance);
+      rig = _Rig(null, _session, [
+        startCopyControllerProvider.overrideWith(() => start),
+      ]);
+      // As a backup restores it: the preferences, not the key or the core.
+      rig.device.core.replica = false;
+      rig.device.keys.value = null;
+      await tester.runAsync(
+        () => rig.container
+            .read(instanceConfigProvider.notifier)
+            .useLocalCopy(_marker),
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: rig.container,
+          child: MaterialApp(
+            builder: (context, child) => LocalCopyHost(child: child!),
+            home: const Text('screens'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(rig.instance.localCopy, isNull);
+      expect(start.found, [null], reason: 'AF-05 may take a fresh copy');
+    });
+
+    test('GivenKeyMissingCoreHoldsCopy_WhenStarted_ThenKeyLostAndNothing'
+        'Dropped (C2, A69)', () async {
+      final rig = await started(null, pending: 1);
+      rig.device.keys.value = null;
+      rig.access.reset();
+      await rig.access.open();
+
+      await rig.resolver.resolve();
+
+      expect(rig.accessState, isA<CopyAccessKeyLost>());
+      expect(rig.instance.localCopy, _marker, reason: 'the user decides');
+      expect(
+        rig.container.read(syncControllerProvider).phase,
+        SyncPhase.keyLost,
+      );
+    });
+
+    test('GivenKeyLost_WhenDiscarded_ThenMarkerAndKeyDroppedChoiceKept '
+        '(C2, A69)', () async {
+      final rig = await started(null, pending: 1);
+      rig.device.keys.value = null;
+      rig.access.reset();
+      await rig.access.open();
+
+      final discarded = await rig.container.read(lostCopyProvider).discard();
+
+      expect(discarded, isTrue);
+      expect(rig.instance.localCopy, isNull);
+      expect(rig.device.keys.value, isNull);
+      expect(rig.accessState, isA<CopyAccessNone>());
+      expect(rig.replica.ends, isEmpty, reason: "the copy can't be opened");
+      expect(await rig.deviceMode, DeviceMode.keepCopy);
+    });
+
+    test(
+      'GivenCopyOpens_WhenDiscardAsked_ThenNothingDropped (C2, A69)',
+      () async {
+        final rig = await started(null);
+
+        final discarded = await rig.container.read(lostCopyProvider).discard();
+
+        expect(discarded, isFalse);
+        expect(rig.instance.localCopy, _marker);
+        expect(rig.device.keys.value, 'k1');
+      },
+    );
+
+    test('GivenKeyLostEndingEraseAccount_WhenStarted_ThenDroppedAndSigned'
+        'Out (C1, C2, A68, A69)', () async {
+      final rig = await started(LocalCopyEnding.eraseAccount);
+      rig.device.keys.value = null;
+      rig.access.reset();
+      await rig.access.open();
+
+      await rig.resolver.resolve();
+
+      expect(rig.instance.localCopy, isNull);
+      expect(rig.accessState, isA<CopyAccessNone>());
+      final session = rig.container.read(sessionProvider);
+      expect(session, isA<SignedOut>());
+      expect((session as SignedOut).reason, accountErasedKeyLostText);
     });
   });
 }

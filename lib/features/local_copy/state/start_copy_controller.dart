@@ -530,11 +530,20 @@ class StartCopyController extends Notifier<StartCopyState> {
       archive: archive,
     );
     await _closeSession();
-    if (started case Failure(:final code)) {
+    if (started case Failure(:final code, :final kind)) {
       // A refused or failed start left the core as it was. One whose end is
       // unknown may have made the copy: its key opens it next time.
       if (code != importOutcomeUnknownCode) await keys.clear();
-      _set(StartFailed(_widened(started)));
+      _set(
+        StartFailed(
+          // With no account of its own (asked above), what the core holds
+          // is an earlier copy whose key was lost and that was discarded
+          // here (A69): said plainly, not in the core's words.
+          code == coreNotEmptyCode
+              ? Failure(message: coreHoldsLostCopyText, kind: kind, code: code)
+              : _widened(started),
+        ),
+      );
       return;
     }
     await _finish(origin);

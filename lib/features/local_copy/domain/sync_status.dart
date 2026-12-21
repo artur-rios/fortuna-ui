@@ -37,6 +37,10 @@ enum SyncPhase {
 
   /// The copy's core failed: retried with a backoff, as [offline] is.
   failed,
+
+  /// The core holds the copy, and its device key is gone (A69): only
+  /// discarding it goes on.
+  keyLost,
 }
 
 @immutable

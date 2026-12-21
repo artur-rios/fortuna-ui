@@ -8,6 +8,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -81,6 +82,13 @@ class CopyAccessRefreshing extends CopyAccessState {
 /// The core holds no local copy (`409 not-a-replica`).
 class CopyAccessNotAReplica extends CopyAccessState {
   const CopyAccessNotAReplica();
+}
+
+/// The core holds a copy and the device key that opens it is gone (A69):
+/// missing or unreadable, so a throwaway key was refused. Only discarding
+/// the copy (its marker and key) leaves this state.
+class CopyAccessKeyLost extends CopyAccessState {
+  const CopyAccessKeyLost();
 }
 
 /// The copy could not be opened.
@@ -208,16 +216,21 @@ class LocalCopyAccess extends Notifier<CopyAccessState>
   }
 
   Future<CopyAccessState> _attempt() async {
-    final String? key;
+    String? stored;
     try {
-      key = await ref.read(deviceKeyStoreProvider).read();
+      stored = await ref.read(deviceKeyStoreProvider).read();
     } on Object {
-      return const CopyAccessFailed(copyCouldNotBeOpened);
+      // Unreadable is as good as gone: the core still says whether it
+      // holds a copy (A69).
+      stored = null;
     }
     if (!ref.mounted) return const CopyAccessNone();
-    if (key == null || key.isEmpty) {
-      return const CopyAccessFailed(copyCouldNotBeOpened);
-    }
+    // A69: a key missing or unreadable (Android restores preferences from
+    // a backup, never the keystore) still asks the core, with a throwaway
+    // key that is never stored. The core then says whether it holds a copy
+    // at all (`not-a-replica`) or one this device can no longer open (401).
+    final throwaway = stored == null || stored.isEmpty;
+    final key = throwaway ? _throwawayKey() : stored;
     final dispatcher = ref.read(coreDispatcherProvider);
     if (dispatcher == null) {
       // Only another tab's hold is "elsewhere"; no core library is a failure.
@@ -236,7 +249,7 @@ class LocalCopyAccess extends Notifier<CopyAccessState>
           'body': {'deviceKey': key},
         }),
       );
-      return _stateFor(response);
+      return _stateFor(response, throwaway: throwaway);
     } on CoreUnavailable catch (unavailable) {
       return unavailable.kind == CoreUnavailableKind.openElsewhere
           ? const CopyAccessElsewhere()
@@ -247,10 +260,11 @@ class LocalCopyAccess extends Notifier<CopyAccessState>
     }
   }
 
-  CopyAccessState _stateFor(CoreResponse response) {
+  CopyAccessState _stateFor(CoreResponse response, {required bool throwaway}) {
     final envelope = _decode(response.body);
     final data = envelope?['data'];
-    if (response.status == 200 && data is Map<String, Object?>) {
+    // A key that is not kept never holds a session.
+    if (response.status == 200 && !throwaway && data is Map<String, Object?>) {
       final token = data['token'];
       final expiresAt = DateTime.tryParse('${data['expiresAt']}');
       if (token is String && token.isNotEmpty && expiresAt != null) {
@@ -263,7 +277,16 @@ class LocalCopyAccess extends Notifier<CopyAccessState>
         data['code'] == 'not-a-replica') {
       return const CopyAccessNotAReplica();
     }
+    // The core refused the key: with no key of its own, this device can't
+    // open the copy it holds again.
+    if (response.status == 401 && throwaway) return const CopyAccessKeyLost();
     return const CopyAccessFailed(copyCouldNotBeOpened);
+  }
+
+  /// 32 random bytes, base64, as a device key is: never stored.
+  static String _throwawayKey() {
+    final random = Random.secure();
+    return base64Encode(List<int>.generate(32, (_) => random.nextInt(256)));
   }
 
   static Map<String, Object?>? _decode(String body) {

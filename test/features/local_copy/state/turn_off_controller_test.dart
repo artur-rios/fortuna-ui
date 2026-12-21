@@ -72,6 +72,8 @@ class _Access extends LocalCopyAccess {
     resets++;
     super.reset();
   }
+
+  void set(CopyAccessState next) => state = next;
 }
 
 /// The core's replica routes, whose `end` the test can hold.
@@ -278,6 +280,38 @@ Future<void> _settle() async {
 }
 
 void main() {
+  group('A copy whose key is lost (C2, A69)', () {
+    test(
+      'GivenKeyLost_WhenServerOnlyChosen_ThenDiscardOfferedNothingSent',
+      () async {
+        final rig = _Rig();
+        await rig.holdCopy();
+        rig.access.set(const CopyAccessKeyLost());
+
+        await rig.controller.turnOff();
+
+        expect(rig.state, isA<TurnOffKeyLost>());
+        expect(rig.cycle.runs, isEmpty);
+        await rig.expectCopyKept();
+      },
+    );
+
+    test('GivenKeyLost_WhenDiscarded_ThenMarkerKeyGoneAndServerOnly', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.access.set(const CopyAccessKeyLost());
+      await rig.controller.turnOff();
+
+      await rig.controller.discardLostCopy();
+
+      expect(rig.state, isA<TurnOffDone>());
+      expect(rig.instance.localCopy, isNull);
+      expect(rig.keys.value, isNull);
+      expect(rig.replica.ends, isEmpty);
+      expect(await rig.deviceMode, DeviceMode.serverOnly);
+    });
+  });
+
   group('Returning this device to server only (UC-56, FR-SY-03)', () {
     test('GivenAllSent_WhenServerOnlyChosen_ThenEndedKeyClearedMarkerRemoved'
         'AndDioPlainHttp (UC-56 main flow)', () async {

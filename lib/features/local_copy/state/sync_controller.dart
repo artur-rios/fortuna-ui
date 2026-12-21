@@ -249,8 +249,12 @@ class SyncController extends Notifier<SyncStatus> {
       return _Then.nothing;
     }
     final access = ref.read(localCopyAccessProvider.notifier);
+    // A lost key is tried again: one only unreadable for a while opens.
     if (ref.read(localCopyAccessProvider)
-        case CopyAccessNone() || CopyAccessOpening() || CopyAccessFailed()) {
+        case CopyAccessNone() ||
+            CopyAccessOpening() ||
+            CopyAccessFailed() ||
+            CopyAccessKeyLost()) {
       await access.open();
       if (!ref.mounted) return _Then.nothing;
     }
@@ -263,6 +267,10 @@ class SyncController extends Notifier<SyncStatus> {
         break;
       case CopyAccessFailed():
         _backOff(SyncPhase.failed);
+        return _Then.nothing;
+      // A69: nothing to sync until the copy is discarded.
+      case CopyAccessKeyLost():
+        _paused(SyncPhase.keyLost);
         return _Then.nothing;
       // No copy open (not a copy any more, or being taken fresh): nothing
       // to sync, and nothing to retry.
@@ -403,6 +411,7 @@ class SyncController extends Notifier<SyncStatus> {
       }
     }
     if (next is CopyAccessElsewhere) _toElsewhere();
+    if (next is CopyAccessKeyLost) _paused(SyncPhase.keyLost);
     if (next is CopyAccessNone && _marker() == null) _forgetCopy();
   }
 

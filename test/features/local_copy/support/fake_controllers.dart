@@ -103,6 +103,9 @@ class FakeTurnOff extends TurnOffController {
     calls.add('dismiss');
     state = const TurnOffIdle();
   }
+
+  @override
+  Future<void> discardLostCopy() async => calls.add('discardLostCopy');
 }
 
 /// A sign-out of a copy the test drives: each call is recorded, and
@@ -135,6 +138,10 @@ class FakeCopySignOut extends CopySignOutController {
 
   @override
   Future<void> signOut() async => calls.add('signOut');
+
+  @override
+  Future<void> discardLostAndSignOut() async =>
+      calls.add('discardLostAndSignOut');
 
   @override
   void confirmSaved() => calls.add('confirmSaved');

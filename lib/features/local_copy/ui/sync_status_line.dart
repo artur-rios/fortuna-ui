@@ -41,6 +41,7 @@ String? syncStatusText(
     SyncPhase.refreshing => takingFreshCopy,
     SyncPhase.elsewhere => copyHeldElsewhere,
     SyncPhase.failed => copyCouldNotBeOpened,
+    SyncPhase.keyLost => copyKeyLostText,
   };
 }
 

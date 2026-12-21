@@ -24,8 +24,10 @@
 ///     `ending: eraseAccount` for the next start.
 ///   - `keep`, `kept` or `refresh`: the ending is cleared and the copy kept.
 ///
-/// A copy that fails to open because its key is gone, with `keep`, `kept` or
-/// `erase` marked, is taken as ended: the key is cleared only after the end.
+/// A key missing or unreadable still asks the core (A69): a core with no
+/// copy is the end done, as above. A core that holds the copy and refuses
+/// the throwaway key is [CopyAccessKeyLost]: the copy is left for the user
+/// to discard, except an erased account's, which is dropped at once.
 ///
 /// Routing lives here, in the feature, not in the core's access, which knows
 /// nothing of features.
@@ -45,6 +47,7 @@ import '../data/replica_providers.dart';
 import '../ui/local_copy_texts.dart';
 import 'keep_copy_controller.dart';
 import 'local_copy_eraser.dart';
+import 'lost_copy.dart';
 import 'sync_controller.dart';
 
 final copyEndingResolverProvider = Provider<CopyEndingResolver>(
@@ -68,16 +71,17 @@ class CopyEndingResolver {
           await _ended(marker);
         case CopyAccessOpen():
           await _stillOpens(marker);
+        // A68, A69: the erased account's copy whose key is gone can't be
+        // erased: it is dropped, and the session ended.
+        case CopyAccessKeyLost()
+            when marker.ending == LocalCopyEnding.eraseAccount:
+          await _ref.read(lostCopyProvider).discard();
+          await _endErasedSession(marker, accountErasedKeyLostText);
         // A68: the account is gone, so its session ends even where the
         // copy can't be reached; the ending stays for the next start.
         case _ when marker.ending == LocalCopyEnding.eraseAccount:
           await _endErasedSession(marker, accountErasedCopyNotYet);
-        case CopyAccessFailed()
-            when marker.ending == LocalCopyEnding.keep ||
-                marker.ending == LocalCopyEnding.kept ||
-                marker.ending == LocalCopyEnding.erase:
-          final key = await _ref.read(deviceKeyStoreProvider).read();
-          if (key == null || key.isEmpty) await _ended(marker);
+        // Not known (the core couldn't be asked): left for the next start.
         default:
           return;
       }

@@ -617,7 +617,8 @@ void main() {
       },
     );
 
-    test('GivenCoreNotEmpty_WhenStarted_ThenFailedWithCoreWords', () async {
+    test('GivenCoreHoldsALostCopy_WhenStarted_ThenFailedSaidPlainly '
+        '(C2, A69)', () async {
       final rig = _rig();
       rig.data.core
         ..accountExists = false
@@ -631,7 +632,7 @@ void main() {
 
       final failed = rig.state as StartFailed;
       expect(failed.failure.code, coreNotEmptyCode);
-      expect(failed.failure.message, 'This core already holds data.');
+      expect(failed.failure.message, coreHoldsLostCopyText);
       expect(rig.keys.value, isNull);
     });
 

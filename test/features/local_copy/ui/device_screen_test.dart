@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/bindings/core_library.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
+import 'package:fortuna_ui/core/network/local_copy_access.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
@@ -12,6 +13,7 @@ import 'package:fortuna_ui/features/billing/domain/plans.dart';
 import 'package:fortuna_ui/features/local_copy/domain/sync_status.dart';
 import 'package:fortuna_ui/features/local_copy/state/device_mode.dart';
 import 'package:fortuna_ui/features/local_copy/state/eligibility.dart';
+import 'package:fortuna_ui/features/local_copy/state/lost_copy.dart';
 import 'package:fortuna_ui/features/local_copy/state/start_copy_controller.dart';
 import 'package:fortuna_ui/features/local_copy/state/sync_controller.dart';
 import 'package:fortuna_ui/features/local_copy/state/turn_off_controller.dart';
@@ -78,6 +80,8 @@ Future<_Screen> _pump(
   SyncStatus status = const SyncStatus(SyncPhase.synced),
   InMemoryPreferencesStore? preferences,
   TurnOffState turnOffState = const TurnOffIdle(),
+  CopyAccessState access = const CopyAccessNone(),
+  _LostCopy? lost,
 }) async {
   tester.view.physicalSize = const Size(1200, 2400);
   tester.view.devicePixelRatio = 1.0;
@@ -101,6 +105,8 @@ Future<_Screen> _pump(
       startCopyControllerProvider.overrideWith(() => start),
       syncControllerProvider.overrideWith(() => sync),
       turnOffControllerProvider.overrideWith(() => turnOff),
+      localCopyAccessProvider.overrideWith(() => _Access(access)),
+      if (lost != null) lostCopyProvider.overrideWith(lost.bind),
     ],
   );
   addTearDown(container.dispose);
@@ -119,6 +125,35 @@ Future<_Screen> _pump(
 }
 
 Finder _key(String name) => find.byKey(Key('localCopy.$name'));
+
+/// The copy's access, in the state the test gives.
+class _Access extends LocalCopyAccess {
+  _Access(this.initial);
+
+  final CopyAccessState initial;
+
+  @override
+  CopyAccessState build() => initial;
+}
+
+/// Discarding a copy whose key is lost, counted.
+class _LostCopy {
+  int discards = 0;
+
+  LostCopy bind(Ref ref) => _CountingLostCopy(ref, this);
+}
+
+class _CountingLostCopy extends LostCopy {
+  _CountingLostCopy(super.ref, this.counter);
+
+  final _LostCopy counter;
+
+  @override
+  Future<bool> discard() async {
+    counter.discards++;
+    return true;
+  }
+}
 
 RadioGroup<DeviceMode> _modes(WidgetTester tester) =>
     tester.widget<RadioGroup<DeviceMode>>(
@@ -626,6 +661,56 @@ void main() {
           expect(find.text('Keep a copy on this device'), findsNothing);
         });
       }
+    });
+  });
+
+  group('Settings → This device: a copy whose key is lost (C2, A69)', () {
+    testWidgets('GivenKeyLost_WhenShown_ThenTruthfulTextAndDiscardAfter'
+        'Warning', (tester) async {
+      final lost = _LostCopy();
+      await _pump(
+        tester,
+        holdsCopy: true,
+        access: const CopyAccessKeyLost(),
+        status: const SyncStatus(SyncPhase.keyLost),
+        lost: lost,
+      );
+
+      expect(find.text(copyKeyLostText), findsOneWidget);
+      await tester.tap(_key('discardLost'));
+      await tester.pumpAndSettle();
+      expect(find.text(discardLostCopyWarning), findsOneWidget);
+      expect(lost.discards, 0, reason: 'warned first');
+
+      await tester.tap(_key('discardLost.cancel'));
+      await tester.pumpAndSettle();
+      expect(lost.discards, 0);
+
+      await tester.tap(_key('discardLost'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('discardLost.confirm'));
+      await tester.pumpAndSettle();
+      expect(lost.discards, 1);
+    });
+
+    testWidgets('GivenTurnOffKeyLost_WhenShown_ThenDiscardAfterWarning', (
+      tester,
+    ) async {
+      final screen = await _pump(
+        tester,
+        holdsCopy: true,
+        access: const CopyAccessKeyLost(),
+        status: const SyncStatus(SyncPhase.keyLost),
+        turnOffState: const TurnOffKeyLost(),
+      );
+
+      expect(_key('discardLost'), findsOneWidget, reason: 'offered once');
+      await tester.tap(_key('discardLost'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('discardLost.confirm'));
+      await tester.pumpAndSettle();
+
+      expect(screen.turnOff.calls, ['discardLostCopy']);
     });
   });
 
