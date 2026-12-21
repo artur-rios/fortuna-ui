@@ -126,6 +126,12 @@ String keepCopyConflictsDroppedText(int count) => count == 1
     ? "1 change the server refused won't be kept."
     : "$count changes the server refused won't be kept.";
 
+/// UC-61: the same, once the copy ended and dropped them (the local
+/// account still to be made).
+String keepCopyConflictsNotKeptText(int count) => count == 1
+    ? "1 change the server refused wasn't kept."
+    : "$count changes the server refused weren't kept.";
+
 const keepThisDevicesCopyLabel = "Keep this device's copy";
 
 // ---------------------------------------------------------------------------

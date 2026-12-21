@@ -146,7 +146,7 @@ class _KeepCopyScreenState extends ConsumerState<KeepCopyScreen> {
           keepCopyNeedsAccountText,
           if (controller.unsent > 0) keepCopyUnsentText(controller.unsent),
           if (controller.conflicts > 0)
-            keepCopyConflictsDroppedText(controller.conflicts),
+            keepCopyConflictsNotKeptText(controller.conflicts),
         ],
         name: _name,
         secret: _secret,

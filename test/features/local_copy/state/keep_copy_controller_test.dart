@@ -724,6 +724,33 @@ void main() {
       expect(rig.replica.ends, [true]);
     });
 
+    test('GivenPendingChangeRefusedAfterTold_WhenKept_ThenItMovesToThe'
+        'Conflicts (fortuna-docs #24 Q7)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.replica
+        ..write()
+        ..write();
+      await rig.controller.begin();
+      expect((rig.state as KeepCopyTold).unsent, 2);
+
+      // A cycle before the keep: the server refused one of the two.
+      final refused = rig.replica.pending.removeLast();
+      rig.replica.conflictList.add(
+        FakeConflict(
+          entry: refused,
+          status: 409,
+          code: 'x',
+          message: 'refused',
+          dependsOn: null,
+        ),
+      );
+      await rig.controller.keep(name: 'Ana', secret: 's3cret');
+
+      expect(rig.controller.unsent, 1, reason: 'the one still pending');
+      expect(rig.controller.conflicts, 1, reason: 'the one refused');
+    });
+
     test('GivenConflictAfterTold_WhenKept_ThenConflictsToldUpdated '
         '(A15, fortuna-docs #24 Q7)', () async {
       final rig = _Rig();

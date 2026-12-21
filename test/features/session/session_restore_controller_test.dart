@@ -1,4 +1,6 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/bindings/core_library.dart';
 import 'package:fortuna_ui/core/config/app_config.dart';
@@ -11,6 +13,7 @@ import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
 import 'package:fortuna_ui/features/session/data/session_repository.dart';
 import 'package:fortuna_ui/features/session/state/session_restore_controller.dart';
+import 'package:mocktail/mocktail.dart';
 
 import '../../core/session/token_claims_test.dart' show tokenWith;
 import '../../support/api_stub.dart' show ApiStub;
@@ -28,6 +31,33 @@ class UnavailableTokenStore implements TokenStore {
 
   @override
   Future<void> clear() async {}
+}
+
+/// Secure storage whose token entry can't be read and can be deleted.
+class _UnreadableTokenStorage extends Mock implements FlutterSecureStorage {
+  @override
+  Future<String?> read({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async => throw PlatformException(code: 'read', message: 'bad block');
+
+  final deleted = <String>[];
+
+  @override
+  Future<void> delete({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async => deleted.add(key);
 }
 
 class FakeSessionRepository implements SessionRepository {
@@ -177,6 +207,29 @@ void main() {
       expect(session, isA<SignedIn>());
       expect((session as SignedIn).role, Role.accountOwner);
       expect(session.subjectReference, 'subject-1');
+    });
+
+    test('GivenAStoredTokenThatCannotBeRead_WhenTheSessionIsRestored_Then'
+        'ItIsDroppedAndSignInFollows (UC-11 AF-01, A74)', () async {
+      final storage = _UnreadableTokenStorage();
+      final repository = FakeSessionRepository(
+        const Success(VerifiedProfile()),
+      );
+      final container = containerWith(
+        tokenStore: SecureTokenStore(storage),
+        repository: repository,
+      );
+
+      await container.read(sessionRestoreProvider.notifier).restore();
+
+      // Not AF-04's dead end: the start-up gate opens onto sign-in, whose
+      // grant writes a new token over the one dropped.
+      expect(
+        container.read(sessionRestoreProvider),
+        isA<SessionRestoreComplete>(),
+      );
+      expect(container.read(sessionProvider), isA<SignedOut>());
+      expect(storage.deleted, ['fortuna.session.token']);
     });
 
     test('Given no token is stored '

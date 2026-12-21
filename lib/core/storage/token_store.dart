@@ -6,6 +6,9 @@
 library;
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:meta/meta.dart';
+
+import 'secure_storage_options.dart';
 
 /// Reads and writes the session token.
 ///
@@ -25,16 +28,47 @@ abstract interface class TokenStore {
 
 /// The platform-backed implementation: Keystore on Android, DPAPI on Windows,
 /// libsecret on Linux, and WebCrypto-encrypted local storage on the web.
+///
+/// It shares the app's secure storage with the device key
+/// ([appSecureStorage]), which never resets on an error (A74). A token is
+/// worth only a sign-in, so one that can't be read is deleted and none is
+/// answered: the restore goes on to sign-in (UC-11 AF-01). A storage that
+/// can't open at all (on Android, its key gone, as after a restore onto
+/// another phone) is reset with [resettingAndroidOptions]: nothing in it,
+/// the device key included, could be read again, and the app would
+/// otherwise stop at start-up. Only a storage that can't be reset either
+/// fails the read (AF-04).
 class SecureTokenStore implements TokenStore {
   SecureTokenStore([FlutterSecureStorage? storage])
-    : _storage = storage ?? const FlutterSecureStorage();
+    : _storage = storage ?? appSecureStorage;
 
   static const _key = 'fortuna.session.token';
 
   final FlutterSecureStorage _storage;
 
+  /// The storage in use, for tests to read its options.
+  @visibleForTesting
+  FlutterSecureStorage get storage => _storage;
+
   @override
-  Future<String?> read() => _storage.read(key: _key);
+  Future<String?> read() async {
+    try {
+      return await _storage.read(key: _key);
+    } on Object catch (unreadable, stack) {
+      try {
+        await _storage.delete(key: _key);
+        return null;
+      } on Object {
+        // The storage itself can't open: reset, or fail as it did.
+      }
+      try {
+        await _storage.delete(key: _key, aOptions: resettingAndroidOptions);
+        return null;
+      } on Object {
+        Error.throwWithStackTrace(unreadable, stack);
+      }
+    }
+  }
 
   @override
   Future<void> write(String token) => _storage.write(key: _key, value: token);

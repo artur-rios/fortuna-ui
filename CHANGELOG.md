@@ -60,7 +60,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   kept, instead of counting those among the ones that stay. A copy that can't be started because the device already
   holds one it can't open says so before anything is downloaded. On the web, a tab whose account no longer matches the
   copy another tab took signs out and says why, and an account erased from another tab has its copy erased by the tab
-  that keeps it.
+  that keeps it. On Android, an error reading the device's secure storage no longer erases the key that opens the
+  copy; a stored session that can't be read is dropped and the app goes on to sign-in, and a secure storage that can't
+  be opened at all, as after a restore onto another phone, is reset instead of stopping the app at start-up.
 
 ### Fixed
 

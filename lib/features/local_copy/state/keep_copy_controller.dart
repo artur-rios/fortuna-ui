@@ -9,7 +9,7 @@
 /// 2. The local account's form is checked, as UC-06 checks it.
 /// 3. Under `SyncController.exclusive` (A15): the marker is marked
 ///    `ending: keep` (A8a), the copy's gate closed and drained (A54), the
-///    unsent changes counted again (the figures told grow if they did), and
+///    unsent changes counted again (the figures follow the recount), and
 ///    `replica.end(keep: true)` asked. It drops the outbox, the conflicts,
 ///    the marker in the core and the key's hash, and keeps the records.
 /// 4. `POST /api/local-accounts` on a plain core `dio` over the main
@@ -237,12 +237,12 @@ class KeepCopyController extends Notifier<KeepCopyState> {
   String? _name;
   String? _secret;
 
-  /// The unsent changes told: grown when a recount right before the end
-  /// found more (A15). They stay in this device's data.
+  /// The unsent changes told, as the recount right before the end found
+  /// them (A15). They stay in this device's data.
   int get unsent => _unsent;
 
-  /// The conflicts told, grown as [unsent] is: the end drops them, so they
-  /// are not kept (fortuna-docs #24 Q7).
+  /// The conflicts told, recounted as [unsent] is: the end drops them, so
+  /// they are not kept (fortuna-docs #24 Q7).
   int get conflicts => _conflicts;
 
   @override
@@ -616,8 +616,11 @@ class KeepCopyController extends Notifier<KeepCopyState> {
       final again = await replica.state();
       switch (again) {
         case Success(:final value):
-          if (value.pending > _unsent) _unsent = value.pending;
-          if (value.conflicts > _conflicts) _conflicts = value.conflicts;
+          // Under the lock, with the gate drained: what the end acts on.
+          // A write since the user was told is counted, and a change the
+          // server refused meanwhile moves to the conflicts.
+          _unsent = value.pending;
+          _conflicts = value.conflicts;
         // The core holds no copy: an end already ran.
         case Failure(:final code) when code == notAReplicaCode:
           ended = true;
