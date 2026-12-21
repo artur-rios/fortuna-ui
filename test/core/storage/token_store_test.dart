@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -84,8 +85,10 @@ void main() {
       ).called(1);
     });
 
-    test('GivenStorageThatCannotOpen_WhenTheTokenIsRead_ThenTheResetIsKnown'
-        'ForThisRun (A74)', () async {
+    test('GivenStorageThatCannotOpenOnAndroid_WhenTheTokenIsRead_ThenThe'
+        'ResetIsKnownForThisRun (A74)', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
       when(() => storage.read(key: any(named: 'key')))
           .thenThrow(PlatformException(code: 'init', message: 'key mismatch'));
       when(() => storage.delete(key: any(named: 'key')))
@@ -105,6 +108,38 @@ void main() {
       expect(health.resetThisRun, isTrue);
       expect(store.usable, isTrue);
     });
+
+    for (final platform in [
+      TargetPlatform.linux,
+      TargetPlatform.windows,
+      TargetPlatform.iOS,
+    ]) {
+      test(
+        'GivenTheSecondDeleteSucceedsOn${platform.name}_WhenTheTokenIsRead_'
+        'ThenNoResetIsKnown: the Android options mean nothing there',
+        () async {
+          debugDefaultTargetPlatformOverride = platform;
+          addTearDown(() => debugDefaultTargetPlatformOverride = null);
+          when(() => storage.read(key: any(named: 'key')))
+              .thenThrow(PlatformException(code: 'read', message: 'busy'));
+          when(() => storage.delete(key: any(named: 'key')))
+              .thenThrow(PlatformException(code: 'delete', message: 'busy'));
+          when(
+            () => storage.delete(
+              key: any(named: 'key'),
+              aOptions: resettingAndroidOptions,
+            ),
+          ).thenAnswer((_) async {});
+          final health = SecureStorageHealth();
+          final store = SecureTokenStore(storage, health);
+
+          expect(await store.read(), isNull);
+
+          expect(health.resetThisRun, isFalse);
+          expect(store.usable, isTrue);
+        },
+      );
+    }
 
     test('GivenAnUnreadableTokenDeleted_WhenRead_ThenNoResetIsKnown', () async {
       when(() => storage.read(key: any(named: 'key')))

@@ -68,11 +68,19 @@ class _Keys implements DeviceKeyStore {
   final List<String> events;
   String? value;
 
+  /// The secure storage fails the read, or the write.
+  bool readFails = false;
+  bool writeFails = false;
+
   @override
-  Future<String?> read() async => value;
+  Future<String?> read() async {
+    if (readFails) throw StateError('secure storage unreadable');
+    return value;
+  }
 
   @override
   Future<void> write(String key) async {
+    if (writeFails) throw StateError('secure storage unwritable');
     events.add('key.write');
     value = key;
   }
@@ -2110,6 +2118,81 @@ void main() {
       expect(rig.instance.mode, mode);
     });
 
+    test('GivenALocalAccountAskedFor_WhenTheStorageIsResetBeforeThePassword_'
+        'ThenTheStartIsRefusedBeforeTheUnlock', () async {
+      final health = SecureStorageHealth();
+      final rig = _rig(
+        overrides: [secureStorageHealthProvider.overrideWithValue(health)],
+      );
+      await rig.data.settle(serverSubject);
+      await rig.controller.start();
+      expect(rig.state, isA<StartNeedsPassword>());
+      health.markReset();
+
+      await rig.controller.submitPassword(
+        name: 'Ana',
+        password: 'correct horse',
+      );
+
+      expect(
+        (rig.state as StartNothingChanged).reason,
+        startBlockedAfterStorageReset,
+      );
+      expect(rig.events, isNot(contains('core.unlock')));
+      expect(rig.events, isNot(contains('core.erase')));
+      expect(rig.events.where((e) => e.startsWith('serverDio:')), isEmpty);
+      expect(rig.keys.value, isNull);
+      expect(rig.data.core.openSessions, 0);
+    });
+
+    test('GivenBlockedByLeftovers_WhenTheStorageIsResetBeforeTheDiscard_Then'
+        'NothingIsForgotten', () async {
+      final health = SecureStorageHealth();
+      final rig = _rig(
+        overrides: [secureStorageHealthProvider.overrideWithValue(health)],
+      );
+      rig.data.core
+        ..accountExists = false
+        ..holds = CoreVacancy.leftovers;
+      await rig.controller.start();
+      expect(rig.state, const StartBlockedByUnownedData());
+      rig.events.clear();
+      health.markReset();
+
+      await rig.controller.discardUnownedData();
+
+      expect(
+        (rig.state as StartNothingChanged).reason,
+        startBlockedAfterStorageReset,
+      );
+      expect(rig.data.core.forgets, 0);
+      expect(rig.events, isNot(contains('core.vacancy')));
+      expect(rig.events, isNot(contains('core.forget')));
+      expect(rig.data.core.holds, CoreVacancy.leftovers);
+    });
+
+    test('GivenTheStorageResetWhileTheVacancyIsAsked_WhenTheCopyWouldBe'
+        'Taken_ThenNoKeyIsWrittenAndNothingDownloaded', () async {
+      final rig = _rig(
+        overrides: [
+          secureStorageHealthProvider.overrideWithValue(_ResetAfterFirstLook()),
+        ],
+      );
+      rig.data.core.accountExists = false;
+
+      await rig.controller.start();
+
+      expect(rig.events, contains('core.vacancy'));
+      expect(
+        (rig.state as StartNothingChanged).reason,
+        startBlockedAfterStorageReset,
+      );
+      expect(rig.events.where((e) => e.startsWith('key.')), isEmpty);
+      expect(rig.events.where((e) => e.startsWith('serverDio:')), isEmpty);
+      expect(rig.data.core.starts, isEmpty);
+      expect(rig.data.core.openSessions, 0);
+    });
+
     test(
       'GivenNoReset_WhenStarted_ThenTheVacancyIsAskedAndTheCopyTaken',
       () async {
@@ -2128,6 +2211,82 @@ void main() {
         expect(rig.core.sent('fortuna_replica_vacancy'), hasLength(1));
       },
     );
+  });
+
+  group('Secure storage that cannot be used in this run (UC-11 AF-04)', () {
+    _Rig unusableRig() => _rig(
+      overrides: [
+        secureStorageHealthProvider.overrideWithValue(
+          SecureStorageHealth()..markUnusable(),
+        ),
+      ],
+    );
+
+    test('GivenUnusableStorage_WhenStarted_ThenRefusedBeforeTheCoreOrAny'
+        'Download', () async {
+      final rig = unusableRig();
+      rig.data.core.accountExists = false;
+
+      await rig.controller.start();
+
+      expect(
+        (rig.state as StartNothingChanged).reason,
+        startBlockedAfterStorageReset,
+      );
+      expect(rig.data.core.opens, 0);
+      expect(rig.events, isNot(contains('core.vacancy')));
+      expect(rig.events.where((e) => e.startsWith('serverDio:')), isEmpty);
+      expect(rig.events.where((e) => e.startsWith('key.')), isEmpty);
+    });
+
+    test('GivenUnusableStorage_WhenTheDeviceKeepsACopyByChoice_ThenThe'
+        'AutomaticStartIsRefused', () async {
+      final rig = unusableRig();
+      rig.data.core.accountExists = false;
+      await rig.container
+          .read(deviceModeProvider.notifier)
+          .choose(DeviceMode.keepCopy);
+
+      await rig.controller.startIfChosen();
+
+      expect(
+        (rig.state as StartNothingChanged).reason,
+        startBlockedAfterStorageReset,
+      );
+      expect(rig.events, isNot(contains('core.vacancy')));
+      expect(rig.events.where((e) => e.startsWith('serverDio:')), isEmpty);
+      expect(rig.data.core.starts, isEmpty);
+    });
+
+    for (final (what, fail) in [
+      ('Read', (_Keys keys) => keys.readFails = true),
+      ('Write', (_Keys keys) => keys.writeFails = true),
+    ]) {
+      test('GivenADeviceKeyStoreWhose${what}Throws_WhenStarted_ThenTheStart'
+          'FailsAndCanBeTriedAgain', () async {
+        final rig = _rig();
+        rig.data.core.accountExists = false;
+        fail(rig.keys);
+
+        await rig.controller.start();
+
+        expect(rig.state, isA<StartFailed>());
+        expect(
+          (rig.state as StartFailed).failure.message,
+          startBlockedAfterStorageReset,
+        );
+        expect(rig.events.where((e) => e.startsWith('serverDio:')), isEmpty);
+        expect(rig.data.core.starts, isEmpty);
+        expect(rig.data.core.openSessions, 0, reason: 'the session closed');
+
+        // Not left busy: once the storage works, the next start goes on.
+        rig.keys
+          ..readFails = false
+          ..writeFails = false;
+        await rig.controller.start();
+        expect(rig.state, isA<StartDone>());
+      });
+    }
   });
 
   group('Starting where the device keeps a copy (UC-60 AF-05)', () {
@@ -2267,4 +2426,13 @@ void main() {
       expect(rig.data.core.opens, 0);
     });
   });
+}
+
+/// Healthy when a start first looks, reset by the time it would write the
+/// key: a reset in the middle of the start.
+class _ResetAfterFirstLook extends SecureStorageHealth {
+  int _looks = 0;
+
+  @override
+  bool get resetThisRun => ++_looks > 1;
 }

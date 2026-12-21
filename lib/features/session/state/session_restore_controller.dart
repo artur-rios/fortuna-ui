@@ -41,12 +41,13 @@ final class SessionRestoreComplete extends SessionRestoreState {
 ///
 /// Distinct from "no session": the difference between "you are signed out" and
 /// "we could not tell" matters to the person looking at the screen, and only
-/// one of them is worth offering a retry for.
+/// one of them is worth offering a retry for. Every failure left is one a
+/// retry can help (`AF-03`, a core open in another tab): storage this platform
+/// cannot provide (`AF-04`) is not a failure, and goes on to sign-in.
 @immutable
 final class SessionRestoreFailed extends SessionRestoreState {
   const SessionRestoreFailed({
     required this.message,
-    required this.canRetry,
     this.openElsewhere = false,
   });
 
@@ -55,11 +56,6 @@ final class SessionRestoreFailed extends SessionRestoreState {
   /// Whether the web core is held by another tab (`FR-CF-12`): the message
   /// then asks the user to "select Try again", so the retry must be named so.
   final bool openElsewhere;
-
-  /// Whether retrying could plausibly help: true for an unreachable instance
-  /// (`AF-03`). Storage this platform cannot provide (`AF-04`) is not a
-  /// failure: the restore goes on to sign-in.
-  final bool canRetry;
 }
 
 final sessionRestoreProvider =
@@ -202,7 +198,6 @@ class SessionRestoreController extends Notifier<SessionRestoreState> {
           case FailureKind.tooLarge:
             state = SessionRestoreFailed(
               message: message,
-              canRetry: true,
               // The core's problem reaches here only as its message, which
               // the transport words with coreProblemMessage.
               openElsewhere:

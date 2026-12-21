@@ -18,7 +18,8 @@
 /// the rest of the process (see `SecureTokenStore.read`), so a copy's start
 /// is refused until the app restarts (`SecureStorageHealth.resetThisRun`).
 /// A storage that can't be reset either leaves the token in memory for the
-/// run (UC-11 AF-04).
+/// run (UC-11 AF-04), and a copy's start is refused then too
+/// (`SecureStorageHealth.usable`).
 library;
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';

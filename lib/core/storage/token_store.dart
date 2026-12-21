@@ -5,8 +5,8 @@
 /// other location is readable by something that should not read it.
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:meta/meta.dart';
 
 import 'secure_storage_health.dart';
 import 'secure_storage_options.dart';
@@ -72,6 +72,9 @@ class SecureTokenStore implements TokenStore {
   @override
   bool get usable => health.usable;
 
+  static bool get _isAndroid =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
   @override
   Future<String?> read() async {
     if (!usable) return _held;
@@ -95,7 +98,9 @@ class SecureTokenStore implements TokenStore {
       // storage with [secureAndroidOptions].
       try {
         await _storage.delete(key: _key, aOptions: resettingAndroidOptions);
-        health.markReset();
+        // Elsewhere the Android options mean nothing: this was a plain
+        // delete of the token, and nothing else in the storage went.
+        if (_isAndroid) health.markReset();
         return null;
       } on Object {
         // AF-04: the app goes on to sign-in all the same, and the session

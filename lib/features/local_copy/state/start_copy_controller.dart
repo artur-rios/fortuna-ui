@@ -305,7 +305,7 @@ class StartCopyController extends Notifier<StartCopyState> {
         _set(const StartNothingChanged(_accountChanged));
         return;
       }
-      if (_blockedByStorageReset()) return;
+      if (_blockedByStorage()) return;
       _working(StartStep.checking);
       final unlocked = await session.unlock(name: name, password: password);
       if (unlocked case Failure(:final message, :final kind, :final code)) {
@@ -406,7 +406,7 @@ class StartCopyController extends Notifier<StartCopyState> {
       _set(const StartIdle());
       return;
     }
-    if (_blockedByStorageReset()) return;
+    if (_blockedByStorage()) return;
     _busy = true;
     const notDiscarded = StartBlockedByUnownedData(discardFailed: true);
     try {
@@ -580,7 +580,7 @@ class StartCopyController extends Notifier<StartCopyState> {
       _set(const StartNothingChanged(_alreadyKept));
       return;
     }
-    if (_blockedByStorageReset()) return;
+    if (_blockedByStorage()) return;
 
     final opened = await ref.read(localCoreSessionOpenerProvider)();
     final LocalCoreSession session;
@@ -616,7 +616,13 @@ class StartCopyController extends Notifier<StartCopyState> {
     required StartCopyState Function(Failure<Object?> failure) failed,
   }) async {
     final keys = ref.read(deviceKeyStoreProvider);
-    final stored = await keys.read();
+    final String? stored;
+    try {
+      stored = await keys.read();
+    } on Object {
+      _set(failed(_keyNotKept));
+      return true;
+    }
     if (stored == null || stored.isEmpty) return false;
     switch (await session.openReplica(stored)) {
       case Success(:final value):
@@ -643,7 +649,7 @@ class StartCopyController extends Notifier<StartCopyState> {
         await _finish(origin);
         return true;
       case Failure(code: notAReplicaCode):
-        await keys.clear();
+        await _clearKey(keys);
         return false;
       // The core holds a copy the key doesn't open: not this device's, so
       // it is what the core holds that decides. The key stays until a start
@@ -658,13 +664,34 @@ class StartCopyController extends Notifier<StartCopyState> {
 
   /// A74: the token store reset the secure storage in this run, which
   /// dropped any device key; the reset's options hold until the app ends,
-  /// and a key written now could be wiped by the next error. Said before
-  /// the core is asked anything or anything is downloaded; answers whether
-  /// the start stopped. Signing in, the server and local mode go on.
-  bool _blockedByStorageReset() {
-    if (!ref.read(secureStorageHealthProvider).resetThisRun) return false;
+  /// and a key written now could be wiped by the next error. Or the storage
+  /// can't be used at all in this run (UC-11 AF-04), and no key can be kept
+  /// in it. Either way a restart learns the storage again. Said before the
+  /// core is asked anything or anything is downloaded; answers whether the
+  /// start stopped. Signing in, the server and local mode go on.
+  bool _blockedByStorage() {
+    final health = ref.read(secureStorageHealthProvider);
+    if (!health.resetThisRun && health.usable) return false;
     _set(const StartNothingChanged(startBlockedAfterStorageReset));
     return true;
+  }
+
+  /// The device key's storage failed a read or a write during a start: the
+  /// start fails, nothing downloaded, and may be tried again.
+  static const _keyNotKept = Failure<Object?>(
+    message: startBlockedAfterStorageReset,
+    kind: FailureKind.unreachable,
+  );
+
+  /// Clears the device key, as far as the storage lets it: a key left
+  /// behind is one the next start tries first, and clears when the core
+  /// holds no copy for it.
+  static Future<void> _clearKey(DeviceKeyStore keys) async {
+    try {
+      await keys.clear();
+    } on Object {
+      // Left for the next start.
+    }
   }
 
   /// What the core holds decides, before anything is downloaded: the core
@@ -712,13 +739,19 @@ class StartCopyController extends Notifier<StartCopyState> {
   Future<void> _take(LocalCoreSession session, _Origin origin) async {
     if (!ref.mounted) return;
     // Never a key written into a storage reset in this run.
-    if (_blockedByStorageReset()) return;
+    if (_blockedByStorage()) return;
     final keys = ref.read(deviceKeyStoreProvider);
     final key = newDeviceKey();
-    await keys.write(key);
+    try {
+      await keys.write(key);
+    } on Object {
+      // Nothing written, and nothing downloaded.
+      _set(StartFailed(_keyNotKept));
+      return;
+    }
 
     _working(StartStep.makingServerCopy);
-    if (!ref.mounted) return keys.clear();
+    if (!ref.mounted) return _clearKey(keys);
     final downloaded = await downloadServerArchive(
       ref,
       // Explicitly the server's: never the core's archive.
@@ -730,14 +763,14 @@ class StartCopyController extends Notifier<StartCopyState> {
     final PersonalArchive archive;
     switch (downloaded) {
       case Failure():
-        await keys.clear();
+        await _clearKey(keys);
         _set(StartFailed(_widened(downloaded)));
         return;
       case Success(:final value):
         archive = value;
     }
     if (!_unchanged(origin)) {
-      await keys.clear();
+      await _clearKey(keys);
       _set(const StartNothingChanged(_accountChanged));
       return;
     }
@@ -756,7 +789,7 @@ class StartCopyController extends Notifier<StartCopyState> {
       final ended = await session.endReplica();
       await _closeSession();
       // Not ended: the key stays, so the next start finds the leftover.
-      if (ended is Success) await keys.clear();
+      if (ended is Success) await _clearKey(keys);
       _set(const StartNothingChanged(_accountChanged));
       return;
     }
@@ -764,7 +797,7 @@ class StartCopyController extends Notifier<StartCopyState> {
     if (started case Failure(:final code)) {
       // A refused or failed start left the core as it was. One whose end is
       // unknown may have made the copy: its key opens it next time.
-      if (code != importOutcomeUnknownCode) await keys.clear();
+      if (code != importOutcomeUnknownCode) await _clearKey(keys);
       _set(StartFailed(_widened(started)));
       return;
     }

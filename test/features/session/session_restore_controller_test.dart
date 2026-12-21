@@ -345,8 +345,10 @@ void main() {
 
       final state = container.read(sessionRestoreProvider);
       expect(state, isA<SessionRestoreFailed>());
-      expect((state as SessionRestoreFailed).canRetry, isTrue);
-      expect(state.message, 'The instance could not be reached.');
+      expect(
+        (state as SessionRestoreFailed).message,
+        'The instance could not be reached.',
+      );
       expect(container.read(sessionProvider), isA<SignedOut>());
       // The token may well still be valid — we simply could not ask.
       expect(await store.read(), isNotNull);
