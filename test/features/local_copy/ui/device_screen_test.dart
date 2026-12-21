@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fortuna_ui/app/routes.dart';
 import 'package:fortuna_ui/core/bindings/core_library.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/network/local_copy_access.dart';
@@ -7,6 +8,8 @@ import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
+import 'package:fortuna_ui/features/auth/ui/sign_in_screen.dart'
+    show useThisDeviceOnlyLabel;
 import 'package:fortuna_ui/features/billing/data/billing_repository.dart';
 import 'package:fortuna_ui/features/billing/data/data_import_repository.dart';
 import 'package:fortuna_ui/features/billing/domain/plans.dart';
@@ -19,6 +22,7 @@ import 'package:fortuna_ui/features/local_copy/state/sync_controller.dart';
 import 'package:fortuna_ui/features/local_copy/state/turn_off_controller.dart';
 import 'package:fortuna_ui/features/local_copy/ui/device_screen.dart';
 import 'package:fortuna_ui/features/local_copy/ui/local_copy_texts.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../support/copy_instance.dart';
@@ -494,18 +498,91 @@ void main() {
       expect(_key('unownedData'), findsNothing);
     });
 
-    testWidgets('GivenKeptData_WhenTheStartStops_ThenItsMessageAndNo'
-        'Discard', (tester) async {
-      await _pump(
+    testWidgets('GivenKeptData_WhenTheStartStops_ThenItsMessageUseThis'
+        'DeviceOnlyAndNoDiscard (M4)', (tester) async {
+      final screen = await _pump(
         tester,
-        startState: const StartNothingChanged(deviceKeepsKeptData),
+        startState: const StartKeepsKeptData(),
       );
 
-      expect(
-        tester.widget<Text>(_key('nothingChanged')).data,
-        deviceKeepsKeptData,
-      );
+      expect(tester.widget<Text>(_key('keptData')).data, deviceKeepsKeptData);
       expect(find.text(discardLostCopyLabel), findsNothing);
+
+      await tester.tap(find.text(useThisDeviceOnlyLabel));
+      await tester.pump();
+
+      expect(screen.start.calls, ['useThisDeviceOnly']);
+    });
+
+    testWidgets('GivenKeptDataWhoseSignOutFailed_WhenShown_ThenTheReason'
+        '(M4)', (tester) async {
+      await _pump(
+        tester,
+        startState: const StartKeepsKeptData(error: 'Not signed out.'),
+      );
+
+      expect(find.text('Not signed out.'), findsOneWidget);
+      expect(find.text(useThisDeviceOnlyLabel), findsOneWidget);
+    });
+
+    testWidgets('GivenLocalModeEntered_WhenUseThisDeviceOnly_ThenTheLocal'
+        'SignIn (M4)', (tester) async {
+      final start = FakeStart(const StartKeepsKeptData())
+        ..entersLocalMode = true;
+      final container = ProviderContainer(
+        overrides: [
+          sessionProvider.overrideWith(() => FixedSession(_owner)),
+          instanceConfigProvider.overrideWith(() => _Instance(_connected)),
+          preferencesStoreProvider.overrideWithValue(
+            InMemoryPreferencesStore(),
+          ),
+          localCopyEligibilityProvider.overrideWith((ref) async => true),
+          offerProvider.overrideWith(
+            (ref) async => const ServerOffer(
+              paymentsEnabled: true,
+              plans: [],
+              localCopies: true,
+            ),
+          ),
+          startCopyControllerProvider.overrideWith(() => start),
+          syncControllerProvider.overrideWith(
+            () => FakeSync(const SyncStatus(SyncPhase.synced)),
+          ),
+          turnOffControllerProvider.overrideWith(FakeTurnOff.new),
+          localCopyAccessProvider.overrideWith(
+            () => _Access(const CopyAccessNone()),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final router = GoRouter(
+        initialLocation: Routes.settingsDevice,
+        routes: [
+          GoRoute(
+            path: Routes.settingsDevice,
+            builder: (_, _) => const DeviceScreen(),
+          ),
+          GoRoute(
+            path: Routes.localSignIn,
+            builder: (_, _) => const Text('local sign-in'),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      await tester.tap(find.text(useThisDeviceOnlyLabel));
+      await tester.pumpAndSettle();
+
+      expect(start.calls, ['useThisDeviceOnly']);
+      expect(find.text('local sign-in'), findsOneWidget);
     });
 
     testWidgets('GivenStartWhoseEndIsUnknown_WhenFailed_ThenNotSaidServer'
@@ -1038,6 +1115,27 @@ void main() {
       expect(screen.turnOff.calls, ['turnOff']);
       expect(_key('done'), findsNothing);
     });
+
+    for (final shown in const [
+      StartBlockedByUnownedData(),
+      StartKeepsKeptData(),
+    ]) {
+      testWidgets('Given${shown.runtimeType}AndACopyTakenElsewhere_WhenServer'
+          'OnlyChosen_ThenDismissedAndTurnedOff (I1)', (tester) async {
+        final screen = await _pump(
+          tester,
+          holdsCopy: true,
+          eligible: false,
+          startState: shown,
+        );
+
+        await tester.tap(_key('mode.serverOnly'));
+        await tester.pump();
+
+        expect(screen.start.calls, ['cancel']);
+        expect(screen.turnOff.calls, ['turnOff']);
+      });
+    }
 
     testWidgets('GivenServerOnlyChosen_WhenShown_ThenNoNextSignInLine', (
       tester,

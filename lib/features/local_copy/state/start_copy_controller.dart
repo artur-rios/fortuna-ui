@@ -127,6 +127,25 @@ final class StartBlockedByUnownedData extends StartCopyState {
   int get hashCode => discardFailed.hashCode;
 }
 
+/// The core keeps the data of an earlier copy, kept as local data and
+/// waiting for its local account (`keptData`): never offered for
+/// discarding. [StartCopyController.useThisDeviceOnly] opens it in local
+/// mode, where the local account created next adopts it. [error] says why
+/// the last attempt did not.
+@immutable
+final class StartKeepsKeptData extends StartCopyState {
+  const StartKeepsKeptData({this.error});
+
+  final String? error;
+
+  @override
+  bool operator ==(Object other) =>
+      other is StartKeepsKeptData && other.error == error;
+
+  @override
+  int get hashCode => error.hashCode;
+}
+
 /// The start failed; the device stays server only. A [failure] coded
 /// [importOutcomeUnknownCode] is a start whose end is not known.
 final class StartFailed extends StartCopyState {
@@ -326,7 +345,9 @@ class StartCopyController extends Notifier<StartCopyState> {
         _set(StartFailed(_widened(erased)));
         return;
       }
-      await _take(session, origin);
+      // Asked again: the erase leaves the core empty unless something else
+      // is there, which the core's start would refuse after the download.
+      await _fromVacancy(session, origin);
     } finally {
       _busy = false;
       _reply(false);
@@ -364,9 +385,17 @@ class StartCopyController extends Notifier<StartCopyState> {
   }
 
   /// Discards what blocks the start ([StartBlockedByUnownedData]): the core
-  /// forgets it (`replica/forget`), and the start begins again from the
-  /// question of what the core holds. A refused forget leaves it as it was,
-  /// said, with the discard offered again.
+  /// forgets it (`replica/forget`), and the start goes on from the question
+  /// of what the core holds.
+  ///
+  /// What was found may be stale: on the web another tab of this account
+  /// may have discarded it and taken a copy since. So the marker is read
+  /// again (one there: this device keeps a copy, and nothing is forgotten),
+  /// the key the device holds now is tried as a start tries it, and the
+  /// core is asked again: only leftovers, or a copy no key here opens, are
+  /// forgotten. A forget that finds nothing to forget goes on from the
+  /// question; one refused, or a core that can't be reached, is said, with
+  /// the discard offered again.
   Future<void> discardUnownedData() async {
     final origin = _origin;
     if (_busy || state is! StartBlockedByUnownedData) return;
@@ -376,22 +405,49 @@ class StartCopyController extends Notifier<StartCopyState> {
       return;
     }
     _busy = true;
+    const notDiscarded = StartBlockedByUnownedData(discardFailed: true);
     try {
       _working(StartStep.checking);
+      await ref.read(instanceConfigProvider.notifier).reloadLocalCopy();
+      if (!ref.mounted) return;
+      if (ref.read(instanceConfigProvider).localCopy != null) {
+        _set(const StartNothingChanged(_alreadyKept));
+        return;
+      }
       final opened = await ref.read(localCoreSessionOpenerProvider)();
       final LocalCoreSession session;
       switch (opened) {
         case Failure():
-          _set(StartFailed(_widened(opened)));
+          _set(notDiscarded);
           return;
         case Success(:final value):
           session = value;
       }
       _session = session;
       if (!ref.mounted) return;
+      if (await _openedWithStoredKey(
+        session,
+        origin,
+        failed: (_) => notDiscarded,
+      )) {
+        return;
+      }
+      final vacancy = await session.replicaVacancy();
+      if (!ref.mounted) return;
+      switch (vacancy) {
+        case Success(value: CoreVacancy.replica || CoreVacancy.leftovers):
+          break;
+        case Failure(:final code) when code != coreNotEmptyCode:
+          _set(notDiscarded);
+          return;
+        default:
+          await _onVacancy(session, origin, vacancy);
+          return;
+      }
       final forgotten = await session.forgetReplica();
-      if (forgotten is Failure) {
-        _set(const StartBlockedByUnownedData(discardFailed: true));
+      if (!ref.mounted) return;
+      if (forgotten case Failure(:final code) when code != notAReplicaCode) {
+        _set(notDiscarded);
         return;
       }
       if (!_unchanged(origin)) {
@@ -405,9 +461,42 @@ class StartCopyController extends Notifier<StartCopyState> {
     }
   }
 
+  /// Opens the data an earlier copy kept ([StartKeepsKeptData]) in local
+  /// mode: signs out of the server and enters local mode, as the sign-in's
+  /// *Use this device only* does. The local account created there adopts
+  /// the data. Answers whether local mode was entered; a sign-out that
+  /// failed is said, and the device stays as it was.
+  Future<bool> useThisDeviceOnly() async {
+    final asked = state;
+    if (_busy || asked is! StartKeepsKeptData) return false;
+    final instance = ref.read(instanceConfigProvider);
+    if (!instance.offlineAvailable || instance.localCopy != null) {
+      return false;
+    }
+    _busy = true;
+    try {
+      await _closeSession();
+      final signedOut = await ref.read(sessionProvider.notifier).signOut();
+      if (!ref.mounted) return false;
+      if (signedOut case SignOutFailed(:final message)) {
+        state = StartKeepsKeptData(error: message);
+        return false;
+      }
+      _origin = null;
+      state = const StartIdle();
+      return await ref.read(instanceConfigProvider.notifier).useLocalMode();
+    } finally {
+      _busy = false;
+    }
+  }
+
   /// UC-60 AF-05: on a device that chose to keep a copy and holds none, the
   /// copy is taken for the account signed in, when it is eligible and the
-  /// core is empty. A core holding data is left to the user.
+  /// core holds no local account (that one's password is the user's to
+  /// give). Anything else the core holds stops the start before anything
+  /// is downloaded, as a start the user asks for does, and is shown on the
+  /// device's screen; a discard refused there stays said until the user
+  /// acts.
   Future<void> startIfChosen() {
     final running = _choosing;
     if (running != null) return running;
@@ -420,7 +509,7 @@ class StartCopyController extends Notifier<StartCopyState> {
 
   Future<void> _startIfChosen() async {
     // A52: an outcome nobody dismissed gives way to the next attempt.
-    if (_busy || !(state is StartIdle || _outcomeShown)) return;
+    if (_busy || !_retryable) return;
     final session = ref.read(sessionProvider);
     if (session is! SignedIn || session.mode == AppMode.local) return;
     if (await ref.read(deviceModeProvider.future) != DeviceMode.keepCopy) {
@@ -447,7 +536,7 @@ class StartCopyController extends Notifier<StartCopyState> {
       await core.close();
     }
     if (exists case Success(value: false)) {
-      if (ref.mounted && (state is StartIdle || _outcomeShown)) await start();
+      if (ref.mounted && _retryable) await start();
     }
   }
 
@@ -502,50 +591,65 @@ class StartCopyController extends Notifier<StartCopyState> {
     _origin = origin;
     if (!ref.mounted) return;
 
-    // Review Focus 4: a key without a marker is a start that did not finish
-    // here — or one that finished just before its marker was written. The
-    // core tells which.
-    final keys = ref.read(deviceKeyStoreProvider);
-    final leftover = await keys.read();
-    if (leftover != null && leftover.isNotEmpty) {
-      switch (await session.openReplica(leftover)) {
-        case Success(:final value):
-          if (value.serverAddress != origin.address ||
-              value.subject != origin.subject) {
-            _set(const StartFailed(_anotherAccountsCopy));
-            return;
-          }
-          // Opened while its import still runs, or before an interrupted
-          // one was undone: not a copy yet. The key stays for next time.
-          if (!value.ready) {
-            _set(
-              const StartFailed(
-                Failure(
-                  message: copyStartNotFinished,
-                  kind: FailureKind.unreachable,
-                  code: importOutcomeUnknownCode,
-                ),
-              ),
-            );
-            return;
-          }
-          await _closeSession();
-          await _finish(origin);
-          return;
-        case Failure(code: notAReplicaCode):
-          await keys.clear();
-        // The core holds a copy the key doesn't open: not this device's,
-        // so it is what the core holds, below, that decides. The key stays
-        // until a start replaces it.
-        case Failure(kind: FailureKind.unauthenticated):
-          break;
-        case final Failure<Object?> failure:
-          _set(StartFailed(failure));
-          return;
-      }
+    if (await _openedWithStoredKey(
+      session,
+      origin,
+      failed: (failure) => StartFailed(failure),
+    )) {
+      return;
     }
-
     await _fromVacancy(session, origin);
+  }
+
+  /// Review Focus 4: a key without a marker is a start that did not finish
+  /// here — or one that finished just before its marker was written. The
+  /// core tells which. Answers whether that decided the start (the copy
+  /// kept, or the state set; a failure as [failed] says); otherwise what
+  /// the core holds decides.
+  Future<bool> _openedWithStoredKey(
+    LocalCoreSession session,
+    _Origin origin, {
+    required StartCopyState Function(Failure<Object?> failure) failed,
+  }) async {
+    final keys = ref.read(deviceKeyStoreProvider);
+    final stored = await keys.read();
+    if (stored == null || stored.isEmpty) return false;
+    switch (await session.openReplica(stored)) {
+      case Success(:final value):
+        if (value.serverAddress != origin.address ||
+            value.subject != origin.subject) {
+          _set(const StartFailed(_anotherAccountsCopy));
+          return true;
+        }
+        // Opened while its import still runs, or before an interrupted one
+        // was undone: not a copy yet. The key stays for next time.
+        if (!value.ready) {
+          _set(
+            const StartFailed(
+              Failure(
+                message: copyStartNotFinished,
+                kind: FailureKind.unreachable,
+                code: importOutcomeUnknownCode,
+              ),
+            ),
+          );
+          return true;
+        }
+        await _closeSession();
+        await _finish(origin);
+        return true;
+      case Failure(code: notAReplicaCode):
+        await keys.clear();
+        return false;
+      // The core holds a copy the key doesn't open: not this device's, so
+      // it is what the core holds that decides. The key stays until a start
+      // replaces it.
+      case Failure(kind: FailureKind.unauthenticated):
+        return false;
+      case final Failure<Object?> failure:
+        _set(failed(failure));
+        return true;
+    }
   }
 
   /// What the core holds decides, before anything is downloaded: the core
@@ -554,6 +658,14 @@ class StartCopyController extends Notifier<StartCopyState> {
   Future<void> _fromVacancy(LocalCoreSession session, _Origin origin) async {
     final vacancy = await session.replicaVacancy();
     if (!ref.mounted) return;
+    await _onVacancy(session, origin, vacancy);
+  }
+
+  Future<void> _onVacancy(
+    LocalCoreSession session,
+    _Origin origin,
+    Result<CoreVacancy> vacancy,
+  ) async {
     switch (vacancy) {
       // A start's import is still pending or running in the core.
       case Failure(code: coreNotEmptyCode):
@@ -571,9 +683,9 @@ class StartCopyController extends Notifier<StartCopyState> {
       // What a copy kept as local data left, for the local account made
       // next to adopt: the user's, so never offered for discarding.
       case Success(value: CoreVacancy.keptData):
-        _set(const StartNothingChanged(deviceKeepsKeptData));
-      // A copy this device has no key for (the key of its own was tried
-      // above), or what no account here opens.
+        _set(const StartKeepsKeptData());
+      // A copy this device has no key for (the key it holds was tried
+      // first), or what no account here opens.
       case Success(value: CoreVacancy.replica || CoreVacancy.leftovers):
         _set(const StartBlockedByUnownedData());
     }
@@ -911,10 +1023,18 @@ class StartCopyController extends Notifier<StartCopyState> {
   /// What a start came to is shown, until dismissed.
   bool get _outcomeShown => _isOutcome(state);
 
+  /// Whether an automatic start may run: nothing shown, or an outcome the
+  /// next attempt replaces. Not a discard the user saw refused (M3).
+  bool get _retryable =>
+      state is StartIdle ||
+      (_outcomeShown &&
+          state != const StartBlockedByUnownedData(discardFailed: true));
+
   static bool _isOutcome(StartCopyState state) =>
       state is StartDone ||
       state is StartNothingChanged ||
       state is StartBlockedByUnownedData ||
+      state is StartKeepsKeptData ||
       state is StartFailed;
 
   static Failure<T> _widened<T>(Failure<Object?> failure) => Failure<T>(

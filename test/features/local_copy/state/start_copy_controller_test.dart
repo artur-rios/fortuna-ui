@@ -13,7 +13,9 @@ import 'package:fortuna_ui/core/network/copy_transport.dart';
 import 'package:fortuna_ui/core/network/local_copy_access.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session.dart';
+import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/core/storage/device_key_store.dart';
+import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/web/storage_safety.dart';
 import 'package:fortuna_ui/features/billing/data/billing_repository.dart';
 import 'package:fortuna_ui/features/billing/data/data_import_repository.dart';
@@ -433,6 +435,7 @@ void main() {
             'core.vacancy',
             'core.unlock',
             'core.erase',
+            'core.vacancy',
             'key.write',
             'core.replicaStart',
             'core.close',
@@ -467,6 +470,7 @@ void main() {
           'core.export',
           'save:1',
           'core.erase',
+          'core.vacancy',
           'key.write',
           'core.replicaStart',
           'core.close',
@@ -741,8 +745,7 @@ void main() {
 
         await rig.controller.start();
 
-        expect(rig.state, const TypeMatcher<StartNothingChanged>());
-        expect((rig.state as StartNothingChanged).reason, deviceKeepsKeptData);
+        expect(rig.state, const StartKeepsKeptData());
         expect(rig.states, isNot(contains(isA<StartBlockedByUnownedData>())));
         expect(rig.events, isNot(contains('core.forget')));
         expect(rig.data.core.holds, CoreVacancy.keptData);
@@ -801,6 +804,8 @@ void main() {
                 e == 'core.replicaStart',
           ),
           [
+            // Asked again first: what was found may be stale (I1).
+            'core.vacancy',
             'core.forget',
             'core.vacancy',
             'serverDio:export',
@@ -875,6 +880,201 @@ void main() {
         expect(rig.state, isA<StartDone>());
       });
 
+      test('GivenBlocked_WhenAnotherTabTookACopyMeanwhile_ThenAlreadyKept'
+          'AndNothingForgotten (I1)', () async {
+        final rig = _rig();
+        rig.data.core
+          ..accountExists = false
+          ..holds = CoreVacancy.leftovers;
+        await rig.controller.start();
+        // Another tab of this account discarded, then took a copy: its
+        // marker is stored and its copy is in the core.
+        rig.data.core
+          ..holds = null
+          ..copyKey = 'other-tab-key'
+          ..copy = lostCopy;
+        await rig.data.preferences.write(
+          PreferenceKey.localCopy,
+          jsonEncode(_copyMarker.toJson()),
+        );
+        rig.keys.value = 'other-tab-key';
+        rig.events.clear();
+
+        await rig.controller.discardUnownedData();
+
+        expect(
+          (rig.state as StartNothingChanged).reason,
+          "This device already keeps a copy of someone's data.",
+        );
+        expect(rig.events, isNot(contains('core.forget')));
+        expect(rig.data.core.copy, isNotNull, reason: 'the other tab keeps it');
+        expect(rig.keys.value, 'other-tab-key');
+      });
+
+      test('GivenBlocked_WhenTheKeyHereNowOpensTheCopy_ThenItIsKeptAndNot'
+          'Forgotten (I1)', () async {
+        final rig = _rig();
+        rig.data.core
+          ..accountExists = false
+          ..copyKey = 'lost-key'
+          ..copy = lostCopy;
+        await rig.controller.start();
+        // The marker not written yet: the key is what tells.
+        rig.keys.value = 'lost-key';
+
+        await rig.controller.discardUnownedData();
+
+        expect(rig.state, isA<StartDone>());
+        expect(rig.events, isNot(contains('core.forget')));
+        expect(rig.data.core.starts, isEmpty);
+        expect(rig.instance.localCopy, _copyMarker);
+      });
+
+      test('GivenBlocked_WhenTheCoreNowKeepsKeptData_ThenNothingForgotten'
+          '(I1)', () async {
+        final rig = _rig();
+        rig.data.core
+          ..accountExists = false
+          ..holds = CoreVacancy.leftovers;
+        await rig.controller.start();
+        rig.data.core.holds = CoreVacancy.keptData;
+
+        await rig.controller.discardUnownedData();
+
+        expect(rig.state, const StartKeepsKeptData());
+        expect(rig.events, isNot(contains('core.forget')));
+      });
+
+      test('GivenTheForgetFindsNothingToForget_WhenDiscarded_ThenTheStart'
+          'GoesOnFromTheVacancy (M1)', () async {
+        final rig = _rig();
+        rig.data.core
+          ..accountExists = false
+          ..holds = CoreVacancy.leftovers;
+        await rig.controller.start();
+        // Cleared underneath, after the discard's own question.
+        rig.data.core
+          ..vacancyAnswers.add(CoreVacancy.leftovers)
+          ..holds = null
+          ..forgetFailure = const Failure(
+            message: 'This core holds no local copy.',
+            kind: FailureKind.conflict,
+            code: notAReplicaCode,
+          );
+
+        await rig.controller.discardUnownedData();
+
+        expect(rig.state, isA<StartDone>());
+        expect(rig.data.core.starts, hasLength(1));
+      });
+
+      test('GivenTheCoreCannotBeOpened_WhenDiscarded_ThenCopyNotDiscarded'
+          'Said (M3)', () async {
+        final rig = _rig();
+        rig.data.core
+          ..accountExists = false
+          ..holds = CoreVacancy.leftovers;
+        await rig.controller.start();
+        rig.data.core.openRefusal = const Failure(
+          message: 'Fortuna is open in another tab.',
+          kind: FailureKind.conflict,
+          code: openElsewhereCode,
+        );
+
+        await rig.controller.discardUnownedData();
+
+        expect(rig.state, const StartBlockedByUnownedData(discardFailed: true));
+        expect(rig.events, isNot(contains('core.forget')));
+      });
+
+      test('GivenARefusedDiscardShown_WhenStartIfChosen_ThenItsMessage'
+          'Stays (M3)', () async {
+        final rig = _rig();
+        rig.data.core
+          ..accountExists = false
+          ..holds = CoreVacancy.leftovers
+          ..forgetFailure = const Failure(
+            message: 'Refused.',
+            kind: FailureKind.conflict,
+          );
+        await rig.container
+            .read(deviceModeProvider.notifier)
+            .choose(DeviceMode.keepCopy);
+        await rig.controller.start();
+        await rig.controller.discardUnownedData();
+        expect(rig.state, const StartBlockedByUnownedData(discardFailed: true));
+
+        await rig.controller.startIfChosen();
+
+        expect(rig.state, const StartBlockedByUnownedData(discardFailed: true));
+      });
+
+      test('GivenTheLocalAccountErased_WhenTheCoreStillHoldsLeftovers_Then'
+          'BlockedAndNothingDownloaded (M2)', () async {
+        final rig = _rig();
+        await rig.data.settle(serverSubject);
+        await rig.controller.start();
+        expect(rig.state, isA<StartNeedsPassword>());
+        rig.data.core.holds = CoreVacancy.leftovers;
+
+        await rig.controller.submitPassword(
+          name: 'Ana',
+          password: 'correct horse',
+        );
+
+        expect(rig.state, const StartBlockedByUnownedData());
+        expect(rig.events, contains('core.erase'));
+        expect(rig.events.where((e) => e.startsWith('serverDio:')), isEmpty);
+        expect(rig.keys.value, isNull);
+        expect(rig.data.core.openSessions, 0);
+      });
+
+      test('GivenKeptData_WhenUseThisDeviceOnly_ThenSignedOutInLocalMode'
+          '(M4)', () async {
+        final rig = _rig();
+        rig.data.core
+          ..accountExists = false
+          ..holds = CoreVacancy.keptData;
+        await rig.controller.start();
+
+        final entered = await rig.controller.useThisDeviceOnly();
+
+        expect(entered, isTrue);
+        expect(rig.container.read(sessionProvider), isA<SignedOut>());
+        expect(rig.instance.mode, AppMode.local);
+        expect(rig.state, isA<StartIdle>());
+        expect(rig.data.core.openSessions, 0);
+      });
+
+      test('GivenTheSignOutFails_WhenUseThisDeviceOnly_ThenSaidAndStill'
+          'ServerMode (M4)', () async {
+        final rig = _rig();
+        rig.data.core
+          ..accountExists = false
+          ..holds = CoreVacancy.keptData;
+        rig.data.signOutRefusal = const SignOutFailed('Not signed out.');
+        await rig.controller.start();
+
+        final entered = await rig.controller.useThisDeviceOnly();
+
+        expect(entered, isFalse);
+        expect(rig.state, const StartKeepsKeptData(error: 'Not signed out.'));
+        expect(rig.instance.mode, isNot(AppMode.local));
+      });
+
+      test(
+        'GivenNoKeptData_WhenUseThisDeviceOnly_ThenNothingChanges (M4)',
+        () async {
+          final rig = _rig();
+
+          final entered = await rig.controller.useThisDeviceOnly();
+
+          expect(entered, isFalse);
+          expect(rig.container.read(sessionProvider), isA<SignedIn>());
+          expect(rig.instance.mode, isNot(AppMode.local));
+        },
+      );
+
       test('GivenNotBlocked_WhenDiscardAsked_ThenNothingForgotten', () async {
         final rig = _rig();
         rig.data.core
@@ -885,7 +1085,7 @@ void main() {
         await rig.controller.discardUnownedData();
 
         expect(rig.events, isNot(contains('core.forget')));
-        expect(rig.state, isA<StartNothingChanged>());
+        expect(rig.state, const StartKeepsKeptData());
       });
 
       test('GivenBlocked_WhenAnotherAccountSignsIn_ThenIdleAndNothing'
@@ -1894,6 +2094,56 @@ void main() {
         expect(rig.data.core.openSessions, 0);
       },
     );
+
+    group('on a core holding what no start takes (M5)', () {
+      Future<_Rig> chosen(void Function(FakeCore core) holding) async {
+        final rig = _rig();
+        rig.data.core.accountExists = false;
+        holding(rig.data.core);
+        await rig.container
+            .read(deviceModeProvider.notifier)
+            .choose(DeviceMode.keepCopy);
+        await rig.controller.startIfChosen();
+        expect(rig.events.where((e) => e.startsWith('serverDio:')), isEmpty);
+        expect(rig.data.core.starts, isEmpty);
+        expect(rig.keys.value, isNull);
+        expect(rig.events, isNot(contains('core.forget')));
+        expect(rig.data.core.openSessions, 0);
+        return rig;
+      }
+
+      test('GivenKeptData_WhenStartIfChosen_ThenKeptDataSaidAndNothing'
+          'Downloaded', () async {
+        final rig = await chosen((core) => core.holds = CoreVacancy.keptData);
+
+        expect(rig.state, const StartKeepsKeptData());
+      });
+
+      test('GivenLeftovers_WhenStartIfChosen_ThenBlockedAndNothing'
+          'Downloaded', () async {
+        final rig = await chosen((core) => core.holds = CoreVacancy.leftovers);
+
+        expect(rig.state, const StartBlockedByUnownedData());
+      });
+
+      test('GivenACopyWithoutItsKey_WhenStartIfChosen_ThenBlockedAndNothing'
+          'Downloaded', () async {
+        final rig = await chosen(
+          (core) => core
+            ..copyKey = 'lost-key'
+            ..copy = const ReplicaState(
+              serverAddress: instanceAddress,
+              subject: serverSubject,
+              cursor: 'c1',
+              pending: 0,
+              conflicts: 0,
+              missingAttachments: 0,
+            ),
+        );
+
+        expect(rig.state, const StartBlockedByUnownedData());
+      });
+    });
 
     test(
       'GivenTwoCallsAtOnce_WhenStartIfChosen_ThenOneCheckAndOneStart',

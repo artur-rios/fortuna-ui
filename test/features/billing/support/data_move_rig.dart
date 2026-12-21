@@ -101,6 +101,10 @@ class FakeCore {
   /// What asking the vacancy answers instead, when set.
   Failure<CoreVacancy>? vacancyFailure;
 
+  /// What the next askings of the vacancy answer, in order, before
+  /// [vacancy] does again: a core that changed in between.
+  final List<CoreVacancy> vacancyAnswers = [];
+
   /// What forgetting answers instead, when set.
   Failure<void>? forgetFailure;
 
@@ -277,7 +281,12 @@ class _FakeCoreSession implements LocalCoreSession {
   @override
   Future<Result<CoreVacancy>> replicaVacancy() async {
     core.events.add('core.vacancy');
-    return core.vacancyFailure ?? Success(core.vacancy);
+    final refused = core.vacancyFailure;
+    if (refused != null) return refused;
+    if (core.vacancyAnswers.isNotEmpty) {
+      return Success(core.vacancyAnswers.removeAt(0));
+    }
+    return Success(core.vacancy);
   }
 
   @override

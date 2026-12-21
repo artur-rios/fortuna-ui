@@ -23,6 +23,10 @@ import '../../../core/session/session_controller.dart';
 import '../data/google_identity.dart';
 import '../state/sign_in_controller.dart';
 
+/// The way from a server to local mode (UC-01 AF-08), also offered where a
+/// copy's start finds data kept for a local account.
+const useThisDeviceOnlyLabel = 'Use this device only';
+
 class SignInScreen extends ConsumerStatefulWidget {
   const SignInScreen({super.key});
 
@@ -228,7 +232,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     onPressed: state.isBusy
                         ? null
                         : () => unawaited(_useThisDevice()),
-                    child: const Text('Use this device only'),
+                    child: const Text(useThisDeviceOnlyLabel),
                   ),
               ],
             ),

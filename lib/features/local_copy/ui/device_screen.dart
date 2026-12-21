@@ -19,6 +19,7 @@ import '../../../core/config/instance_config.dart';
 import '../../../core/network/local_copy_access.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
+import '../../auth/ui/sign_in_screen.dart' show useThisDeviceOnlyLabel;
 import '../../billing/data/billing_repository.dart';
 import '../../billing/data/data_import_repository.dart';
 import '../state/device_mode.dart';
@@ -196,6 +197,8 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
       case DeviceMode.serverOnly when holds:
         if (start is StartDone ||
             start is StartNothingChanged ||
+            start is StartBlockedByUnownedData ||
+            start is StartKeepsKeptData ||
             start is StartFailed) {
           _start.cancel();
         }
@@ -268,6 +271,12 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
       onDiscard: _start.discardUnownedData,
       onDismiss: _start.cancel,
     ),
+    StartKeepsKeptData(:final error) => _KeptData(
+      error: error,
+      offered: ref.watch(instanceConfigProvider).offlineAvailable,
+      onUseThisDevice: _useThisDeviceOnly,
+      onDismiss: _start.cancel,
+    ),
     StartFailed(:final failure) => _Outcome(
       text: Text(failure.message, key: const Key('localCopy.failed')),
       // A start whose end is known left the device as it was (AF-02); one
@@ -278,6 +287,13 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
       onDismiss: _start.cancel,
     ),
   };
+
+  /// The kept data opened in local mode: signed out, and on to the local
+  /// sign-in, where the local account created next adopts it.
+  Future<void> _useThisDeviceOnly() async {
+    final entered = await _start.useThisDeviceOnly();
+    if (entered && mounted) context.go(Routes.localSignIn);
+  }
 
   Widget _statusSection({required bool elsewhere}) {
     final status = ref.watch(syncControllerProvider);
@@ -307,6 +323,58 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
               onPressed: () =>
                   context.push<void>(Routes.settingsDeviceConflicts),
               child: const Text(seeConflictsLabel),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// A start stopped by the data an earlier copy kept: said, with the way to
+/// open it in local mode where this device can run it.
+class _KeptData extends StatelessWidget {
+  const _KeptData({
+    required this.error,
+    required this.offered,
+    required this.onUseThisDevice,
+    required this.onDismiss,
+  });
+
+  final String? error;
+  final bool offered;
+  final Future<void> Function() onUseThisDevice;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final error = this.error;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Outcome(
+          text: const Text(deviceKeepsKeptData, key: Key('localCopy.keptData')),
+          onDismiss: onDismiss,
+        ),
+        if (error != null) ...[
+          const SizedBox(height: 8),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              error,
+              key: const Key('localCopy.keptData.failed'),
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        ],
+        if (offered) ...[
+          const SizedBox(height: 8),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: OutlinedButton(
+              key: const Key('localCopy.useThisDevice'),
+              onPressed: () => unawaited(onUseThisDevice()),
+              child: const Text(useThisDeviceOnlyLabel),
             ),
           ),
         ],
