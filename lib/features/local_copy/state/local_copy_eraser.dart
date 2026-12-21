@@ -67,11 +67,12 @@ Future<EndOutcome> endOutcome(Ref ref) async {
 ///    land in the copy. `false` keeps the copy: the answer is a failure
 ///    coded [erasingDeclinedCode].
 /// 4. `replica.end(keep: false, discardPending: true)` (the user confirmed
-///    losing what is unsent, or the account is gone). `not-a-replica` counts as done. A throw,
-///    or a failure with no code, asks [endOutcome]: ended goes on, not
-///    ended is answered with nothing changed, and not known keeps
-///    `ending: erase` ([eraseOutcomeUnknownCode]). Any other failure is
-///    answered with nothing changed.
+///    losing what is unsent, or the account is gone). `not-a-replica`
+///    counts as done. A throw, or a failure with no code, asks
+///    [endOutcome]: ended goes on, not ended is answered with nothing
+///    changed, and not known keeps `ending: erase`
+///    ([eraseOutcomeUnknownCode]). Any other failure is answered with
+///    nothing changed.
 /// 5. [ended], when given, runs: the copy is gone from the core.
 /// 6. The device key is cleared, then the marker removed.
 ///

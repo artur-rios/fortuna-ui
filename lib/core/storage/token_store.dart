@@ -61,6 +61,14 @@ class SecureTokenStore implements TokenStore {
       } on Object {
         // The storage itself can't open: reset, or fail as it did.
       }
+      // The reset's options are the first to initialize the native storage,
+      // so they hold until the process ends: the plugin keeps that storage
+      // and offers no way to initialize it again with
+      // [secureAndroidOptions]. Until the app restarts, a value that fails
+      // to read (a device key written after the reset, say) is deleted,
+      // where it would otherwise be kept, and a failed write deletes the
+      // old value before it is tried again. The next start initializes the
+      // storage with [secureAndroidOptions].
       try {
         await _storage.delete(key: _key, aOptions: resettingAndroidOptions);
         return null;

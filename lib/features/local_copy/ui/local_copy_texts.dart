@@ -442,7 +442,8 @@ const discardLostCopyWarning =
     "Changes made on this device that haven't reached the server can't be "
     'recovered: they are lost with the copy.';
 
-/// A69: discarding the copy whose key is lost failed (the core refused, or storage).
+/// A69: discarding the copy whose key is lost failed (the core refused,
+/// its open failed, or storage did).
 const copyNotDiscarded = "This device's copy could not be discarded.";
 
 /// Dismisses an outcome shown (M7).
