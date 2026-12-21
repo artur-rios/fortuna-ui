@@ -17,7 +17,10 @@ import 'package:fortuna_ui/features/billing/domain/plans.dart';
 import 'package:fortuna_ui/features/billing/domain/subscription.dart';
 import 'package:fortuna_ui/features/billing/state/subscription_watch.dart';
 import 'package:fortuna_ui/features/billing/ui/subscription_notice.dart';
+import 'package:fortuna_ui/features/local_copy/data/replica_providers.dart';
 import 'package:fortuna_ui/features/local_copy/state/copy_sign_out.dart';
+import 'package:fortuna_ui/features/local_copy/state/keep_copy_controller.dart';
+import 'package:fortuna_ui/features/local_copy/state/sync_controller.dart';
 import 'package:fortuna_ui/features/preferences/state/preferences_controller.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -26,6 +29,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../support/copy_instance.dart';
 import '../../../support/fake_external_page_opener.dart';
 import '../../local_copy/support/fake_controllers.dart';
+import '../../local_copy/support/replica_rig.dart';
 
 const _offer = ServerOffer(paymentsEnabled: true, plans: []);
 
@@ -226,6 +230,137 @@ void main() {
         findsOneWidget,
       );
       expect(rig.container.read(sessionProvider), isA<SignedIn>());
+    });
+
+    testWidgets('GivenNotAdmittedInCopy_WhenGateShown_ThenKeepThisDevices'
+        'CopyNotTakeMyData (UC-61)', (tester) async {
+      final keep = FakeKeepCopy();
+      await _pump(
+        tester,
+        Success(
+          _status(admitsServer: false, state: SubscriptionStateKind.ended),
+        ),
+        extra: [
+          instanceConfigProvider.overrideWith(
+            () => CopyInstance(_owner.subjectReference),
+          ),
+          keepCopyControllerProvider.overrideWith(() => keep),
+        ],
+      );
+
+      expect(_key('billing.notice.gate'), findsOneWidget);
+      expect(_key('billing.notice.takeData'), findsNothing);
+      expect(
+        find.descendant(
+          of: _key('localCopy.keep'),
+          matching: find.text("Keep this device's copy"),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(_key('localCopy.keep'));
+      await tester.pumpAndSettle();
+
+      expect(keep.calls, ['begin']);
+    });
+
+    testWidgets('GivenNeverSubscribedInCopy_WhenGateShown_ThenKeepOffered '
+        '(UC-61)', (tester) async {
+      await _pump(
+        tester,
+        Success(_status(admitsServer: false, holdsData: false)),
+        extra: [
+          instanceConfigProvider.overrideWith(
+            () => CopyInstance(_owner.subjectReference),
+          ),
+          keepCopyControllerProvider.overrideWith(FakeKeepCopy.new),
+        ],
+      );
+
+      expect(_key('localCopy.keep'), findsOneWidget);
+    });
+
+    testWidgets('GivenAnotherAccountsCopy_WhenGateShown_ThenNoKeep (UC-61)', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        Success(
+          _status(admitsServer: false, state: SubscriptionStateKind.ended),
+        ),
+        extra: [
+          instanceConfigProvider.overrideWith(
+            () => CopyInstance('another-subject'),
+          ),
+          keepCopyControllerProvider.overrideWith(FakeKeepCopy.new),
+        ],
+      );
+
+      expect(_key('localCopy.keep'), findsNothing);
+    });
+
+    testWidgets('GivenEndedKeptInCopy_WhenOnPlans_ThenBannerOffersKeepNot'
+        'TakeMyData (UC-61)', (tester) async {
+      await _pump(
+        tester,
+        Success(
+          _status(admitsServer: false, state: SubscriptionStateKind.ended),
+        ),
+        location: Routes.plans,
+        extra: [
+          instanceConfigProvider.overrideWith(
+            () => CopyInstance(_owner.subjectReference),
+          ),
+          keepCopyControllerProvider.overrideWith(FakeKeepCopy.new),
+        ],
+      );
+
+      expect(_key('billing.notice.ended'), findsOneWidget);
+      expect(_key('billing.notice.takeData'), findsNothing);
+      expect(_key('localCopy.keep'), findsOneWidget);
+    });
+
+    testWidgets('GivenSubscribedAgain_WhenAdmitted_ThenSyncResumesAndCopy'
+        'Kept (UC-61 AF-01)', (tester) async {
+      final replica = FakeReplica([])..write();
+      final sync = FakeSync();
+      final rig = await _pump(
+        tester,
+        Success(
+          _status(admitsServer: false, state: SubscriptionStateKind.ended),
+        ),
+        extra: [
+          instanceConfigProvider.overrideWith(
+            () => CopyInstance(_owner.subjectReference),
+          ),
+          replicaRepositoryProvider.overrideWithValue(replica),
+          syncControllerProvider.overrideWith(() => sync),
+        ],
+      );
+      await tester.tap(_key('localCopy.keep'));
+      await tester.pumpAndSettle();
+      expect(
+        rig.container.read(keepCopyControllerProvider),
+        isA<KeepCopyTold>(),
+      );
+
+      rig.repository.status = Success(_status());
+      rig.container.invalidate(subscriptionWatchProvider);
+      await tester.pumpAndSettle();
+
+      expect(_key('billing.notice.gate'), findsNothing);
+      expect(find.text('screen /'), findsOneWidget);
+      expect(
+        rig.container.read(keepCopyControllerProvider),
+        const KeepCopyIdle(),
+        reason: 'the keep not begun in the core is left',
+      );
+      expect(sync.cycles, 1, reason: 'sync resumes');
+      expect(replica.ends, isEmpty, reason: 'the copy is kept');
+      expect(
+        rig.container.read(instanceConfigProvider).localCopy?.ending,
+        isNull,
+      );
     });
 
     testWidgets(

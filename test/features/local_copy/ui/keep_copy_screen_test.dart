@@ -1,0 +1,209 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fortuna_ui/core/result/result.dart';
+import 'package:fortuna_ui/features/auth/data/local_account_repository.dart';
+import 'package:fortuna_ui/features/local_copy/state/keep_copy_controller.dart';
+import 'package:fortuna_ui/features/local_copy/ui/keep_copy_screen.dart';
+import 'package:fortuna_ui/features/local_copy/ui/local_copy_texts.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../support/fake_controllers.dart';
+
+Finder _key(String key) => find.byKey(Key(key));
+
+/// The overlay where the app puts it: above the router, over every screen.
+Future<FakeKeepCopy> _pump(WidgetTester tester, KeepCopyState state) async {
+  final keep = FakeKeepCopy(state);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [keepCopyControllerProvider.overrideWith(() => keep)],
+      child: MaterialApp(
+        builder: (context, child) => KeepCopyOverlay(child: child!),
+        home: const Scaffold(body: Text('screens')),
+      ),
+    ),
+  );
+  // Not settled: the progress indicator never settles.
+  await tester.pump();
+  await tester.pump(const Duration(seconds: 1));
+  return keep;
+}
+
+void main() {
+  group("Keep this device's copy (UC-61)", () {
+    testWidgets('GivenIdle_WhenShown_ThenScreensOnly', (tester) async {
+      await _pump(tester, const KeepCopyIdle());
+
+      expect(find.text('screens'), findsOneWidget);
+      expect(_key('localCopy.keepCopy'), findsNothing);
+    });
+
+    testWidgets('GivenTold_WhenShown_ThenUnsentFixedTextAndForm (UC-61 '
+        'step 1)', (tester) async {
+      await _pump(tester, const KeepCopyTold(3));
+
+      expect(_key('localCopy.keepCopy'), findsOneWidget);
+      expect(
+        find.text(
+          "3 changes made on this device won't reach the server. They stay "
+          'on this device.',
+        ),
+        findsOneWidget,
+      );
+      expect(_key('localCopy.keep.name'), findsOneWidget);
+      expect(_key('localCopy.keep.secret'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: _key('localCopy.keep.confirm'),
+          matching: find.text("Keep this device's copy"),
+        ),
+        findsOneWidget,
+      );
+      expect(_key('localCopy.keep.cancel'), findsOneWidget);
+    });
+
+    testWidgets('GivenNothingUnsent_WhenTold_ThenNoUnsentText', (tester) async {
+      await _pump(tester, const KeepCopyTold(0));
+
+      expect(find.textContaining("won't reach the server"), findsNothing);
+      expect(find.text(keepCopyExplained), findsOneWidget);
+    });
+
+    testWidgets('GivenTold_WhenFormSubmitted_ThenKeptWithNameAndSecret '
+        '(UC-61 step 2)', (tester) async {
+      final keep = await _pump(tester, const KeepCopyTold(1));
+
+      await tester.enterText(_key('localCopy.keep.name'), 'Ana');
+      await tester.enterText(_key('localCopy.keep.secret'), 's3cret');
+      await tester.tap(_key('localCopy.keep.confirm'));
+      await tester.pumpAndSettle();
+
+      expect(keep.calls, ['keep:Ana:s3cret']);
+    });
+
+    testWidgets('GivenToldWithReason_WhenShown_ThenReason (UC-06 AF-01)', (
+      tester,
+    ) async {
+      await _pump(tester, const KeepCopyTold(1, reason: enterAccountName));
+
+      expect(find.text(enterAccountName), findsOneWidget);
+    });
+
+    testWidgets('GivenTold_WhenCancelled_ThenScreensBack (AF-01)', (
+      tester,
+    ) async {
+      final keep = await _pump(tester, const KeepCopyTold(1));
+
+      await tester.tap(_key('localCopy.keep.cancel'));
+      await tester.pumpAndSettle();
+
+      expect(keep.calls, ['cancel']);
+      expect(_key('localCopy.keepCopy'), findsNothing);
+      expect(find.text('screens'), findsOneWidget);
+    });
+
+    testWidgets('GivenNeedsAccount_WhenShown_ThenFormWithReasonAndNoCancel '
+        '(UC-61 AF, FR-SY-17)', (tester) async {
+      final keep = await _pump(
+        tester,
+        const KeepCopyNeedsAccount(reason: 'Local accounts are turned off.'),
+      );
+
+      expect(find.text(keepCopyNeedsAccountText), findsOneWidget);
+      expect(find.text('Local accounts are turned off.'), findsOneWidget);
+      expect(_key('localCopy.keep.cancel'), findsNothing);
+
+      await tester.enterText(_key('localCopy.keep.name'), 'Ana');
+      await tester.enterText(_key('localCopy.keep.secret'), 's3cret');
+      await tester.tap(_key('localCopy.keep.confirm'));
+      await tester.pumpAndSettle();
+
+      expect(keep.calls, ['keep:Ana:s3cret']);
+    });
+
+    testWidgets('GivenCodesShown_WhenKeptAndContinued_ThenCodesConfirmed '
+        '(UC-61 steps 4-5)', (tester) async {
+      final keep = await _pump(
+        tester,
+        const KeepCopyCodesShown(
+          CreatedLocalAccount(
+            displayName: 'Ana',
+            recoveryCodes: ['aaaa-1111', 'bbbb-2222'],
+          ),
+        ),
+      );
+
+      expect(find.textContaining('aaaa-1111'), findsOneWidget);
+      await tester.tap(_key('localAccount.kept'));
+      await tester.pump();
+      await tester.tap(_key('localAccount.continue'));
+      await tester.pumpAndSettle();
+
+      expect(keep.calls, ['confirmCodes']);
+    });
+
+    testWidgets('GivenWorking_WhenShown_ThenProgressOnly', (tester) async {
+      await _pump(tester, const KeepCopyWorking());
+
+      expect(find.text(keepCopyWorkingText), findsOneWidget);
+      expect(_key('localCopy.keep.confirm'), findsNothing);
+    });
+
+    testWidgets('GivenFailedAfterAccount_WhenTryAgain_ThenRetried', (
+      tester,
+    ) async {
+      final keep = await _pump(
+        tester,
+        const KeepCopyFailed(
+          Failure(message: 'Not signed out.', kind: FailureKind.serverError),
+          retry: true,
+        ),
+      );
+
+      expect(find.text('Not signed out.'), findsOneWidget);
+      expect(_key('localCopy.keep.close'), findsNothing);
+      await tester.tap(_key('localCopy.keep.retry'));
+      await tester.pumpAndSettle();
+
+      expect(keep.calls, ['retry']);
+    });
+
+    testWidgets('GivenFailedBeforeEnd_WhenClosed_ThenScreensBack', (
+      tester,
+    ) async {
+      final keep = await _pump(
+        tester,
+        const KeepCopyFailed(
+          Failure(message: keepCopyBusy, kind: FailureKind.unreachable),
+        ),
+      );
+
+      await tester.tap(_key('localCopy.keep.close'));
+      await tester.pumpAndSettle();
+
+      expect(keep.calls, ['cancel']);
+      expect(find.text('screens'), findsOneWidget);
+    });
+
+    testWidgets('GivenDoneWithMessage_WhenShown_ThenMessageAndClose', (
+      tester,
+    ) async {
+      final keep = await _pump(
+        tester,
+        const KeepCopyDone(message: keepCopySignInText),
+      );
+
+      expect(find.text(keepCopySignInText), findsOneWidget);
+      await tester.tap(_key('localCopy.keep.close'));
+      await tester.pumpAndSettle();
+
+      expect(keep.calls, ['cancel']);
+    });
+
+    testWidgets('GivenDone_WhenShown_ThenScreensOnly', (tester) async {
+      await _pump(tester, const KeepCopyDone());
+
+      expect(_key('localCopy.keepCopy'), findsNothing);
+    });
+  });
+}

@@ -5,6 +5,10 @@
 /// the core accepted). It also starts a copy on a device that chose to keep
 /// one and holds none (UC-60 AF-05). Without a copy it touches nothing of the
 /// copy's: not even the device key's storage.
+///
+/// At start-up, a copy whose ending was interrupted is resolved before the
+/// first cycle ([CopyEndingResolver]); and keeping a copy as a local account
+/// (UC-61) stands over every screen while it is under way.
 library;
 
 import 'dart:async';
@@ -17,8 +21,10 @@ import '../../../core/network/copy_transport.dart';
 import '../../../core/network/local_copy_access.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
+import '../state/copy_ending_resolver.dart';
 import '../state/start_copy_controller.dart';
 import '../state/sync_controller.dart';
+import 'keep_copy_screen.dart';
 
 class LocalCopyHost extends ConsumerStatefulWidget {
   const LocalCopyHost({super.key, required this.child});
@@ -52,7 +58,14 @@ class _LocalCopyHostState extends ConsumerState<LocalCopyHost> {
   SyncController get _sync => ref.read(syncControllerProvider.notifier);
 
   Future<void> _start() async {
-    await _openAndSync();
+    if (_holdsCopy) {
+      await ref.read(localCopyAccessProvider.notifier).open();
+      if (!mounted) return;
+      // An ending interrupted is finished or undone first (A8a, A55): a
+      // copy left here is taken fresh by startIfChosen below.
+      await ref.read(copyEndingResolverProvider).resolve();
+      if (_holdsCopy) await _sync.requestCycle();
+    }
     if (!mounted) return;
     await ref.read(startCopyControllerProvider.notifier).startIfChosen();
   }
@@ -91,6 +104,6 @@ class _LocalCopyHostState extends ConsumerState<LocalCopyHost> {
           );
         }
       });
-    return widget.child;
+    return KeepCopyOverlay(child: widget.child);
   }
 }

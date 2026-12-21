@@ -6,6 +6,7 @@ import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/features/local_copy/domain/sync_status.dart';
 import 'package:fortuna_ui/features/local_copy/state/copy_sign_out.dart';
+import 'package:fortuna_ui/features/local_copy/state/keep_copy_controller.dart';
 import 'package:fortuna_ui/features/local_copy/state/start_copy_controller.dart';
 import 'package:fortuna_ui/features/local_copy/state/sync_controller.dart';
 import 'package:fortuna_ui/features/local_copy/state/turn_off_controller.dart';
@@ -145,6 +146,51 @@ class FakeCopySignOut extends CopySignOutController {
   void cancel() {
     calls.add('cancel');
     state = const CopySignOutIdle();
+  }
+}
+
+/// Keeping the copy, driven by the test: each call is recorded, and
+/// [onBegin] says what beginning does.
+class FakeKeepCopy extends KeepCopyController {
+  FakeKeepCopy([this.initial = const KeepCopyIdle()]);
+
+  final KeepCopyState initial;
+  final calls = <String>[];
+
+  /// What [begin] does, after it is recorded.
+  void Function(FakeKeepCopy keep)? onBegin;
+
+  @override
+  KeepCopyState build() => initial;
+
+  void become(KeepCopyState next) => state = next;
+
+  @override
+  Future<void> begin() async {
+    calls.add('begin');
+    onBegin?.call(this);
+  }
+
+  @override
+  Future<void> keep({required String name, required String secret}) async =>
+      calls.add('keep:$name:$secret');
+
+  @override
+  Future<void> confirmCodes() async => calls.add('confirmCodes');
+
+  @override
+  Future<void> retry() async => calls.add('retry');
+
+  @override
+  void cancel() {
+    calls.add('cancel');
+    state = const KeepCopyIdle();
+  }
+
+  @override
+  void subscribedAgain() {
+    calls.add('subscribedAgain');
+    state = const KeepCopyIdle();
   }
 }
 

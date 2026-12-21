@@ -109,6 +109,16 @@ const saveCopyAndSignOutLabel = 'Save a copy and sign out';
 
 const cancelLabel = 'Cancel';
 
+/// UC-61 step 1: what keeping the copy leaves off the server. The fixed copy
+/// gives the plural; the singular is listed for the owner's review.
+String keepCopyUnsentText(int count) => count == 1
+    ? "1 change made on this device won't reach the server. It stays on "
+          'this device.'
+    : "$count changes made on this device won't reach the server. They stay "
+          'on this device.';
+
+const keepThisDevicesCopyLabel = "Keep this device's copy";
+
 // ---------------------------------------------------------------------------
 // Text the fixed copy has none for (Task 11), listed for the owner's review.
 
@@ -279,3 +289,45 @@ const closeLabel = 'Close';
 const heldSignInNotGranted =
     "This device's copy was erased, but your sign-in could not be "
     'completed. Sign in again.';
+
+// ---------------------------------------------------------------------------
+// Text the fixed copy has none for (Task 15), listed for the owner's review.
+
+/// UC-61: what keeping the copy does, over the form for its local account.
+const keepCopyExplained =
+    "This device's data becomes a local account, used on this device without "
+    'the server. Choose its name and secret.';
+
+/// UC-61: the copy ended keeping its data, and has no local account yet
+/// (FR-SY-17: an ending interrupted, or an account refused).
+const keepCopyNeedsAccountText =
+    "This device's copy no longer syncs with the server. Create its local "
+    'account to go on using it on this device.';
+
+/// UC-61: the keep under way.
+const keepCopyWorkingText = "Keeping this device's copy…";
+
+/// UC-61: the copy was not kept, and is as it was; the reason follows.
+const keepCopyNotKept = "This device's copy was not kept. It is as it was.";
+
+/// UC-61: requests on their way to the copy did not finish in time (A54).
+const keepCopyBusy =
+    "This device's copy is busy, so it was not kept. Try again in a moment.";
+
+/// UC-61: the data is the local account's, and the sign-in to it did not
+/// happen on its own (the same words as a move down's, UC-53).
+const keepCopySignInText =
+    "Your data is on this device. Sign in to this device's account to use "
+    'it.';
+
+/// UC-61: local mode could not be entered once the copy was handed to its
+/// local account.
+const keepCopyNoLocalMode =
+    "Your data is on this device, but this device can't use local mode now.";
+
+/// The local account's form, as UC-06 words it.
+const accountNameLabel = 'Name';
+const accountSecretLabel = 'Secret';
+const enterAccountName = 'Enter a name for this account.';
+const enterAccountSecret = 'Enter a secret for this account.';
+const createAccountLabel = 'Create account';
