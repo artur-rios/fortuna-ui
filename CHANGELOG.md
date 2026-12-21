@@ -78,9 +78,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   stopping the app at start-up. That also drops a local copy's key, so that copy can then only be discarded.
 - A device whose secure storage can't be used at all (neither read nor reset) no longer stops at start-up: the app goes
   on to sign-in, and the session signed in holds until Fortuna closes, as it now does where the storage can't save the
-  session. The sign-in screen then says the device can't keep the user signed in, and a copy can't be started until
-  Fortuna restarts. A copy's start whose device key can't be read or written fails and can be tried again, instead of
-  staying at its first step.
+  session. Where the storage can't be read, the sign-in screen says the device can't keep the user signed in; either
+  way, a copy can't be started until Fortuna restarts. A copy's start whose device key can't be read or written fails
+  and can be tried again, instead of staying at its first step.
 - Local mode on the web is offered where the server sends the core's module, `core/fortuna_core_bg.wasm`, as a generic
   binary (`application/octet-stream` or `binary/octet-stream`), as a server whose types do not know `.wasm` does, and
   not only as `application/wasm`. The core loads the same way in Chromium, Firefox and WebKit, compiled from its bytes

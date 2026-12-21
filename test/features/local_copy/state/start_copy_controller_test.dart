@@ -68,9 +68,10 @@ class _Keys implements DeviceKeyStore {
   final List<String> events;
   String? value;
 
-  /// The secure storage fails the read, or the write.
+  /// The secure storage fails the read, the write, or the clear.
   bool readFails = false;
   bool writeFails = false;
+  bool clearFails = false;
 
   @override
   Future<String?> read() async {
@@ -87,6 +88,7 @@ class _Keys implements DeviceKeyStore {
 
   @override
   Future<void> clear() async {
+    if (clearFails) throw StateError('secure storage unwritable');
     events.add('key.clear');
     value = null;
   }
@@ -1139,6 +1141,22 @@ void main() {
           "This device already keeps a copy of someone's data.",
         );
         nothingDownloaded(rig);
+      });
+
+      test('GivenTheCoreFilledAfterItsVacancy_WhenStarted_ThenTheCore'
+          'RefusesAndTheKeyIsCleared', () async {
+        final rig = _rig();
+        rig.data.core
+          ..accountExists = false
+          ..vacancyAnswers.add(CoreVacancy.vacant)
+          ..holds = CoreVacancy.leftovers;
+
+        await rig.controller.start();
+
+        expect((rig.state as StartFailed).failure.code, coreNotEmptyCode);
+        expect(rig.data.core.copy, isNull);
+        expect(rig.keys.value, isNull);
+        expect(rig.events, contains('key.clear'));
       });
 
       test(
@@ -2287,6 +2305,25 @@ void main() {
         expect(rig.state, isA<StartDone>());
       });
     }
+
+    test('GivenADeviceKeyStoreWhoseClearThrows_WhenTheDownloadFails_Then'
+        'TheFailureIsShownAndTheStartCanBeTriedAgain', () async {
+      final rig = _rig();
+      rig.data.core.accountExists = false;
+      rig.server.fails = true;
+      rig.keys.clearFails = true;
+
+      await rig.controller.start();
+
+      expect(rig.state, isA<StartFailed>());
+      expect(rig.data.core.starts, isEmpty);
+      expect(rig.data.core.openSessions, 0, reason: 'the session closed');
+
+      rig.server.fails = false;
+      rig.keys.clearFails = false;
+      await rig.controller.start();
+      expect(rig.state, isA<StartDone>());
+    });
   });
 
   group('Starting where the device keeps a copy (UC-60 AF-05)', () {
@@ -2391,6 +2428,32 @@ void main() {
 
         expect(rig.state, const StartBlockedByUnownedData());
       });
+
+      // F5: what only the user's action changes is not re-run by the
+      // automatic start's backoff (A71): the core isn't even opened.
+      for (final (what, StartCopyState shown) in [
+        ('KeptData', const StartKeepsKeptData()),
+        ('UnownedData', const StartBlockedByUnownedData()),
+      ]) {
+        test(
+          'Given${what}Shown_WhenStartIfChosenAgain_ThenNothingRuns',
+          () async {
+            final rig = await chosen(
+              (core) => core.holds = shown is StartKeepsKeptData
+                  ? CoreVacancy.keptData
+                  : CoreVacancy.leftovers,
+            );
+            expect(rig.state, shown);
+            final opens = rig.data.core.opens;
+
+            await rig.controller.startIfChosen();
+
+            expect(rig.state, shown);
+            expect(rig.data.core.opens, opens, reason: 'the core not opened');
+            expect(rig.data.core.starts, isEmpty);
+          },
+        );
+      }
     });
 
     test(

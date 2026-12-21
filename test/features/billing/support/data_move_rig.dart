@@ -323,6 +323,15 @@ class _FakeCoreSession implements LocalCoreSession {
     required PersonalArchive archive,
   }) async {
     core.events.add('core.replicaStart');
+    // As the core does: a start only in a core whose vacancy is vacant. A
+    // refused start takes nothing, so it is not among [FakeCore.starts].
+    if (core.vacancy != CoreVacancy.vacant) {
+      return const Failure(
+        message: 'A local copy starts only in an empty core.',
+        kind: FailureKind.conflict,
+        code: coreNotEmptyCode,
+      );
+    }
     core.starts.add((
       serverAddress: serverAddress,
       subject: subject,

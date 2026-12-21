@@ -504,7 +504,7 @@ graph LR
 | AF-01 | No token is stored | The user is routed to sign-in; no screen holding data is shown first |
 | AF-02 | The API rejects the token | The token is discarded and the user is routed to sign-in |
 | AF-03 | The API is unreachable during verification | The system reports it and offers a retry, and does not admit the user on an unverified token |
-| AF-04 | Secure storage can't be used on this device: it can be neither read nor reset, or a write to it fails | The system goes on to sign-in, never stopping at start-up. It can't keep the session: one signed in holds until the app ends, and the sign-in screen says the user will sign in each time Fortuna starts. No copy is started on the device (UC-55) until Fortuna restarts |
+| AF-04 | Secure storage can't be used on this device: it can be neither read nor reset, or a write to it fails | The system goes on to sign-in, never stopping at start-up. It can't keep the session: one signed in holds, in memory, until the app ends. Where the storage can't be read, the sign-in screen says *This device can't keep you signed in: you'll be asked to sign in each time Fortuna starts.* No copy is started on the device (UC-55) until Fortuna restarts |
 | AF-05 | A stored token names a role the current instance does not recognize | The token is discarded and the user signs in again |
 | AF-06 | The device holds a local copy and the API cannot be reached | The system opens the copy with the device key and admits the subject that holds it to the screens the core answers, verifying the token once the API is reachable (FR-SY-06, UC-57) |
 
@@ -1953,7 +1953,8 @@ offered, and is cleared with the other fields when the screen is left (`FR-SE-17
 
 1. The user opens Settings → This device, which shows *Server only* selected, and chooses *Keep a copy on this
    device*.
-2. The system checks that the device's core holds no data, or data already settled (FR-BL-14, FR-BL-15).
+2. Before anything is downloaded, the system asks the device's core what it holds, and checks that it holds no
+   data, or data already settled (FR-BL-14, FR-BL-15).
 3. The system makes the device key and keeps it in secure storage (FR-SY-04).
 4. The system downloads the account's copy into the core, showing its progress, and takes in the changes made
    since (UC-58).
@@ -1967,6 +1968,10 @@ offered, and is cleared with the other fields when the screen is left (`FR-SE-17
 | AF-02 | The connection is lost, or the download fails, before the copy is complete | The reason; the device stays server only, and the partial copy and the device key are erased |
 | AF-03 | The server does not admit the user, or the instance does not offer local copies, or the platform has no core | *Keep a copy on this device* is not offered |
 | AF-04 | On the web, another tab already holds the core | That tab is the one that can keep the copy (FR-SY-15); this tab says that Fortuna is open elsewhere |
+| AF-05 | The core keeps the data an earlier copy kept as local data | The start stops before anything is downloaded and says *This device keeps the data of an earlier copy. Open it in local mode before keeping a new copy here.* Where the core loads, it offers *Use this device only*, which signs out and leads to the local sign-in, where the local account created adopts the data. That data is never offered for discarding |
+| AF-06 | The core holds a copy this device has no key for, or data no account here can open | The start stops before anything is downloaded and says *This device holds data that no account here can open. Discard it to keep a copy on this device.*, offering *Discard this device's copy* once the user has read its warning (*Changes made on this device that haven't reached the server can't be recovered: they are lost with the copy.*). Once the user confirms, the system checks the core again, trying the device key first, and forgets only such data; then the start goes on from step 3. A core that now holds something else is said as above; a discard that fails says *This device's copy could not be discarded.*, and the discard is offered again |
+| AF-07 | Secure storage was reset in this run (Android), or can't be used (UC-11 AF-04) | The start is refused before the core is opened and says *Restart Fortuna before keeping a copy on this device.*; it is refused until Fortuna restarts |
+| AF-08 | The device key can't be read or written | The start fails before anything is downloaded, says *Restart Fortuna before keeping a copy on this device.*, and can be tried again |
 
 ### UC-56: Return This Device to Server Only
 
@@ -2116,7 +2121,7 @@ offered, and is cleared with the other fields when the screen is left (`FR-SE-17
 | AF-02 | The user chooses *Send them* | The system sends the outbox (UC-58); once nothing is waiting, sign-out continues; conflicts left are offered again as in AF-01 |
 | AF-03 | The user chooses *Save a copy and sign out* | The system saves the whole copy as a personal-data archive where the user chooses, then erases the copy and signs out |
 | AF-04 | Another subject signs in on this device | The copy's subject is signed out first, as in AF-01, without *Send them* (FR-SE-36) |
-| AF-05 | Someone signs in on this device later | Where FR-SY-01 admits them, their copy is downloaded again (UC-55) |
+| AF-05 | Someone signs in on this device later | Where FR-SY-01 admits them, their copy is downloaded again (UC-55), on the same checks: a core holding a local account is left for the user to choose (UC-55 AF-01), and what UC-55 AF-05 to AF-08 stop on stops this start too, before anything is downloaded, and is said in Settings → This device. What only the user's action changes (UC-55 AF-05, AF-06) is not tried again until the user acts on it or dismisses it |
 
 ### UC-61: Keep the Local Copy When the Subscription Ends
 

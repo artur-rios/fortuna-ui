@@ -498,8 +498,8 @@ class StartCopyController extends Notifier<StartCopyState> {
   /// core holds no local account (that one's password is the user's to
   /// give). Anything else the core holds stops the start before anything
   /// is downloaded, as a start the user asks for does, and is shown on the
-  /// device's screen; a discard refused there stays said until the user
-  /// acts.
+  /// device's screen; what only the user changes (data no account here
+  /// opens, or an earlier copy's kept data) stays said until the user acts.
   Future<void> startIfChosen() {
     final running = _choosing;
     if (running != null) return running;
@@ -1072,11 +1072,14 @@ class StartCopyController extends Notifier<StartCopyState> {
   bool get _outcomeShown => _isOutcome(state);
 
   /// Whether an automatic start may run: nothing shown, or an outcome the
-  /// next attempt replaces. Not a discard the user saw refused (M3).
+  /// next attempt replaces. Not what only the user's action changes: data
+  /// no account here opens, its discard refused or not (M3), or the data an
+  /// earlier copy kept. Those wait until the user acts or dismisses them.
   bool get _retryable =>
       state is StartIdle ||
       (_outcomeShown &&
-          state != const StartBlockedByUnownedData(discardFailed: true));
+          state is! StartBlockedByUnownedData &&
+          state is! StartKeepsKeptData);
 
   static bool _isOutcome(StartCopyState state) =>
       state is StartDone ||

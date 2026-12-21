@@ -1,3 +1,3 @@
 # The fortuna-api commit (full sha) or tag the core shipped in the builds is built from.
 # ci/fetch-core.sh reads the first line that is not a comment; native/README.md says when to change it.
-87abcc3da7f3430b2bfebaeb2c04d1a34e70b16e
+eb527acec1f7d77de6d4c968be72f8baa62dd5a7
