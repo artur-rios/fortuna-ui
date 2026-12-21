@@ -140,6 +140,9 @@ class _Access extends LocalCopyAccess {
 class _LostCopy {
   int discards = 0;
 
+  /// What the discard answers.
+  LostCopyDiscard answer = LostCopyDiscard.discarded;
+
   LostCopy bind(Ref ref) => _CountingLostCopy(ref, this);
 }
 
@@ -149,9 +152,9 @@ class _CountingLostCopy extends LostCopy {
   final _LostCopy counter;
 
   @override
-  Future<bool> discard() async {
+  Future<LostCopyDiscard> discard() async {
     counter.discards++;
-    return true;
+    return counter.answer;
   }
 }
 
@@ -707,6 +710,58 @@ void main() {
       await tester.tap(_key('discardLost.confirm'));
       await tester.pumpAndSettle();
       expect(lost.discards, 1);
+    });
+
+    testWidgets('GivenDiscardFails_WhenConfirmed_ThenCopyNotDiscardedSaid '
+        '(A74)', (tester) async {
+      final lost = _LostCopy()..answer = LostCopyDiscard.failed;
+      await _pump(
+        tester,
+        holdsCopy: true,
+        access: const CopyAccessKeyLost(),
+        status: const SyncStatus(SyncPhase.keyLost),
+        lost: lost,
+      );
+      expect(find.text(copyNotDiscarded), findsNothing);
+
+      await tester.tap(_key('discardLost'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('discardLost.confirm'));
+      await tester.pumpAndSettle();
+
+      expect(lost.discards, 1);
+      expect(find.text(copyNotDiscarded), findsOneWidget);
+      expect(_key('discardLost'), findsOneWidget, reason: 'offered again');
+
+      // Tried again and done: the failure is no longer said.
+      lost.answer = LostCopyDiscard.discarded;
+      await tester.tap(_key('discardLost'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('discardLost.confirm'));
+      await tester.pumpAndSettle();
+      expect(find.text(copyNotDiscarded), findsNothing);
+    });
+
+    testWidgets('GivenTheKeyBackBeforeTheDiscard_WhenConfirmed_ThenNothing'
+        'Said (A74)', (tester) async {
+      // The copy opens instead: whatever the access shows a moment later,
+      // the discard's own answer decides what is said.
+      final lost = _LostCopy()..answer = LostCopyDiscard.opened;
+      await _pump(
+        tester,
+        holdsCopy: true,
+        access: const CopyAccessKeyLost(),
+        status: const SyncStatus(SyncPhase.keyLost),
+        lost: lost,
+      );
+
+      await tester.tap(_key('discardLost'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('discardLost.confirm'));
+      await tester.pumpAndSettle();
+
+      expect(lost.discards, 1);
+      expect(find.text(copyNotDiscarded), findsNothing);
     });
 
     testWidgets('GivenTurnOffKeyLost_WhenShown_ThenDiscardAfterWarning', (

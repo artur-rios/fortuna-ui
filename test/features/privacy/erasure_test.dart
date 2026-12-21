@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/bindings/core_library.dart';
 import 'package:fortuna_ui/core/config/app_config.dart';
@@ -55,6 +56,24 @@ class _FailingPreferences extends InMemoryPreferencesStore {
       throw StateError('preferences failed');
 }
 
+/// Sync's lock as it is, saying when work runs under it.
+class _LoggingSync extends SyncController {
+  _LoggingSync(this.log);
+
+  final List<String> log;
+
+  @override
+  Future<T> exclusive<T>(Future<T> Function() work) =>
+      super.exclusive(() async {
+        log.add('lock:in');
+        try {
+          return await work();
+        } finally {
+          log.add('lock:out');
+        }
+      });
+}
+
 ProviderContainer containerWith({
   required FakeErasure erasure,
   FakeConnections? connections,
@@ -62,6 +81,7 @@ ProviderContainer containerWith({
   FakeReplica? replica,
   DeviceKeyStore? keys,
   PreferencesStore? preferences,
+  List<Override> extra = const [],
 }) {
   final container = ProviderContainer(
     overrides: [
@@ -92,6 +112,7 @@ ProviderContainer containerWith({
       connectionRepositoryProvider.overrideWithValue(
         connections ?? FakeConnections(const Success([])),
       ),
+      ...extra,
     ],
   );
   addTearDown(container.dispose);
@@ -236,6 +257,31 @@ void main() {
 
     expect(log, ['end keep:false']);
     expect(container.read(sessionProvider), isA<SignedOut>());
+  });
+
+  test('GivenCopy_WhenAccountErased_ThenTheCopyIsMarkedUnderTheSyncLock '
+      '(A74)', () async {
+    final log = <String>[];
+    final keys = InMemoryDeviceKeyStore();
+    final container = containerWith(
+      erasure: FakeErasure(),
+      copy: true,
+      replica: FakeReplica([]),
+      keys: keys,
+      extra: [syncControllerProvider.overrideWith(() => _LoggingSync(log))],
+    );
+    await keys.write('k1');
+    container.listen(
+      instanceConfigProvider.select((i) => i.localCopy),
+      (_, next) => log.add('marker:${next?.ending?.name ?? 'set'}'),
+    );
+
+    await container.read(erasureControllerProvider.notifier).erase('ERASE');
+
+    // Inside the lock: a cycle or an ending that holds it (and rewrites
+    // the marker) runs wholly before the mark, never across it.
+    expect(log, ['lock:in', 'marker:eraseAccount', 'lock:out']);
+    expect(container.read(erasureControllerProvider), isA<ErasureDone>());
   });
 
   test(

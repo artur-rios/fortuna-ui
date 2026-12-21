@@ -2,13 +2,14 @@
 /// (UC-61, FR-SY-17).
 ///
 /// In order:
-/// 1. The unsent changes (pending and conflicts) are counted and told
-///    ([KeepCopyTold]): they stay in this device's data and never reach the
-///    server. Nothing is dropped yet.
+/// 1. The unsent changes are counted and told ([KeepCopyTold]): the pending
+///    ones stay in this device's data and never reach the server; the
+///    conflicts are told apart, since the end drops them (fortuna-docs #24
+///    Q7). Nothing is dropped yet.
 /// 2. The local account's form is checked, as UC-06 checks it.
 /// 3. Under `SyncController.exclusive` (A15): the marker is marked
 ///    `ending: keep` (A8a), the copy's gate closed and drained (A54), the
-///    unsent changes counted again (the figure told grows if they did), and
+///    unsent changes counted again (the figures follow the recount), and
 ///    `replica.end(keep: true)` asked. It drops the outbox, the conflicts,
 ///    the marker in the core and the key's hash, and keeps the records.
 /// 4. `POST /api/local-accounts` on a plain core `dio` over the main
@@ -76,22 +77,30 @@ final class KeepCopyIdle extends KeepCopyState {
   const KeepCopyIdle();
 }
 
-/// Step 1: [unsent] changes made on this device won't reach the server.
-/// The form for the local account; nothing is dropped yet. [reason] says why
-/// the form was not taken.
+/// Step 1: [unsent] changes made on this device won't reach the server and
+/// stay in its data; [conflicts], changes the server refused, won't be kept
+/// (the end drops them). The form for the local account; nothing is dropped
+/// yet. [reason] says why the form was not taken.
 @immutable
 final class KeepCopyTold extends KeepCopyState {
-  const KeepCopyTold(this.unsent, {this.reason});
+  const KeepCopyTold(this.unsent, {this.conflicts = 0, this.reason});
 
+  /// The pending changes: they stay on this device.
   final int unsent;
+
+  /// The conflicts: dropped by the end (fortuna-docs #24 Q7).
+  final int conflicts;
   final String? reason;
 
   @override
   bool operator ==(Object other) =>
-      other is KeepCopyTold && other.unsent == unsent && other.reason == reason;
+      other is KeepCopyTold &&
+      other.unsent == unsent &&
+      other.conflicts == conflicts &&
+      other.reason == reason;
 
   @override
-  int get hashCode => Object.hash(unsent, reason);
+  int get hashCode => Object.hash(unsent, conflicts, reason);
 }
 
 /// The copy ended keeping its records, and has no local account yet:
@@ -221,15 +230,20 @@ class KeepCopyController extends Notifier<KeepCopyState> {
   bool _cancelled = false;
 
   int _unsent = 0;
+  int _conflicts = 0;
 
   /// The local account's name and secret, from its creation to the local
   /// sign-in; held in memory only.
   String? _name;
   String? _secret;
 
-  /// The unsent changes told: grown when a recount right before the end
-  /// found more (A15). They stay in this device's data.
+  /// The unsent changes told, as the recount right before the end found
+  /// them (A15). They stay in this device's data.
   int get unsent => _unsent;
+
+  /// The conflicts told, recounted as [unsent] is: the end drops them, so
+  /// they are not kept (fortuna-docs #24 Q7).
+  int get conflicts => _conflicts;
 
   @override
   KeepCopyState build() {
@@ -277,8 +291,9 @@ class KeepCopyController extends Notifier<KeepCopyState> {
       }
       switch (counted) {
         case Success(:final value):
-          _unsent = value.pending + value.conflicts;
-          state = KeepCopyTold(_unsent);
+          _unsent = value.pending;
+          _conflicts = value.conflicts;
+          state = KeepCopyTold(_unsent, conflicts: _conflicts);
         case Failure():
           state = KeepCopyFailed(_notKept(counted));
       }
@@ -300,7 +315,11 @@ class KeepCopyController extends Notifier<KeepCopyState> {
         : null;
     if (invalid != null) {
       state = asked is KeepCopyTold
-          ? KeepCopyTold(asked.unsent, reason: invalid)
+          ? KeepCopyTold(
+              asked.unsent,
+              conflicts: asked.conflicts,
+              reason: invalid,
+            )
           : KeepCopyNeedsAccount(reason: invalid);
       return;
     }
@@ -366,6 +385,7 @@ class KeepCopyController extends Notifier<KeepCopyState> {
     if (_busy || _stage != _Stage.before) return;
     _stage = _Stage.ended;
     _unsent = 0;
+    _conflicts = 0;
     // Working until the core says: no form shows before it is known.
     state = const KeepCopyWorking();
     _busy = true;
@@ -387,6 +407,7 @@ class KeepCopyController extends Notifier<KeepCopyState> {
     if (_busy || _stage != _Stage.before) return;
     _stage = _Stage.created;
     _unsent = 0;
+    _conflicts = 0;
     await _finish();
   }
 
@@ -595,8 +616,11 @@ class KeepCopyController extends Notifier<KeepCopyState> {
       final again = await replica.state();
       switch (again) {
         case Success(:final value):
-          final now = value.pending + value.conflicts;
-          if (now > _unsent) _unsent = now;
+          // Under the lock, with the gate drained: what the end acts on.
+          // A write since the user was told is counted, and a change the
+          // server refused meanwhile moves to the conflicts.
+          _unsent = value.pending;
+          _conflicts = value.conflicts;
         // The core holds no copy: an end already ran.
         case Failure(:final code) when code == notAReplicaCode:
           ended = true;
@@ -774,6 +798,7 @@ class KeepCopyController extends Notifier<KeepCopyState> {
       if (!ref.mounted) return;
       _stage = _Stage.before;
       _unsent = 0;
+      _conflicts = 0;
       _name = null;
       _secret = null;
       state = signedIn

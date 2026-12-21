@@ -149,14 +149,15 @@ class TurnOffController extends Notifier<TurnOffState> {
 
   /// A69: the copy whose key is lost is discarded (its marker and key; the
   /// user was warned that what wasn't sent is lost), and the device works
-  /// on the server only.
+  /// on the server only. A copy that opens instead (its key back, A74) is
+  /// kept, and the choice is free again: turning off then sends it first.
   Future<void> discardLostCopy() async {
     if (state is! TurnOffKeyLost) return;
     state = const TurnOffSending();
-    var discarded = false;
+    var outcome = LostCopyDiscard.failed;
     try {
-      discarded = await ref.read(lostCopyProvider).discard();
-      if (discarded && ref.mounted) {
+      outcome = await ref.read(lostCopyProvider).discard();
+      if (outcome == LostCopyDiscard.discarded && ref.mounted) {
         await ref
             .read(deviceModeProvider.notifier)
             .choose(DeviceMode.serverOnly);
@@ -165,9 +166,11 @@ class TurnOffController extends Notifier<TurnOffState> {
       _report(error, stack);
     }
     if (!ref.mounted) return;
-    state = discarded
-        ? const TurnOffDone()
-        : const TurnOffFailed(copyNotDiscarded);
+    state = switch (outcome) {
+      LostCopyDiscard.discarded => const TurnOffDone(),
+      LostCopyDiscard.opened => const TurnOffIdle(),
+      LostCopyDiscard.failed => const TurnOffFailed(copyNotDiscarded),
+    };
   }
 
   /// Leaves an outcome; with conflicts, it is *Keep the copy*.

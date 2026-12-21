@@ -75,6 +75,9 @@ class _Core implements CoreDispatcher {
   /// Whether new recovery codes fail to be made.
   bool regenerateFails = false;
 
+  /// Whether the copy's open fails for a reason of the core's own (500).
+  bool openFails = false;
+
   /// Whether the core holds a local account, and its secret.
   bool accountExists = false;
   String? name;
@@ -98,6 +101,12 @@ class _Core implements CoreDispatcher {
     switch (symbol) {
       case 'fortuna_replica_open':
         log.add('open');
+        if (openFails) {
+          return CoreResponse(
+            status: 500,
+            body: _envelope(null, errors: ['The core failed.']),
+          );
+        }
         final sent =
             ((jsonDecode(requestJson) as Map<String, Object?>)['body']
                 as Map<String, Object?>?)?['deviceKey'];
@@ -326,13 +335,16 @@ class _Replica extends FakeReplica {
   bool unreadableAfterThrow = false;
 
   @override
-  Future<Result<void>> end({required bool keep}) async {
+  Future<Result<void>> end({
+    required bool keep,
+    bool discardPending = false,
+  }) async {
     if (throwBeforeEnding) {
       throwBeforeEnding = false;
       if (unreadableAfterThrow) stateReadable = false;
       throw StateError('the core stopped');
     }
-    final answer = await super.end(keep: keep);
+    final answer = await super.end(keep: keep, discardPending: discardPending);
     if (answer is Success) core.replica = false;
     if (throwAfterEnding) {
       throwAfterEnding = false;
@@ -602,11 +614,11 @@ void main() {
       await rig.controller.begin();
 
       expect(rig.state, isA<KeepCopyTold>());
-      expect(
-        (rig.state as KeepCopyTold).unsent,
-        3,
-        reason: 'pending and conflicts alike never reach the server',
-      );
+      final told = rig.state as KeepCopyTold;
+      // fortuna-docs #24 Q7: the pending changes stay in this device's
+      // data; end(keep: true) drops the conflicts, so they are told apart.
+      expect(told.unsent, 2, reason: 'the pending changes only');
+      expect(told.conflicts, 1, reason: 'the conflicts, told on their own');
       expect(rig.log, ['state'], reason: 'only counted: nothing dropped');
       expect(rig.replica.ends, isEmpty);
       expect(rig.instance.localCopy, _marker, reason: 'no ending marked yet');
@@ -719,6 +731,57 @@ void main() {
 
       expect(rig.controller.unsent, 2, reason: 'recounted right before end');
       expect(rig.replica.ends, [true]);
+    });
+
+    test('GivenPendingChangeRefusedAfterTold_WhenKept_ThenItMovesToThe'
+        'Conflicts (fortuna-docs #24 Q7)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.replica
+        ..write()
+        ..write();
+      await rig.controller.begin();
+      expect((rig.state as KeepCopyTold).unsent, 2);
+
+      // A cycle before the keep: the server refused one of the two.
+      final refused = rig.replica.pending.removeLast();
+      rig.replica.conflictList.add(
+        FakeConflict(
+          entry: refused,
+          status: 409,
+          code: 'x',
+          message: 'refused',
+          dependsOn: null,
+        ),
+      );
+      await rig.controller.keep(name: 'Ana', secret: 's3cret');
+
+      expect(rig.controller.unsent, 1, reason: 'the one still pending');
+      expect(rig.controller.conflicts, 1, reason: 'the one refused');
+    });
+
+    test('GivenConflictAfterTold_WhenKept_ThenConflictsToldUpdated '
+        '(A15, fortuna-docs #24 Q7)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.replica.write();
+      await rig.controller.begin();
+      expect((rig.state as KeepCopyTold).conflicts, 0);
+
+      rig.replica.conflictList.add(
+        FakeConflict(
+          entry: rig.replica.write(),
+          status: 409,
+          code: 'x',
+          message: 'refused',
+          dependsOn: null,
+        ),
+      );
+      rig.replica.pending.removeLast();
+      await rig.controller.keep(name: 'Ana', secret: 's3cret');
+
+      expect(rig.controller.unsent, 1, reason: 'the pending change only');
+      expect(rig.controller.conflicts, 1, reason: 'recounted right before end');
     });
 
     test('GivenEndRefused_WhenKept_ThenFailedAndCopyAsItWas (UC-61)', () async {
@@ -1732,13 +1795,67 @@ void main() {
 
       final discarded = await rig.container.read(lostCopyProvider).discard();
 
-      expect(discarded, isTrue);
+      expect(discarded, LostCopyDiscard.discarded);
       expect(rig.instance.localCopy, isNull);
       expect(rig.device.keys.value, isNull);
       expect(rig.accessState, isA<CopyAccessNone>());
       expect(rig.replica.ends, isEmpty, reason: "the copy can't be opened");
       expect(await rig.deviceMode, DeviceMode.keepCopy);
     });
+
+    test('GivenKeyLost_WhenDiscarded_ThenCoreForgetsBeforeMarkerAndKeyGo '
+        '(A69)', () async {
+      final rig = await started(null, pending: 1);
+      rig.device.keys.value = null;
+      rig.access.reset();
+      await rig.access.open();
+
+      await rig.container.read(lostCopyProvider).discard();
+
+      expect(rig.replica.forgets, 1);
+      final log = rig.replica.log;
+      expect(log, contains('forget'));
+      expect(log.indexOf('forget'), lessThan(log.indexOf('marker:none')));
+    });
+
+    test('GivenCoreHoldsNoCopy_WhenDiscarded_ThenNotAReplicaCountsAsDone '
+        '(A69)', () async {
+      final rig = await started(null, pending: 1);
+      rig.device.keys.value = null;
+      rig.access.reset();
+      await rig.access.open();
+      rig.replica.forgetFailure = const Failure(
+        message: 'Not a replica.',
+        kind: FailureKind.conflict,
+        code: 'not-a-replica',
+      );
+
+      final discarded = await rig.container.read(lostCopyProvider).discard();
+
+      expect(discarded, LostCopyDiscard.discarded);
+      expect(rig.instance.localCopy, isNull);
+      expect(rig.device.keys.value, isNull);
+    });
+
+    test(
+      'GivenForgetRefused_WhenDiscarded_ThenMarkerAndKeyKept (A69)',
+      () async {
+        final rig = await started(null, pending: 1);
+        rig.device.keys.value = null;
+        rig.access.reset();
+        await rig.access.open();
+        rig.replica.forgetFailure = const Failure(
+          message: 'This core is busy.',
+          kind: FailureKind.conflict,
+          code: 'core-not-empty',
+        );
+
+        final discarded = await rig.container.read(lostCopyProvider).discard();
+
+        expect(discarded, LostCopyDiscard.failed);
+        expect(rig.instance.localCopy, _marker, reason: 'still offered again');
+      },
+    );
 
     test(
       'GivenCopyOpens_WhenDiscardAsked_ThenNothingDropped (C2, A69)',
@@ -1747,11 +1864,66 @@ void main() {
 
         final discarded = await rig.container.read(lostCopyProvider).discard();
 
-        expect(discarded, isFalse);
+        expect(discarded, LostCopyDiscard.opened);
         expect(rig.instance.localCopy, _marker);
         expect(rig.device.keys.value, 'k1');
       },
     );
+
+    test('GivenStoredKeyTheCoreRefuses_WhenStarted_ThenKeyLostAndDiscard'
+        'DropsIt (A74)', () async {
+      // A partial desktop restore: the core came back without its key.
+      final rig = await started(null, pending: 1);
+      rig.device.keys.value = 'another-key';
+      rig.access.reset();
+      await rig.access.open();
+
+      expect(rig.accessState, isA<CopyAccessKeyLost>());
+      expect(rig.container.read(lostCopyProvider).keyLost, isTrue);
+
+      final discarded = await rig.container.read(lostCopyProvider).discard();
+
+      expect(discarded, LostCopyDiscard.discarded);
+      expect(rig.instance.localCopy, isNull);
+      expect(rig.device.keys.value, isNull);
+    });
+
+    test('GivenKeyLost_WhenTheKeyIsBackBeforeTheDiscard_ThenNothingDropped'
+        'AndTheCopyOpens (A74)', () async {
+      final rig = await started(null, pending: 1);
+      rig.device.keys.value = null;
+      rig.access.reset();
+      await rig.access.open();
+      expect(rig.accessState, isA<CopyAccessKeyLost>());
+      // Restored, or written back, while the discard was being asked.
+      rig.device.keys.value = 'k1';
+
+      final discarded = await rig.container.read(lostCopyProvider).discard();
+
+      expect(discarded, LostCopyDiscard.opened);
+      expect(rig.replica.forgets, 0);
+      expect(rig.container.read(syncControllerProvider.notifier).held, isFalse);
+      expect(rig.instance.localCopy, _marker);
+      expect(rig.device.keys.value, 'k1');
+      expect(rig.accessState, isA<CopyAccessOpen>());
+    });
+
+    test('GivenKeyLostEndingEraseAccount_WhenTheKeyIsBackBeforeTheDiscard_'
+        'ThenTheCopyIsErasedAndSignedOut (A68, A74)', () async {
+      final rig = await started(LocalCopyEnding.eraseAccount);
+      rig.device.keys.value = null;
+      rig.access.reset();
+      await rig.access.open();
+      rig.device.keys.value = 'k1';
+
+      await rig.resolver.resolve();
+
+      expect(rig.replica.forgets, 0, reason: 'the copy opens: it is erased');
+      expect(rig.instance.localCopy, isNull);
+      final session = rig.container.read(sessionProvider);
+      expect(session, isA<SignedOut>());
+      expect((session as SignedOut).reason, accountErasedText);
+    });
 
     test('GivenKeyLostEndingEraseAccount_WhenStarted_ThenDroppedAndSigned'
         'Out (C1, C2, A68, A69)', () async {
@@ -1766,7 +1938,67 @@ void main() {
       expect(rig.accessState, isA<CopyAccessNone>());
       final session = rig.container.read(sessionProvider);
       expect(session, isA<SignedOut>());
-      expect((session as SignedOut).reason, accountErasedKeyLostText);
+      expect((session as SignedOut).reason, accountErasedText);
+    });
+
+    test('GivenKeyLostEndingEraseAccount_WhenForgetRefused_ThenSignedOut'
+        'CopyNotYetAndEndingKept (A68, A69)', () async {
+      final rig = await started(LocalCopyEnding.eraseAccount);
+      rig.device.keys.value = null;
+      rig.access.reset();
+      await rig.access.open();
+      rig.replica.forgetFailure = const Failure(
+        message: 'This core is busy.',
+        kind: FailureKind.conflict,
+        code: 'core-not-empty',
+      );
+
+      await rig.resolver.resolve();
+
+      expect(rig.instance.localCopy?.ending, LocalCopyEnding.eraseAccount);
+      final session = rig.container.read(sessionProvider);
+      expect(session, isA<SignedOut>());
+      expect((session as SignedOut).reason, accountErasedCopyNotYet);
+    });
+
+    test('GivenKeyLost_WhenForgetRefused_ThenStillKeyLostAndOfferedAgain '
+        '(A69)', () async {
+      final rig = await started(null, pending: 1);
+      rig.device.keys.value = null;
+      rig.access.reset();
+      await rig.access.open();
+      rig.replica.forgetFailure = const Failure(
+        message: 'This core is busy.',
+        kind: FailureKind.conflict,
+        code: 'core-not-empty',
+      );
+
+      await rig.container.read(lostCopyProvider).discard();
+
+      expect(rig.accessState, isA<CopyAccessKeyLost>());
+      expect(rig.container.read(lostCopyProvider).keyLost, isTrue);
+    });
+
+    test('GivenKeyLost_WhenTheReopenUnderTheLockFails_ThenFailedAndStill'
+        'KeyLost (A69, A74)', () async {
+      final rig = await started(null, pending: 1);
+      rig.device.keys.value = null;
+      rig.access.reset();
+      await rig.access.open();
+      rig.device.core.openFails = true;
+
+      final discarded = await rig.container.read(lostCopyProvider).discard();
+
+      expect(discarded, LostCopyDiscard.failed);
+      expect(rig.replica.forgets, 0);
+      expect(rig.instance.localCopy, _marker);
+      expect(rig.accessState, isA<CopyAccessKeyLost>());
+      expect(rig.container.read(lostCopyProvider).keyLost, isTrue);
+      expect(
+        rig.container.read(syncControllerProvider.notifier).held,
+        isFalse,
+        reason: 'a cycle tries the open again',
+      );
     });
   });
 }

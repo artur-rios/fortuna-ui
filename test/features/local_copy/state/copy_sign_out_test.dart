@@ -75,12 +75,18 @@ class _Cycle implements SyncCycle {
   }
 }
 
-/// The copy's access: opens at once.
+/// The copy's access: opens at once, unless its key is lost.
 class _Access extends LocalCopyAccess {
   int resets = 0;
 
+  /// The lost key is back: the next open opens the copy (A74).
+  bool keyBack = false;
+
   @override
   Future<void> open() async {
+    // A lost key stays lost: it isn't back when asked again (A74), unless
+    // the test puts it back.
+    if (state is CopyAccessKeyLost && !keyBack) return;
     state = CopyAccessOpen(token: 'core-token', expiresAt: DateTime.utc(2027));
   }
 
@@ -411,7 +417,56 @@ void main() {
       expect(rig.container.read(instanceConfigProvider).localCopy, isNull);
       expect(rig.keys.value, isNull);
       expect(rig.replica.ends, isEmpty);
+      expect(rig.replica.forgets, 1);
       expect(rig.session, isA<SignedOut>());
+    });
+
+    test('GivenKeyLost_WhenTheKeyIsBackBeforeTheDiscard_ThenTheSignOut'
+        'StartsOver (A74)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.access.set(const CopyAccessKeyLost());
+      await rig.controller.begin();
+      rig.access.keyBack = true;
+      rig.deviceWrite();
+
+      await rig.controller.discardLostAndSignOut();
+
+      expect(rig.state, isA<CopySignOutAsk>(), reason: 'asked, as it opens');
+      expect((rig.state as CopySignOutAsk).unsent, 1);
+      expect(rig.replica.forgets, 0);
+      expect(rig.container.read(instanceConfigProvider).localCopy, _marker);
+      expect(rig.session, isA<SignedIn>());
+    });
+
+    test('GivenKeyLost_WhenTheDiscardFails_ThenNotDiscardedAndStillKeyLost '
+        '(A69)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.access.set(const CopyAccessKeyLost());
+      await rig.controller.begin();
+      rig.replica.forgetFailure = const Failure(
+        message: 'This core is busy.',
+        kind: FailureKind.conflict,
+        code: 'core-not-empty',
+      );
+
+      await rig.controller.discardLostAndSignOut();
+
+      expect(
+        rig.state,
+        isA<CopySignOutFailed>().having(
+          (s) => s.reason,
+          'reason',
+          copyNotDiscarded,
+        ),
+      );
+      expect(
+        rig.container.read(localCopyAccessProvider),
+        isA<CopyAccessKeyLost>(),
+      );
+      expect(rig.container.read(instanceConfigProvider).localCopy, _marker);
+      expect(rig.session, isA<SignedIn>());
     });
   });
 
@@ -947,6 +1002,43 @@ void main() {
       expect((rig.state as CopySignOutAsk).unsent, 1);
       await rig.expectCopyKept();
       expect(rig.session, isA<SignedIn>());
+    });
+
+    test('GivenWriteInAnotherTab_WhenSaving_ThenAskedAgainByTheTail '
+        '(UC-60 AF-03, A56, A57)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.deviceWrite();
+      await rig.controller.begin();
+      // Another tab's write is never signalled here: one change reached the
+      // server and one was made, the count stays 1, and only the outbox's
+      // tail has moved.
+      rig.exportCore.onExport = () => scheduleMicrotask(() {
+        rig.replica.pending.removeAt(0);
+        rig.replica.write();
+      });
+
+      await rig.controller.saveAndSignOut();
+
+      final asked = rig.state as CopySignOutAsk;
+      expect(asked.unsent, 1);
+      expect(asked.reason, changedSinceAsked);
+      await rig.expectCopyKept();
+      expect(rig.session, isA<SignedIn>());
+    });
+
+    test('GivenConfirmedLoss_WhenErased_ThenEndedDiscardingPending '
+        '(UC-60 AF-03, A57)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.deviceWrite();
+      await rig.controller.begin();
+
+      await rig.controller.saveAndSignOut();
+
+      await rig.expectCopyErased();
+      expect(rig.replica.ends, [false]);
+      expect(rig.replica.discards, [true]);
     });
 
     test('GivenChangeSentAfterTheQuestion_WhenSaving_ThenErased '

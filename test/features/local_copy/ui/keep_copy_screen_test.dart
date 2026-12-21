@@ -12,8 +12,15 @@ import '../support/fake_controllers.dart';
 Finder _key(String key) => find.byKey(Key(key));
 
 /// The overlay where the app puts it: above the router, over every screen.
-Future<FakeKeepCopy> _pump(WidgetTester tester, KeepCopyState state) async {
-  final keep = FakeKeepCopy(state);
+Future<FakeKeepCopy> _pump(
+  WidgetTester tester,
+  KeepCopyState state, {
+  int unsent = 0,
+  int conflicts = 0,
+}) async {
+  final keep = FakeKeepCopy(state)
+    ..unsent = unsent
+    ..conflicts = conflicts;
   await tester.pumpWidget(
     ProviderScope(
       overrides: [keepCopyControllerProvider.overrideWith(() => keep)],
@@ -60,6 +67,56 @@ void main() {
         findsOneWidget,
       );
       expect(_key('localCopy.keep.cancel'), findsOneWidget);
+    });
+
+    testWidgets('GivenConflicts_WhenTold_ThenSaidApartAsNotKept (fortuna-docs '
+        '#24 Q7)', (tester) async {
+      await _pump(tester, const KeepCopyTold(2, conflicts: 1));
+
+      expect(
+        find.text(
+          "2 changes made on this device won't reach the server. They stay "
+          'on this device.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text("1 change the server refused won't be kept."),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('GivenOnlyConflicts_WhenTold_ThenNothingSaidToStay '
+        '(fortuna-docs #24 Q7)', (tester) async {
+      await _pump(tester, const KeepCopyTold(0, conflicts: 3));
+
+      expect(find.textContaining('stay'), findsNothing);
+      expect(
+        find.text("3 changes the server refused won't be kept."),
+        findsOneWidget,
+      );
+      expect(find.text(keepCopyExplained), findsOneWidget);
+    });
+
+    testWidgets('GivenCopyEndedWithConflicts_WhenTheAccountIsAsked_ThenThey'
+        'AreSaidNotKept (fortuna-docs #24 Q7)', (tester) async {
+      await _pump(tester, const KeepCopyNeedsAccount(), conflicts: 1);
+
+      expect(
+        find.text("1 change the server refused wasn't kept."),
+        findsOneWidget,
+      );
+      expect(find.textContaining("won't be kept"), findsNothing);
+    });
+
+    testWidgets('GivenCopyEndedWithConflicts_WhenTheAccountIsAsked_ThenThe'
+        'PluralIsSaid (fortuna-docs #24 Q7)', (tester) async {
+      await _pump(tester, const KeepCopyNeedsAccount(), conflicts: 2);
+
+      expect(
+        find.text("2 changes the server refused weren't kept."),
+        findsOneWidget,
+      );
     });
 
     testWidgets('GivenNothingUnsent_WhenTold_ThenNoUnsentText (UC-61 step 1)', (

@@ -14,6 +14,13 @@ const signInHeldByCopy =
     "This device keeps another account's copy. Your sign-in is held until "
     'you choose what happens to that copy.';
 
+/// A74: what a tab is told when it was signed out because another tab of
+/// this browser took a copy of another account's data, which this tab's
+/// account can't use.
+const signedOutForAnotherCopy =
+    "Another tab took a copy of another account's data on this device, so "
+    'you were signed out here.';
+
 /// A fresh copy that failed after the old copy was cleared. Only taken with
 /// an empty outbox, so every change made on the device had reached the
 /// server.
@@ -109,13 +116,28 @@ const saveCopyAndSignOutLabel = 'Save a copy and sign out';
 
 const cancelLabel = 'Cancel';
 
-/// UC-61 step 1: what keeping the copy leaves off the server. The fixed copy
-/// gives the plural; the singular is listed for the owner's review.
+/// UC-61 step 1: what keeping the copy leaves off the server, the changes
+/// waiting to be sent only (never the conflicts, which aren't kept). The
+/// fixed copy gives the plural; the singular is listed for the owner's
+/// review.
 String keepCopyUnsentText(int count) => count == 1
     ? "1 change made on this device won't reach the server. It stays on "
           'this device.'
     : "$count changes made on this device won't reach the server. They stay "
           'on this device.';
+
+/// UC-61 step 1 (fortuna-docs #24 Q7): the conflicts, told apart from the
+/// changes that stay. Keeping the copy ends it with `keep: true`, which
+/// drops them, so they don't stay on this device.
+String keepCopyConflictsDroppedText(int count) => count == 1
+    ? "1 change the server refused won't be kept."
+    : "$count changes the server refused won't be kept.";
+
+/// UC-61: the same, once the copy ended and dropped them (the local
+/// account still to be made).
+String keepCopyConflictsNotKeptText(int count) => count == 1
+    ? "1 change the server refused wasn't kept."
+    : "$count changes the server refused weren't kept.";
 
 const keepThisDevicesCopyLabel = "Keep this device's copy";
 
@@ -215,6 +237,12 @@ const noConflictsText = 'No conflicts.';
 
 /// When a refused change was made on the device.
 String conflictMadeText(String date) => 'Made $date';
+
+/// A dependant's reason once the change it depended on has left the list,
+/// redone or discarded (M7): nothing holds it back any more.
+const dependedOnChangeGoneText =
+    'The change this one depended on has left this list: Redo sends this '
+    'one again.';
 
 /// Discard's question (UC-59 AF-03).
 const discardQuestionTitle = 'Discard this change?';
@@ -399,12 +427,6 @@ const eraseOutcomeUnknown =
 // Text the fixed copy has none for (final fix wave), listed for the owner's
 // review.
 
-/// A69: the account was erased, and this device's copy of it could not be
-/// opened to erase it: its key is gone.
-const accountErasedKeyLostText =
-    "Your account was erased. This device's copy of it can't be opened any "
-    'more, because its key is gone, so it could not be erased.';
-
 /// A69: the core holds this device's copy, and the key that opens it is no
 /// longer on this device (a backup restored without it).
 const copyKeyLostText =
@@ -420,14 +442,8 @@ const discardLostCopyWarning =
     "Changes made on this device that haven't reached the server can't be "
     'recovered: they are lost with the copy.';
 
-/// A69: a start refused because the core still holds a copy that can no
-/// longer be opened (`core-not-empty` after a discard).
-const coreHoldsLostCopyText =
-    'This device still holds an earlier copy that can no longer be opened, '
-    "so a new copy can't be taken here yet. This device works on the server "
-    'only.';
-
-/// A69: discarding the copy whose key is lost failed (storage).
+/// A69: discarding the copy whose key is lost failed (the core refused,
+/// its open failed, or storage did).
 const copyNotDiscarded = "This device's copy could not be discarded.";
 
 /// Dismisses an outcome shown (M7).

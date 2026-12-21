@@ -7,6 +7,9 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:meta/meta.dart';
+
+import 'secure_storage_options.dart';
 
 /// Reads and writes the key that opens this device's local copy.
 abstract interface class DeviceKeyStore {
@@ -21,13 +24,24 @@ abstract interface class DeviceKeyStore {
 }
 
 /// The platform-backed implementation.
+///
+/// On Android a read that fails never wipes the key (A74): the storage is
+/// the app's shared one ([appSecureStorage]), which never resets on an
+/// error, and the key is all that opens the copy (A69). A read that throws
+/// is a key the core is still asked about (`LocalCopyAccess`), and it may
+/// read again later. The option is Android's only: no other platform resets
+/// on an error.
 class SecureDeviceKeyStore implements DeviceKeyStore {
   SecureDeviceKeyStore([FlutterSecureStorage? storage])
-    : _storage = storage ?? const FlutterSecureStorage();
+    : _storage = storage ?? appSecureStorage;
 
   static const _key = 'fortuna.localCopy.deviceKey';
 
   final FlutterSecureStorage _storage;
+
+  /// The storage in use, for tests to read its options.
+  @visibleForTesting
+  FlutterSecureStorage get storage => _storage;
 
   @override
   Future<String?> read() => _storage.read(key: _key);

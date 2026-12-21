@@ -26,8 +26,10 @@
 ///
 /// A key missing or unreadable still asks the core (A69): a core with no
 /// copy is the end done, as above. A core that holds the copy and refuses
-/// the throwaway key is [CopyAccessKeyLost]: the copy is left for the user
-/// to discard, except an erased account's, which is dropped at once.
+/// the key, the throwaway or a stored one (A74), is [CopyAccessKeyLost]: the
+/// copy is left for the user to discard, except an erased account's, which
+/// is discarded at once (or erased, where its key is back before the
+/// discard; or left for the next start, where the discard fails).
 ///
 /// Routing lives here, in the feature, not in the core's access, which knows
 /// nothing of features.
@@ -72,11 +74,21 @@ class CopyEndingResolver {
         case CopyAccessOpen():
           await _stillOpens(marker);
         // A68, A69: the erased account's copy whose key is gone can't be
-        // erased: it is dropped, and the session ended.
+        // erased: it is discarded (the core forgets it), and the session
+        // ended. One not discarded keeps `ending: eraseAccount`, so the
+        // next start tries again.
         case CopyAccessKeyLost()
             when marker.ending == LocalCopyEnding.eraseAccount:
-          await _ref.read(lostCopyProvider).discard();
-          await _endErasedSession(marker, accountErasedKeyLostText);
+          switch (await _ref.read(lostCopyProvider).discard()) {
+            case LostCopyDiscard.discarded:
+              await _endErasedSession(marker, accountErasedText);
+            // A74: the key came back before the discard, so the copy opens
+            // and is erased as one that opens.
+            case LostCopyDiscard.opened:
+              await _stillOpens(marker);
+            case LostCopyDiscard.failed:
+              await _endErasedSession(marker, accountErasedCopyNotYet);
+          }
         // A68: the account is gone, so its session ends even where the
         // copy can't be reached; the ending stays for the next start.
         case _ when marker.ending == LocalCopyEnding.eraseAccount:

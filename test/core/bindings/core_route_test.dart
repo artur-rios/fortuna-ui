@@ -210,6 +210,17 @@ void main() {
       expect(resolved!.symbol, 'fortuna_replica_conflict_refused');
     });
 
+    test('GivenConflictSettlePath_WhenResolved_ThenConflictSettleSymbol', () {
+      final resolved = resolveCoreRoute(
+        'POST',
+        '/api/replica/conflicts/c1/settle',
+        routes: allCoreRoutes,
+      );
+
+      expect(resolved!.symbol, 'fortuna_replica_conflict_settle');
+      expect(resolved.values, {'id': 'c1'});
+    });
+
     test('GivenMissingAttachments_WhenResolved_ThenMissingSymbol', () {
       final resolved = resolveCoreRoute(
         'GET',
@@ -228,12 +239,12 @@ void main() {
     });
 
     test('GivenVendoredHeader_WhenReplicaRoutesRead_'
-        'ThenFourteenSymbolsDeclaredAndNoneGenerated', () {
+        'ThenSixteenSymbolsDeclaredAndNoneGenerated', () {
       final header = File('native/include/fortuna_core.h').readAsStringSync();
       final symbols = replicaRoutes.map((route) => route.symbol).toList();
 
-      expect(symbols, hasLength(14));
-      expect(symbols.toSet(), hasLength(14));
+      expect(symbols, hasLength(16));
+      expect(symbols.toSet(), hasLength(16));
       final generated = coreRoutes.map((route) => route.symbol).toSet();
       for (final symbol in symbols) {
         expect(header, contains(RegExp('int $symbol\\(')), reason: symbol);

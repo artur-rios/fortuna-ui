@@ -191,6 +191,27 @@ void main() {
       expect(find.text('depends on a refused change'), findsOneWidget);
     });
 
+    testWidgets('GivenDependantWhoseChangeLeftTheList_WhenListed_ThenSaid'
+        'AndRedoOffered (M7)', (tester) async {
+      // The change it depended on (sequence 1) was redone or discarded.
+      final transaction = _conflict(
+        _entry(2, method: 'POST', route: '/api/transactions'),
+        message: 'depends on a refused change',
+        dependsOn: 1,
+      );
+      await _pump(tester, conflicts: [transaction]);
+
+      expect(find.text('depends on a refused change'), findsNothing);
+      expect(
+        find.text(
+          'The change this one depended on has left this list: Redo sends '
+          'this one again.',
+        ),
+        findsOneWidget,
+      );
+      expect(_button(tester, 'redo.${transaction.id}').onPressed, isNotNull);
+    });
+
     testWidgets('GivenNoConflicts_WhenShown_ThenSaysSo', (tester) async {
       await _pump(tester);
 

@@ -209,6 +209,19 @@ class SyncController extends Notifier<SyncStatus> {
   Future<T> exclusive<T>(Future<T> Function() work) =>
       _exclusively(work, hold: true);
 
+  /// Runs [work] alone, as [exclusive] does, without holding the copy
+  /// afterwards: for work that writes to a copy that stays open, which a
+  /// cycle must not interleave with (a Redo's conflict settle), and that
+  /// ends no copy. The same rules hold: [work] must never wait on
+  /// [exclusive], [serially] or [sendNow].
+  Future<T> serially<T>(Future<T> Function() work) =>
+      _exclusively(work, hold: false);
+
+  /// Whether exclusive work left the copy held: no cycle starts until it
+  /// is opened again or reset.
+  @visibleForTesting
+  bool get held => _held;
+
   // ---------------------------------------------------------------------
 
   Future<T> _exclusively<T>(

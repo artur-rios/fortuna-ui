@@ -13,12 +13,16 @@ import '../support/replica_rig.dart';
 
 String _id(int n) => '00000000-0000-4000-8000-${n.toString().padLeft(12, '0')}';
 
-SyncCycle _cycle(ReplicaRig rig, {Future<bool> Function()? storageLeft}) =>
-    SyncCycle(
-      replica: rig.replica,
-      server: rig.server,
-      storageLeft: storageLeft ?? () async => true,
-    );
+SyncCycle _cycle(
+  ReplicaRig rig, {
+  Future<bool> Function()? storageLeft,
+  List<String>? logs,
+}) => SyncCycle(
+  replica: rig.replica,
+  server: rig.server,
+  storageLeft: storageLeft ?? () async => true,
+  log: logs?.add,
+);
 
 TypeMatcher<CycleDone> _done({int pending = 0, int conflicts = 0}) =>
     isA<CycleDone>()
@@ -466,6 +470,59 @@ void main() {
       expect(rig.replica.cursor, 'c0');
     });
 
+    test('GivenRangeAnswerWithMoreThan200UnnamedIds_WhenSettled_ThenTheyAreReadInChunksOf200 (R31)', () async {
+      final rig = ReplicaRig();
+      final made = [for (var i = 1; i <= 250; i++) _id(2000 + i)];
+      rig.replica.write(
+        route: '/api/categories/${_id(1)}/reassign',
+        assignedIds: {for (final id in made) 'tag:$id': id},
+      );
+      rig.server.answers[1] = [
+        const SendSettled(
+          SettleHeaders(range: SettleRange(after: 'r0', through: 13)),
+        ),
+      ];
+      rig.server.feed['r0'] = Success(feedPage(const [], cursor: 'r1'));
+      for (final id in made) {
+        rig.server.bodies[id] = upsert(id, 5);
+      }
+
+      final outcome = await _cycle(rig).run();
+
+      expect(outcome, _done());
+      expect(rig.only(['records', 'settle']), [
+        'records 200',
+        'records 50',
+        'settle 1',
+      ]);
+      expect(
+        rig.server.recordReads.expand((r) => r).toList(),
+        unorderedEquals(made),
+      );
+      expect((rig.replica.settledWith[1]!['versions'] as Map).length, 250);
+    });
+
+    test('GivenAnUnnamedIdReadWithoutAVersion_WhenSettled_ThenStoppedUnreadableNothingSettled (contract 3)', () async {
+      final rig = ReplicaRig();
+      final made = _id(2);
+      rig.replica.write(
+        route: '/api/categories/${_id(1)}/reassign',
+        assignedIds: {'id': made},
+      );
+      rig.server.answers[1] = [
+        const SendSettled(
+          SettleHeaders(range: SettleRange(after: 'r0', through: 13)),
+        ),
+      ];
+      rig.server.feed['r0'] = Success(feedPage(const [], cursor: 'r1'));
+      rig.server.bodies[made] = {...upsert(made, 5), 'version': null};
+
+      final outcome = await _cycle(rig).run();
+
+      expect(outcome, _stopped(SyncStop.serverProblem, pending: 1));
+      expect(rig.only(['settle']), isEmpty);
+    });
+
     test('GivenRangeChangeOfUnknownKind_WhenSettled_ThenStoppedUnreadableNothingSettled (contract 3)', () async {
       final rig = ReplicaRig();
       rig.replica.write(route: '/api/categories/${_id(1)}/reassign');
@@ -533,6 +590,278 @@ void main() {
       expect(outcome, _stopped(SyncStop.signIn, pending: 1));
       expect(rig.only(['settle', 'applyChanges']), isEmpty);
     });
+
+    for (final code in ['cursor-expired', 'invalid-cursor']) {
+      test(
+        'GivenARangeAnswerWhoseFeedExpired_WhenSettled_ThenEntrySettlesWithRecordsAndNothingSubstituted ($code, A38, R38a)',
+        () async {
+          final rig = ReplicaRig();
+          final target = _id(1);
+          final made = _id(2);
+          final gone = _id(3);
+          final device = _id(4);
+          final serverId = _id(5);
+          final moved = _id(6);
+          // The records this device created, before the server answered.
+          rig.replica.records[made] = upsert(made, 0);
+          rig.replica.records[gone] = upsert(gone, 0);
+          rig.replica
+            ..write(
+              route: '/api/categories/$target/reassign',
+              baseVersions: {target: 3},
+              assignedIds: {
+                'id': made,
+                'tag:x': gone,
+                'counterparty:y': device,
+              },
+            )
+            // Made against the device's own creation body.
+            ..write(
+              method: 'PUT',
+              route: '/api/transactions/$made',
+              baseVersions: {made: 0},
+            );
+          rig.server.answers[1] = [
+            SendSettled(
+              SettleHeaders(
+                superseded: {device: serverId},
+                range: const SettleRange(after: 'r0', through: 13),
+              ),
+            ),
+          ];
+          rig.server.versions.addAll({target: 10, made: 12, serverId: 4});
+          // The range expires while it is paged: what was read is dropped.
+          rig.server.feed['r0'] = Success(
+            feedPage([upsert(moved, 11)], cursor: 'r1', hasMore: true),
+          );
+          rig.server.feed['r1'] = failure(FailureKind.serverError, code: code);
+          // The next pull can't read from the copy's cursor either.
+          rig.server.feed['c0'] = failure(FailureKind.serverError, code: code);
+          final targetBody = upsert(target, 10);
+          final madeBody = upsert(made, 12);
+          final serverBody = upsert(serverId, 4);
+          rig.server.bodies
+            ..[target] = targetBody
+            ..[made] = madeBody
+            ..[serverId] = serverBody;
+          final logs = <String>[];
+
+          final outcome = await _cycle(rig, logs: logs).run();
+
+          expect(rig.only([..._sendAndSettle, 'changes']), [
+            'send 1',
+            'changes r0',
+            'changes r1',
+            'records 5',
+            'settle 1',
+            'send 2',
+            'refuse 2',
+            'records 1',
+            'applyRecords 1',
+            'changes c0',
+          ]);
+          expect(
+            rig.server.recordReads.first,
+            unorderedEquals([target, made, gone, device, serverId]),
+          );
+          final settled = rig.replica.settledWith[1]!;
+          expect(settled['versions'], {target: 10, made: 12, serverId: 4});
+          expect(
+            settled['records'],
+            unorderedEquals([targetBody, madeBody, serverBody]),
+          );
+          expect(settled['purged'], isEmpty);
+          expect(settled['superseded'], {device: serverId});
+          // An id the server answered `purge` is dropped by the settle.
+          expect(rig.replica.records.containsKey(gone), isFalse);
+          // Nothing substituted: the edit still carries the device's base, and
+          // the server's 412 makes it a conflict instead of an overwrite.
+          expect(rig.server.sent[1].ifMatch, 0);
+          expect(rig.replica.conflictList.single.entry.sequence, 2);
+          // The cycle goes on, and the next pull's 410 takes a fresh copy once
+          // the outbox is empty.
+          expect(
+            outcome,
+            isA<CycleNeedsFreshCopy>().having(
+              (o) => o.conflicts,
+              'conflicts',
+              1,
+            ),
+          );
+          expect(logs, hasLength(1));
+          expect(logs.single, contains(code));
+          expect(logs.single, isNot(contains('{')));
+        },
+      );
+    }
+
+    group('GivenACoreThatRefusesASettle_WhenSettled_ThenTheSafeSettlementIsTried (A38)', () {
+      final a = _id(1);
+      final madeBody = upsert(a, 7);
+
+      ReplicaRig refusingRig(int refusals) {
+        final rig = ReplicaRig();
+        rig.replica
+          ..records[a] = upsert(a, 0)
+          ..write(assignedIds: {'id': a});
+        rig.server.answers[1] = [
+          SendSettled(SettleHeaders(versions: {a: 7})),
+        ];
+        rig.server.bodies[a] = madeBody;
+        for (var i = 1; i <= refusals; i++) {
+          rig.replica.settleFailures.add(
+            failure(FailureKind.invalidInput, message: 'Refused $i.'),
+          );
+        }
+        return rig;
+      }
+
+      test('the safe settlement accepted', () async {
+        final rig = refusingRig(1);
+        final logs = <String>[];
+
+        final outcome = await _cycle(rig, logs: logs).run();
+
+        expect(outcome, _done());
+        expect(rig.only(['records', 'settle']), [
+          'settle 1 failed',
+          'records 1',
+          'settle 1',
+        ]);
+        expect(rig.server.recordReads.single, [a]);
+        final settled = rig.replica.settledWith[1]!;
+        expect(settled['versions'], {a: 7});
+        expect(settled['records'], [madeBody]);
+        expect(settled['purged'], isEmpty);
+        expect(rig.replica.records[a], same(madeBody));
+        expect(logs, hasLength(1));
+        expect(logs.single, isNot(contains('{')));
+      });
+
+      test('the safe settlement refused too: settled with nothing', () async {
+        final rig = refusingRig(2);
+        final logs = <String>[];
+
+        final outcome = await _cycle(rig, logs: logs).run();
+
+        expect(outcome, _done());
+        expect(rig.only(['records', 'settle']), [
+          'settle 1 failed',
+          'records 1',
+          'settle 1 failed',
+          'settle 1',
+        ]);
+        expect(rig.replica.settledWith[1], {
+          'versions': <String, int>{},
+          'purged': <String>[],
+          'superseded': <String, String>{},
+          'records': <Map<String, Object?>>[],
+        });
+        // The device's created record is dropped, for the feed to bring back.
+        expect(rig.replica.records.containsKey(a), isFalse);
+        expect(rig.replica.pending, isEmpty);
+        expect(logs, hasLength(2));
+        expect(logs.any((l) => l.contains('{')), isFalse);
+      });
+
+      test('every settlement refused: the cycle fails', () async {
+        final rig = refusingRig(3);
+        final logs = <String>[];
+
+        final outcome = await _cycle(rig, logs: logs).run();
+
+        expect(
+          outcome,
+          isA<CycleFailed>().having((o) => o.message, 'message', 'Refused 3.'),
+        );
+        expect(rig.only(['settle']), [
+          'settle 1 failed',
+          'settle 1 failed',
+          'settle 1 failed',
+        ]);
+        expect(rig.replica.pending, hasLength(1));
+        expect(logs, hasLength(2));
+      });
+
+      test(
+        'a range whose feed expired, refused: settled with nothing',
+        () async {
+          final rig = ReplicaRig();
+          rig.replica
+            ..records[a] = upsert(a, 0)
+            ..write(assignedIds: {'id': a})
+            ..settleFailures.add(
+              failure(FailureKind.invalidInput, message: 'Refused.'),
+            );
+          rig.server.answers[1] = [
+            const SendSettled(
+              SettleHeaders(range: SettleRange(after: 'r0', through: 13)),
+            ),
+          ];
+          rig.server.feed['r0'] = failure(
+            FailureKind.serverError,
+            code: 'cursor-expired',
+          );
+          rig.server.bodies[a] = madeBody;
+          final logs = <String>[];
+
+          final outcome = await _cycle(rig, logs: logs).run();
+
+          expect(outcome, _done());
+          // The safe settlement is not tried twice.
+          expect(rig.only(['records', 'settle']), [
+            'records 1',
+            'settle 1 failed',
+            'settle 1',
+          ]);
+          expect(rig.replica.settledWith[1]!['versions'], isEmpty);
+          expect(logs, hasLength(2));
+        },
+      );
+    });
+
+    // Only the core's 400 refuses a settlement: anything else (its 404 for
+    // an entry it doesn't hold, a 409, a 5xx, no answer) has no fallback.
+    for (final kind in [
+      FailureKind.serverError,
+      FailureKind.unreachable,
+      FailureKind.unavailableOffline,
+      FailureKind.notFound,
+      FailureKind.conflict,
+      FailureKind.unauthenticated,
+    ]) {
+      test(
+        'GivenACoreFailureNotA400_WhenSettled_ThenNoFallbackAndTheCycleFails (${kind.name}, A38)',
+        () async {
+          final rig = ReplicaRig();
+          final a = _id(1);
+          rig.replica
+            ..write(assignedIds: {'id': a})
+            ..settleFailures.add(
+              failure(kind, message: coreUnreachableMessage),
+            );
+          rig.server.answers[1] = [
+            SendSettled(SettleHeaders(versions: {a: 7})),
+          ];
+          rig.server.bodies[a] = upsert(a, 7);
+          final logs = <String>[];
+
+          final outcome = await _cycle(rig, logs: logs).run();
+
+          expect(
+            outcome,
+            isA<CycleFailed>().having(
+              (o) => o.message,
+              'message',
+              coreUnreachableMessage,
+            ),
+          );
+          expect(rig.only(['records', 'settle']), ['settle 1 failed']);
+          expect(rig.replica.pending, hasLength(1));
+          expect(logs, isEmpty);
+        },
+      );
+    }
 
     test('GivenRefreshAnswersOutboxNotEmpty_WhenRun_ThenSentThenRefreshedOnceTheOutboxIsEmpty (R39)', () async {
       final rig = ReplicaRig();
@@ -604,9 +933,14 @@ void main() {
         rig.replica
           ..write(assignedIds: {'id': _id(1)})
           ..write(assignedIds: {'id': _id(2)})
-          ..settleFailures.add(
-            failure(FailureKind.invalidInput, message: 'A record was refused.'),
-          );
+          // The settle, the safe settle and the empty one (A38).
+          ..settleFailures.addAll([
+            for (var i = 0; i < 3; i++)
+              failure(
+                FailureKind.invalidInput,
+                message: 'A record was refused.',
+              ),
+          ]);
 
         final outcome = await _cycle(rig).run();
 

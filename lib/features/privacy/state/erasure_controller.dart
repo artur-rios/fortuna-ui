@@ -148,12 +148,23 @@ class ErasureController extends Notifier<ErasureState> {
   /// Marks the copy, where this device keeps one, `ending: eraseAccount`
   /// (A68): the start-up resolver then erases it whatever is unsent, and
   /// signs out. A failed write is reported: [finish] marks it again.
+  ///
+  /// Marked under sync's lock (A74), as every ending is: a cycle or an
+  /// ending running rewrites the marker (a fresh copy clears its ending),
+  /// so the mark waits for it and is the last word. Nothing syncs after it:
+  /// the account is gone, and [finish] erases the copy.
   Future<void> _markCopyErased() async {
     try {
       if (!ref.read(instanceConfigProvider).holdsLocalCopy) return;
-      await ref
-          .read(instanceConfigProvider.notifier)
-          .markLocalCopyEnding(LocalCopyEnding.eraseAccount);
+      await ref.read(syncControllerProvider.notifier).exclusive(() async {
+        // The copy may have gone while the lock was waited for.
+        if (!ref.mounted || !ref.read(instanceConfigProvider).holdsLocalCopy) {
+          return;
+        }
+        await ref
+            .read(instanceConfigProvider.notifier)
+            .markLocalCopyEnding(LocalCopyEnding.eraseAccount);
+      });
     } on Object catch (error, stack) {
       FlutterError.reportError(
         FlutterErrorDetails(

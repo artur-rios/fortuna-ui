@@ -1,5 +1,8 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fortuna_ui/core/storage/device_key_store.dart';
+import 'package:fortuna_ui/core/storage/secure_storage_options.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -9,6 +12,8 @@ class _MockSecureStorage extends Mock implements FlutterSecureStorage {}
 const _tokenKey = 'fortuna.session.token';
 
 void main() {
+  setUpAll(() => registerFallbackValue(const AndroidOptions()));
+
   group('SecureTokenStore', () {
     late _MockSecureStorage storage;
 
@@ -33,6 +38,66 @@ void main() {
           .thenAnswer((_) async => null);
 
       expect(await SecureTokenStore(storage).read(), isNull);
+    });
+
+    test('GivenTheDefaultStores_WhenBuilt_ThenTheyShareAndroidOptionsThat'
+        'NeverReset (A74)', () {
+      // Android keeps one native storage per preferences name and key
+      // prefix, configured by whichever store reaches it first: both stores
+      // must ask the same, or the first one's resetOnError wins.
+      final token = SecureTokenStore().storage.aOptions.toMap();
+      final key = SecureDeviceKeyStore().storage.aOptions.toMap();
+
+      expect(token, key);
+      expect(token['resetOnError'], 'false');
+    });
+
+    test('GivenAnUnreadableToken_WhenRead_ThenItIsDeletedAndNoneIsAnswered '
+        '(A74)', () async {
+      when(() => storage.read(key: any(named: 'key')))
+          .thenThrow(PlatformException(code: 'read', message: 'bad block'));
+      when(() => storage.delete(key: any(named: 'key')))
+          .thenAnswer((_) async {});
+
+      // A token is worth a sign-in: the restore goes on with none (AF-01).
+      expect(await SecureTokenStore(storage).read(), isNull);
+      verify(() => storage.delete(key: _tokenKey)).called(1);
+    });
+
+    test('GivenStorageThatCannotOpen_WhenTheTokenIsRead_ThenTheStorageIsReset'
+        'AndNoneIsAnswered (A74)', () async {
+      when(() => storage.read(key: any(named: 'key')))
+          .thenThrow(PlatformException(code: 'init', message: 'key mismatch'));
+      when(() => storage.delete(key: any(named: 'key')))
+          .thenThrow(PlatformException(code: 'init', message: 'key mismatch'));
+      when(
+        () => storage.delete(
+          key: any(named: 'key'),
+          aOptions: resettingAndroidOptions,
+        ),
+      ).thenAnswer((_) async {});
+
+      expect(await SecureTokenStore(storage).read(), isNull);
+      verify(
+        () => storage.delete(key: _tokenKey, aOptions: resettingAndroidOptions),
+      ).called(1);
+    });
+
+    test('GivenStorageThatCannotBeReset_WhenTheTokenIsRead_ThenItFails (UC-11 '
+        'AF-04)', () async {
+      when(() => storage.read(key: any(named: 'key')))
+          .thenThrow(PlatformException(code: 'init', message: 'no storage'));
+      when(
+        () => storage.delete(
+          key: any(named: 'key'),
+          aOptions: any(named: 'aOptions'),
+        ),
+      ).thenThrow(PlatformException(code: 'init', message: 'no storage'));
+
+      expect(
+        SecureTokenStore(storage).read(),
+        throwsA(isA<PlatformException>()),
+      );
     });
 
     test('Given a new token '

@@ -164,6 +164,12 @@ class FakeKeepCopy extends KeepCopyController {
   final KeepCopyState initial;
   final calls = <String>[];
 
+  /// The figures the controller holds once the copy ended.
+  @override
+  int unsent = 0;
+  @override
+  int conflicts = 0;
+
   /// What [begin] does, after it is recorded.
   void Function(FakeKeepCopy keep)? onBegin;
 

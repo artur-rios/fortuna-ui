@@ -85,8 +85,9 @@ class CopyAccessNotAReplica extends CopyAccessState {
 }
 
 /// The core holds a copy and the device key that opens it is gone (A69):
-/// missing or unreadable, so a throwaway key was refused. Only discarding
-/// the copy (its marker and key) leaves this state.
+/// missing or unreadable, so a throwaway key was refused, or a stored key
+/// the core refuses (A74). Only discarding the copy (its marker and key),
+/// or a key that opens it again, leaves this state.
 class CopyAccessKeyLost extends CopyAccessState {
   const CopyAccessKeyLost();
 }
@@ -277,9 +278,10 @@ class LocalCopyAccess extends Notifier<CopyAccessState>
         data['code'] == 'not-a-replica') {
       return const CopyAccessNotAReplica();
     }
-    // The core refused the key: with no key of its own, this device can't
-    // open the copy it holds again.
-    if (response.status == 401 && throwaway) return const CopyAccessKeyLost();
+    // The core refused the key, a stored one too (A74): a partial restore
+    // can bring the core back with another key, or none. Either way this
+    // device can't open the copy it holds again.
+    if (response.status == 401) return const CopyAccessKeyLost();
     return const CopyAccessFailed(copyCouldNotBeOpened);
   }
 
@@ -395,14 +397,34 @@ class LocalCopyAccess extends Notifier<CopyAccessState>
   /// A72: asked as this tab comes back into focus, while another tab held
   /// the copy. The core is asked again: once that tab let it go, the open
   /// succeeds and the flag clears; while it holds it, the flag is set again.
+  ///
+  /// The flag stays down only once the core has answered (A74): an open
+  /// that never reached it ([CopyAccessFailed]) puts the flag back up, so
+  /// the tab goes on working on the server as before the retry, and the
+  /// next focus asks again.
   Future<void> retryElsewhere() async {
     if (!ref.read(copyHeldElsewhereProvider)) return;
     _generation++;
     _opening = null;
     state = const CopyAccessNone();
     // The core this tab would open is built only while the flag is down.
-    ref.read(copyHeldElsewhereProvider.notifier).report(false);
+    final flag = ref.read(copyHeldElsewhereProvider.notifier)..report(false);
+    final generation = _generation;
     await open();
+    if (!ref.mounted || generation != _generation) return;
+    if (state is CopyAccessFailed) {
+      flag.report(true);
+      state = const CopyAccessElsewhere();
+    }
+  }
+
+  /// A69: the copy is left as one whose key is lost, whatever an open found
+  /// since: a discard that failed offers the discard again. An open in
+  /// flight can't overwrite it.
+  void markKeyLost() {
+    _generation++;
+    _opening = null;
+    state = const CopyAccessKeyLost();
   }
 
   /// Forgets everything, as when the copy ended, and opens the gate.

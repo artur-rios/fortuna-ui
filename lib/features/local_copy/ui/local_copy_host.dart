@@ -25,6 +25,7 @@ import '../state/copy_ending_resolver.dart';
 import '../state/start_copy_controller.dart';
 import '../state/sync_controller.dart';
 import 'keep_copy_screen.dart';
+import 'local_copy_texts.dart';
 
 class LocalCopyHost extends ConsumerStatefulWidget {
   const LocalCopyHost({super.key, required this.child});
@@ -80,16 +81,44 @@ class _LocalCopyHostState extends ConsumerState<LocalCopyHost> {
   /// Back in the foreground, or this tab focused (A72): the marker is read
   /// again, since another tab may have taken or erased the copy, and where
   /// another tab held the copy, the open is tried again.
+  ///
+  /// What another tab wrote is acted on here (A74):
+  /// - a copy of another account's data, now this device's: this tab's
+  ///   session, of an account the device no longer keeps, ends here, and
+  ///   says why ([signedOutForAnotherCopy]); the token stored is the other
+  ///   tab's, and stays;
+  /// - the copy's account erased: the tab that holds the copy erases it, as
+  ///   the next start would ([CopyEndingResolver]).
   Future<void> _resumed() async {
+    final before = ref.read(instanceConfigProvider).localCopy;
     try {
       await ref.read(instanceConfigProvider.notifier).reloadLocalCopy();
     } on Object {
       // Unreadable: the marker as this tab knows it.
     }
     if (!mounted) return;
+    final after = ref.read(instanceConfigProvider).localCopy;
+    if (after != null && after.subject != before?.subject) {
+      final session = ref.read(sessionProvider);
+      if (session is SignedIn &&
+          session.mode != AppMode.local &&
+          session.subjectReference != after.subject) {
+        await ref
+            .read(sessionProvider.notifier)
+            .endTabSession(reason: signedOutForAnotherCopy);
+        if (!mounted) return;
+      }
+    }
     if (ref.read(copyHeldElsewhereProvider)) {
       await ref.read(localCopyAccessProvider.notifier).retryElsewhere();
       if (!mounted) return;
+    }
+    if (after?.ending == LocalCopyEnding.eraseAccount &&
+        before?.ending != LocalCopyEnding.eraseAccount &&
+        _holdsCopy &&
+        !ref.read(copyHeldElsewhereProvider)) {
+      await ref.read(copyEndingResolverProvider).resolve();
+      return;
     }
     if (_holdsCopy) _sync.resumed();
   }

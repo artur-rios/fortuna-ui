@@ -20,6 +20,7 @@ class ReplicaState {
     required this.pending,
     required this.conflicts,
     required this.missingAttachments,
+    this.outboxTail = 0,
     this.toRefresh = const [],
     this.ready = true,
   });
@@ -31,6 +32,7 @@ class ReplicaState {
     pending: (json['pending'] as num?)?.toInt() ?? 0,
     conflicts: (json['conflicts'] as num?)?.toInt() ?? 0,
     missingAttachments: (json['missingAttachments'] as num?)?.toInt() ?? 0,
+    outboxTail: (json['outboxTail'] as num?)?.toInt() ?? 0,
     toRefresh: [...?(json['toRefresh'] as List?)?.cast<String>()],
     // The core's start writes the copy without a cursor; completing it sets
     // the archive's `syncCursor`.
@@ -43,6 +45,12 @@ class ReplicaState {
   final int pending;
   final int conflicts;
   final int missingAttachments;
+
+  /// The highest outbox sequence the core ever assigned, kept across an end
+  /// and a new start. It never goes down, so a reader that saw a tail and
+  /// reads a greater one knows a write happened in between: compare tails
+  /// for change only.
+  final int outboxTail;
 
   /// Ids a `refuse` answered that no `records` call has applied yet.
   final List<String> toRefresh;

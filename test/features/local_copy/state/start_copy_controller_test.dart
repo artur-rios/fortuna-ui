@@ -611,17 +611,21 @@ void main() {
         expect(rig.keys.value, isNull);
         expect(rig.instance.localCopy, isNull);
         expect(await rig.deviceMode, DeviceMode.serverOnly);
+        final firstKey = _startBody(rig.core)['deviceKey']! as String;
 
         await rig.controller.start();
 
         expect(rig.state, isA<StartDone>());
         expect(rig.core.starts, 2);
         expect(rig.instance.localCopy, _copyMarker);
-        expect(
-          rig.core.sent('fortuna_replica_open'),
-          isEmpty,
-          reason: 'no key was left behind to try',
-        );
+        final opened = [
+          for (final request in rig.core.sent('fortuna_replica_open'))
+            (request['body']! as Map)['deviceKey'],
+        ];
+        // A74: each start asks whether the core holds a copy, with a key
+        // that is never stored; no key was left behind to try.
+        expect(opened, hasLength(2), reason: 'one question per start');
+        expect(opened, isNot(contains(firstKey)));
       },
     );
 
@@ -645,25 +649,6 @@ void main() {
         expect(rig.data.core.openSessions, 0);
       },
     );
-
-    test('GivenCoreHoldsALostCopy_WhenStarted_ThenFailedSaidPlainly '
-        '(C2, A69)', () async {
-      final rig = _rig();
-      rig.data.core
-        ..accountExists = false
-        ..startResult = const Failure(
-          message: 'This core already holds data.',
-          kind: FailureKind.conflict,
-          code: coreNotEmptyCode,
-        );
-
-      await rig.controller.start();
-
-      final failed = rig.state as StartFailed;
-      expect(failed.failure.code, coreNotEmptyCode);
-      expect(failed.failure.message, coreHoldsLostCopyText);
-      expect(rig.keys.value, isNull);
-    });
 
     test('GivenKeyWithoutMarker_WhenStarted_ThenOpenedFirstAndClearedOnlyWhen'
         'NotAReplica', () async {
@@ -699,6 +684,50 @@ void main() {
       expect(other.events, isNot(contains('key.clear')));
       expect(other.data.core.starts, isEmpty);
       expect(other.data.core.openSessions, 0);
+    });
+
+    test('GivenCoreHoldsACopyThisDeviceHasNoKeyFor_WhenStarted_ThenCore'
+        'NotEmptyBeforeAnythingIsDownloaded (A74)', () async {
+      final rig = _rig();
+      rig.data.core
+        ..accountExists = false
+        ..copyKey = 'lost-key'
+        ..copy = const ReplicaState(
+          serverAddress: instanceAddress,
+          subject: serverSubject,
+          cursor: 'c1',
+          pending: 0,
+          conflicts: 0,
+          missingAttachments: 0,
+        );
+
+      await rig.controller.start();
+
+      final failed = rig.state as StartFailed;
+      expect(failed.failure.code, coreNotEmptyCode);
+      expect(
+        rig.events.where((e) => e.startsWith('serverDio:')),
+        isEmpty,
+        reason: 'a doomed start downloads nothing',
+      );
+      expect(rig.data.core.starts, isEmpty);
+      expect(rig.keys.value, isNull);
+      expect(rig.events, isNot(contains('key.write')));
+      expect(rig.instance.localCopy, isNull);
+      expect(rig.data.core.openSessions, 0);
+    });
+
+    test('GivenEmptyCore_WhenStarted_ThenAskedWhetherItHoldsACopyBeforeThe'
+        'Download (A74)', () async {
+      final rig = _rig();
+      rig.data.core.accountExists = false;
+
+      await rig.controller.start();
+
+      expect(rig.state, isA<StartDone>());
+      final asked = rig.events.indexOf('core.replicaOpen');
+      expect(asked, isNonNegative);
+      expect(asked, lessThan(rig.events.indexOf('serverDio:export')));
     });
 
     test(
@@ -1121,6 +1150,9 @@ void main() {
         'marker:set',
       ]);
       expect(rig.replica.ends, [false]);
+      expect(rig.replica.discards, [
+        false,
+      ], reason: 'a fresh copy never discards');
       final body = _startBody(rig.core);
       expect(body['deviceKey'], 'k1', reason: 'the key the copy has');
       expect(body['serverAddress'], instanceAddress);
@@ -1387,6 +1419,25 @@ void main() {
         expect(rig.instance.localCopy, _copyMarker);
       },
     );
+
+    test('GivenWriteAfterTheStateRead_WhenEndRefused_ThenOutboxNotEmptyAnd'
+        'CopyKept (A57)', () async {
+      final rig = _refreshRig();
+      await rig.holdCopy();
+      // The core's guard: a write landed after the state said empty.
+      rig.replica.endFailure = const Failure(
+        message: 'Pending changes.',
+        kind: FailureKind.conflict,
+        code: 'outbox-not-empty',
+      );
+
+      final refreshed = await rig.controller.refresh();
+
+      expect((refreshed as Failure<void>).code, 'outbox-not-empty');
+      expect(rig.replica.ends, isEmpty);
+      expect(rig.core.sent('fortuna_replica_start'), isEmpty);
+      expect(rig.access, isA<CopyAccessOpen>());
+    });
 
     test(
       'GivenEndFails_WhenRefreshed_ThenCopyReopenedAndEndingCleared',

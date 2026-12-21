@@ -39,6 +39,16 @@ abstract interface class ReplicaRepository {
 
   Future<Result<void>> discard(String conflictId);
 
+  /// Brings a Redo the server accepted into the core (contract section 4,
+  /// conflict settle): the server's id for each superseded device id, then
+  /// [records] (`[Change]`) applied at their own versions, then the conflict
+  /// removed, all or nothing. An unknown conflict answers as [discard] does.
+  Future<Result<void>> conflictSettle(
+    String conflictId, {
+    required Map<String, String> superseded,
+    required List<Map<String, Object?>> records,
+  });
+
   Future<Result<void>> refusedAgain(
     String conflictId, {
     required int status,
@@ -50,25 +60,36 @@ abstract interface class ReplicaRepository {
 
   Future<Result<void>> storeAttachment(String id, Uint8List content);
 
-  Future<Result<void>> end({required bool keep});
+  /// Ends the copy. `keep: false` with entries pending is refused with
+  /// `outbox-not-empty` unless [discardPending]: set it only where the user
+  /// confirmed losing the unsent changes or the server account is gone.
+  Future<Result<void>> end({required bool keep, bool discardPending = false});
+
+  /// Erases a copy whose device key is lost (no token). `not-a-replica` when
+  /// the core holds none.
+  Future<Result<void>> forget();
 }
 
 class HttpReplicaRepository implements ReplicaRepository {
-  HttpReplicaRepository(this._dio);
+  HttpReplicaRepository(this._dio, {this.tokenless});
 
-  factory HttpReplicaRepository.fromDio(Dio coreDio) =>
-      HttpReplicaRepository(coreDio);
+  factory HttpReplicaRepository.fromDio(Dio coreDio, {Dio? tokenless}) =>
+      HttpReplicaRepository(coreDio, tokenless: tokenless);
 
   final Dio _dio;
+
+  /// The `dio` of calls that carry no session; [_dio] when not given.
+  final Dio? tokenless;
 
   Future<Result<Object?>> _call(
     String method,
     String path, {
     Object? body,
     Map<String, Object?>? query,
+    Dio? dio,
   }) async {
     try {
-      final response = await _dio.request<Object?>(
+      final response = await (dio ?? _dio).request<Object?>(
         path,
         data: body == null ? null : jsonEncode(body),
         queryParameters: query,
@@ -122,8 +143,15 @@ class HttpReplicaRepository implements ReplicaRepository {
     String path, {
     Object? body,
     Map<String, Object?>? query,
+    Dio? dio,
   }) async {
-    final result = await _call(method, path, body: body, query: query);
+    final result = await _call(
+      method,
+      path,
+      body: body,
+      query: query,
+      dio: dio,
+    );
     return switch (result) {
       Failure<Object?>() => Failure<void>(
         message: result.message,
@@ -193,6 +221,17 @@ class HttpReplicaRepository implements ReplicaRepository {
       _done('DELETE', '/api/replica/conflicts/$conflictId');
 
   @override
+  Future<Result<void>> conflictSettle(
+    String conflictId, {
+    required Map<String, String> superseded,
+    required List<Map<String, Object?>> records,
+  }) => _done(
+    'POST',
+    '/api/replica/conflicts/$conflictId/settle',
+    body: {'superseded': superseded, 'records': records},
+  );
+
+  @override
   Future<Result<void>> refusedAgain(
     String conflictId, {
     required int status,
@@ -220,8 +259,20 @@ class HttpReplicaRepository implements ReplicaRepository {
   );
 
   @override
-  Future<Result<void>> end({required bool keep}) =>
-      _done('POST', '/api/replica/end', body: {'keep': keep});
+  Future<Result<void>> end({required bool keep, bool discardPending = false}) =>
+      _done(
+        'POST',
+        '/api/replica/end',
+        body: {'keep': keep, if (!keep) 'discardPending': discardPending},
+      );
+
+  @override
+  Future<Result<void>> forget() => _done(
+    'POST',
+    '/api/replica/forget',
+    body: const <String, Object?>{},
+    dio: tokenless,
+  );
 }
 
 Object? _decoded(Object? data) {

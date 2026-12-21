@@ -131,6 +131,14 @@ const _anotherAccountsCopy = Failure<Object?>(
   kind: FailureKind.conflict,
 );
 
+/// A74: the core holds a copy this device has no key for, so a start would
+/// be refused (`core-not-empty`): said before anything is downloaded.
+const _coreHoldsACopy = Failure<Object?>(
+  message: _alreadyKept,
+  kind: FailureKind.conflict,
+  code: coreNotEmptyCode,
+);
+
 const _outboxNotEmpty = Failure<void>(
   message: "This device's changes have not all reached the server yet.",
   kind: FailureKind.conflict,
@@ -437,6 +445,8 @@ class StartCopyController extends Notifier<StartCopyState> {
     // core tells which.
     final keys = ref.read(deviceKeyStoreProvider);
     final leftover = await keys.read();
+    // Whether the core said it holds no copy (`not-a-replica`).
+    var noCopy = false;
     if (leftover != null && leftover.isNotEmpty) {
       switch (await session.openReplica(leftover)) {
         case Success(:final value):
@@ -463,6 +473,7 @@ class StartCopyController extends Notifier<StartCopyState> {
           await _finish(origin);
           return;
         case Failure(code: notAReplicaCode):
+          noCopy = true;
           await keys.clear();
         case final Failure<Object?> failure:
           _set(StartFailed(failure));
@@ -484,6 +495,18 @@ class StartCopyController extends Notifier<StartCopyState> {
         _set(StartNeedsPassword(saveFirst: !settled.contains(origin.subject)));
         return;
       case Success():
+        // A74: a core that holds a copy refuses the start (`core-not-empty`)
+        // only once the server's archive is downloaded. Asked first, with a
+        // key that is never stored: a copy this device has no key for
+        // answers 401, and nothing is downloaded.
+        if (!noCopy) {
+          final probed = await session.openReplica(newDeviceKey());
+          if (!ref.mounted) return;
+          if (probed case Failure(kind: FailureKind.unauthenticated)) {
+            _set(const StartFailed(_coreHoldsACopy));
+            return;
+          }
+        }
         await _take(session, origin);
     }
   }
@@ -541,20 +564,11 @@ class StartCopyController extends Notifier<StartCopyState> {
       return;
     }
     await _closeSession();
-    if (started case Failure(:final code, :final kind)) {
+    if (started case Failure(:final code)) {
       // A refused or failed start left the core as it was. One whose end is
       // unknown may have made the copy: its key opens it next time.
       if (code != importOutcomeUnknownCode) await keys.clear();
-      _set(
-        StartFailed(
-          // With no account of its own (asked above), what the core holds
-          // is an earlier copy whose key was lost and that was discarded
-          // here (A69): said plainly, not in the core's words.
-          code == coreNotEmptyCode
-              ? Failure(message: coreHoldsLostCopyText, kind: kind, code: code)
-              : _widened(started),
-        ),
-      );
+      _set(StartFailed(_widened(started)));
       return;
     }
     await _finish(origin);
@@ -659,7 +673,11 @@ class StartCopyController extends Notifier<StartCopyState> {
 
     // 4. Ended: one transaction in the core, so a refusal leaves the copy as
     // it was.
-    final ended = await replica.end(keep: false);
+    final ended = await replica.end(keep: false, discardPending: false);
+    if (ended case Failure(:final code) when code == _outboxNotEmpty.code) {
+      // A write landed since the state read: send first, as before.
+      return keep(_outboxNotEmpty);
+    }
     if (ended case Failure(:final kind, :final code)) {
       return keep(Failure(message: freshCopyNotTaken, kind: kind, code: code));
     }

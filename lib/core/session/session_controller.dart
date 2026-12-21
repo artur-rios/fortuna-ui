@@ -75,18 +75,33 @@ class SessionController extends Notifier<SessionState> {
   /// Opens the copy's session without a granted token: restored as unverified
   /// or ended, or verified again. With [clearToken] the stored token goes.
   ///
-  /// Not where the copy is gone, or marked for its account's erasure (A68):
-  /// a start that raced the erase is signed out instead, and the copy never
-  /// opens without a password for an account that no longer exists.
+  /// Not where the copy is marked for its account's erasure (A68): a start
+  /// that raced the erase is signed out instead, and the copy never opens
+  /// without a password for an account that no longer exists.
+  ///
+  /// Where the copy is gone (discarded, its key lost), a session the server
+  /// verified is still one (A74). One it didn't has no copy to stay open on,
+  /// and ends, unless it already ended: as a refused token's does, with a
+  /// reason, where the server refused it ([ServerSession.ended]); signed out
+  /// with no reason and the token kept where the server was never reached
+  /// ([ServerSession.unverified]), since it may still accept that token.
   Future<void> openCopySession(
     SignedIn session, {
     bool clearToken = false,
   }) async {
     if (clearToken) await _clearToken();
     final copy = ref.read(instanceConfigProvider);
-    if (!copy.holdsLocalCopy ||
-        copy.localCopy?.ending == LocalCopyEnding.eraseAccount) {
+    if (copy.localCopy?.ending == LocalCopyEnding.eraseAccount) {
       if (state is! SignedOut) state = const SignedOut();
+      return;
+    }
+    if (!copy.holdsLocalCopy && session.server != ServerSession.verified) {
+      if (state is SignedOut) return;
+      if (session.server == ServerSession.unverified) {
+        await _endKeepingToken();
+      } else {
+        await rejectedByApi();
+      }
       return;
     }
     state = session;
@@ -169,6 +184,21 @@ class SessionController extends Notifier<SessionState> {
   /// wrong ([rejectedByApi] keeps it).
   Future<void> endSession({String? reason}) async {
     await _clearToken();
+    await ref.read(sessionTeardownProvider).runAll();
+    _aside = null;
+    state = SignedOut(reason: reason);
+  }
+
+  /// Ends this tab's session where another tab of this browser took a copy
+  /// of another account's data (A74): everything is torn down and the
+  /// session signed out with [reason], and the stored token is left alone.
+  /// Shared by the tabs, it is the other tab's now, whose session still
+  /// needs it.
+  Future<void> endTabSession({String? reason}) => _endKeepingToken(reason);
+
+  /// Tears everything down and signs out with [reason], leaving the stored
+  /// token as it is.
+  Future<void> _endKeepingToken([String? reason]) async {
     await ref.read(sessionTeardownProvider).runAll();
     _aside = null;
     state = SignedOut(reason: reason);

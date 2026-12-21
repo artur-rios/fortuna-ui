@@ -20,6 +20,15 @@ void main() {
   });
 
   group('SecureDeviceKeyStore', () {
+    test('GivenTheDefaultStore_WhenAReadFailsOnAndroid_ThenTheKeyIsNever'
+        'Wiped (A74)', () {
+      // flutter_secure_storage 11 resets the storage on a read error unless
+      // told not to: a key wiped is a copy lost (A69).
+      final options = SecureDeviceKeyStore().storage.aOptions.toMap();
+
+      expect(options['resetOnError'], 'false');
+    });
+
     test('GivenKey_WhenWrittenReadAndCleared_ThenOneEntryIsUsed', () async {
       final storage = _MockSecureStorage();
       when(

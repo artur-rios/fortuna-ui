@@ -32,8 +32,22 @@ final replicaDioProvider = Provider<Dio>((ref) {
   ).create();
 });
 
+/// A `dio` for the one replica route that needs no session: `forget`, for a
+/// copy whose device key is lost, so that no token can be had.
+final replicaTokenlessDioProvider = Provider<Dio>((ref) {
+  final dispatcher = ref.watch(coreDispatcherProvider);
+  return ApiClientFactory(
+    baseUrl: 'core://fortuna/',
+    tokenStore: InMemoryTokenStore(),
+    adapter: dispatcher == null ? _NoCore() : FfiHttpClientAdapter(dispatcher),
+  ).create();
+});
+
 final replicaRepositoryProvider = Provider<ReplicaRepository>(
-  (ref) => HttpReplicaRepository.fromDio(ref.watch(replicaDioProvider)),
+  (ref) => HttpReplicaRepository.fromDio(
+    ref.watch(replicaDioProvider),
+    tokenless: ref.watch(replicaTokenlessDioProvider),
+  ),
 );
 
 /// Where there is no core to reach.

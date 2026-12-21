@@ -59,14 +59,20 @@ class _Cycle implements SyncCycle {
   }
 }
 
-/// The copy's access: opens at once.
+/// The copy's access: opens at once, unless its key is lost.
 class _Access extends LocalCopyAccess {
   int opens = 0;
   int resets = 0;
 
+  /// The lost key is back: the next open opens the copy (A74).
+  bool keyBack = false;
+
   @override
   Future<void> open() async {
     opens++;
+    // A lost key stays lost: it isn't back when asked again (A74), unless
+    // the test puts it back.
+    if (state is CopyAccessKeyLost && !keyBack) return;
     state = CopyAccessOpen(token: 'core-token', expiresAt: DateTime.utc(2027));
   }
 
@@ -101,13 +107,16 @@ class _Replica extends FakeReplica {
   bool stateReadable = true;
 
   @override
-  Future<Result<void>> end({required bool keep}) async {
+  Future<Result<void>> end({
+    required bool keep,
+    bool discardPending = false,
+  }) async {
     onEnd?.call();
     final held = holdEnd;
     if (held != null) await held.future;
     final thrown = endThrows;
     if (thrown != null) throw thrown;
-    final answer = await super.end(keep: keep);
+    final answer = await super.end(keep: keep, discardPending: discardPending);
     if (answer is Success) endedCopy = true;
     if (throwAfterEnding) {
       throwAfterEnding = false;
@@ -313,6 +322,78 @@ void main() {
       expect(rig.replica.ends, isEmpty);
       expect(await rig.deviceMode, DeviceMode.serverOnly);
     });
+
+    test('GivenKeyLost_WhenTheKeyIsBackBeforeTheDiscard_ThenIdleAndCopy'
+        'Kept (A74)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.access.set(const CopyAccessKeyLost());
+      await rig.controller.turnOff();
+      rig.access.keyBack = true;
+
+      await rig.controller.discardLostCopy();
+
+      expect(rig.state, isA<TurnOffIdle>(), reason: 'nothing to say');
+      expect(rig.replica.forgets, 0);
+      await rig.expectCopyKept();
+    });
+
+    test('GivenAnotherTabTookTheCopyMeanwhile_WhenDiscarded_ThenNothing'
+        'TouchedAndNotDiscarded (A61, A69)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.access.set(const CopyAccessKeyLost());
+      await rig.controller.turnOff();
+      rig.access.set(const CopyAccessElsewhere());
+      rig.access.opens = 0;
+
+      await rig.controller.discardLostCopy();
+
+      expect(
+        rig.state,
+        isA<TurnOffFailed>().having(
+          (s) => s.reason,
+          'reason',
+          copyNotDiscarded,
+        ),
+      );
+      expect(rig.access.opens, 0, reason: "this tab can't open it");
+      expect(
+        rig.container.read(localCopyAccessProvider),
+        isA<CopyAccessElsewhere>(),
+      );
+      expect(rig.replica.forgets, 0);
+      await rig.expectCopyKept();
+    });
+
+    test('GivenKeyLost_WhenTheDiscardFails_ThenNotDiscardedAndStillKeyLost '
+        '(A69)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.access.set(const CopyAccessKeyLost());
+      await rig.controller.turnOff();
+      rig.replica.forgetFailure = const Failure(
+        message: 'This core is busy.',
+        kind: FailureKind.conflict,
+        code: 'core-not-empty',
+      );
+
+      await rig.controller.discardLostCopy();
+
+      expect(
+        rig.state,
+        isA<TurnOffFailed>().having(
+          (s) => s.reason,
+          'reason',
+          copyNotDiscarded,
+        ),
+      );
+      expect(
+        rig.container.read(localCopyAccessProvider),
+        isA<CopyAccessKeyLost>(),
+      );
+      await rig.expectCopyKept();
+    });
   });
 
   group('Returning this device to server only (UC-56, FR-SY-03)', () {
@@ -339,6 +420,7 @@ void main() {
             'drain (A54)',
       );
       expect(rig.replica.ends, [false]);
+      expect(rig.replica.discards, [true], reason: 'the user confirmed (A57)');
       expect(rig.keys.value, isNull, reason: 'the device key is cleared');
       expect(rig.instance.localCopy, isNull);
       expect(rig.instance.holdsLocalCopy, isFalse);

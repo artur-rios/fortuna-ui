@@ -93,6 +93,7 @@ class _ConflictsScreenState extends ConsumerState<ConflictsScreen> {
     final Widget body;
     if (conflicts.hasValue) {
       final list = conflicts.requireValue;
+      final listed = {for (final c in list) c.entry.sequence};
       body = ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -121,6 +122,13 @@ class _ConflictsScreenState extends ConsumerState<ConflictsScreen> {
               _ConflictCard(
                 conflict: conflict,
                 made: _made(conflict.entry.madeAt, dates),
+                // A dependsOn no longer listed is satisfied: the core's
+                // "depends on a refused change" would no longer be so.
+                reason: switch (conflict.dependsOn) {
+                  final int on when !listed.contains(on) =>
+                    dependedOnChangeGoneText,
+                  _ => conflict.message,
+                },
                 onRedo: online && !_working ? () => _redo(conflict) : null,
                 onDiscard: _working
                     ? null
@@ -170,12 +178,16 @@ class _ConflictCard extends StatelessWidget {
   const _ConflictCard({
     required this.conflict,
     required this.made,
+    required this.reason,
     required this.onRedo,
     required this.onDiscard,
   });
 
   final ReplicaConflict conflict;
   final String made;
+
+  /// The server's reason, or why nothing holds the change back any more.
+  final String reason;
   final VoidCallback? onRedo;
   final VoidCallback? onDiscard;
 
@@ -198,10 +210,7 @@ class _ConflictCard extends StatelessWidget {
             const SizedBox(height: 4),
             Text(made, style: theme.textTheme.bodySmall),
             const SizedBox(height: 8),
-            Text(
-              conflict.message,
-              key: Key('localCopy.conflict.${conflict.id}.reason'),
-            ),
+            Text(reason, key: Key('localCopy.conflict.${conflict.id}.reason')),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
