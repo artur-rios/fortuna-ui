@@ -24,6 +24,7 @@ import '../storage/token_store.dart';
 import 'date_only_fields.dart';
 import 'explicit_nulls.dart';
 import 'ffi_transport.dart';
+import 'local_copy_access.dart';
 
 /// Routes a caller reaches without a session (`UC-03`, `UC-04`, `UC-05`, `UC-09`,
 /// `UC-47`, `UC-48`). A 401 from one of them is the API refusing what was submitted — a
@@ -330,7 +331,12 @@ final databasePathResolverProvider = Provider<String Function(String)>(
 /// [dioProvider] a single question rather than a mode flag threaded everywhere.
 final coreDispatcherProvider = Provider<CoreDispatcher?>((ref) {
   final instance = ref.watch(instanceConfigProvider);
-  if (instance.mode != AppMode.local) return null;
+  // A device that holds a local copy opens the same core, for the copy
+  // (FR-SY-15): unless another tab holds it, when this one works on the
+  // server only.
+  final holdsCopy =
+      instance.holdsLocalCopy && !ref.watch(copyHeldElsewhereProvider);
+  if (instance.mode != AppMode.local && !holdsCopy) return null;
 
   final path = ref.watch(coreLibraryProbeProvider).libraryPath;
   if (path == null) return null;
@@ -378,7 +384,11 @@ final coreProblemProvider = StreamProvider<CoreUnavailableKind>((ref) {
 /// that talks to it, with no step for anyone to forget.
 final dioProvider = Provider<Dio>((ref) {
   final instance = ref.watch(instanceConfigProvider);
-  final dispatcher = ref.watch(coreDispatcherProvider);
+  // In a local copy the core is reached by the copy's own routing; until that
+  // is in place the app keeps talking to the server over HTTP.
+  final dispatcher = instance.holdsLocalCopy
+      ? null
+      : ref.watch(coreDispatcherProvider);
 
   return ApiClientFactory(
     // In offline mode nothing is ever sent anywhere, but `dio` still requires a

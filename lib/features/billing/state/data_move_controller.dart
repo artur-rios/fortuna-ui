@@ -348,6 +348,8 @@ final localDataDecisionProvider = FutureProvider<LocalDataDecision>((
   if (instance.mode == AppMode.local || !instance.offlineAvailable) {
     return LocalDataDecision.none;
   }
+  // The copy's core is not a local account to move up, and is not opened.
+  if (instance.holdsLocalCopy) return LocalDataDecision.none;
 
   final settled = await localDataSettledSubjects(
     ref.read(preferencesStoreProvider),

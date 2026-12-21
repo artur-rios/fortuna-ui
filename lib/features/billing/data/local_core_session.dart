@@ -132,6 +132,14 @@ class _CoreLocalSession implements LocalCoreSession {
 
   static Future<Result<LocalCoreSession>> open(Ref ref) async {
     final instance = ref.read(instanceConfigProvider);
+    // A copy's core is the app's own while the copy is held (FR-SY-15).
+    if (instance.holdsLocalCopy) {
+      return const Failure(
+        message: "This device's copy of your data is in use by the app.",
+        kind: FailureKind.conflict,
+        code: openElsewhereCode,
+      );
+    }
     if (instance.mode == AppMode.local) {
       return const Failure(
         message:

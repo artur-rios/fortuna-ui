@@ -18,6 +18,7 @@ import 'package:fortuna_ui/core/network/ffi_transport.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
+import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
 import 'package:json_annotation/json_annotation.dart'
     show CheckedFromJsonException, UnrecognizedKeysException;
@@ -196,6 +197,7 @@ const _signedIn = SignedIn(
 
 void main() {
   serverDioTests();
+  copyDioTests();
   group('A 402 and the subscription (UC-52)', () {
     Future<List<void>> signalsFor(String path, int status) async {
       final signals = <void>[];
@@ -1240,6 +1242,47 @@ void main() {
 
       expect(dates, dateOnlyRequestFields);
       expect(timestamps.intersection(dateOnlyRequestFields), isEmpty);
+    });
+  });
+}
+
+void copyDioTests() {
+  Future<ProviderContainer> copyHeld(CoreDispatcher dispatcher) async {
+    final container = ProviderContainer(
+      overrides: [
+        preferencesStoreProvider.overrideWithValue(InMemoryPreferencesStore()),
+        tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+        appConfigProvider.overrideWithValue(_connected),
+        coreDispatcherProvider.overrideWithValue(dispatcher),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container
+        .read(instanceConfigProvider.notifier)
+        .useLocalCopy(
+          const LocalCopyMarker(
+            address: 'https://fortuna.example',
+            subject: 's1',
+          ),
+        );
+    return container;
+  }
+
+  group('dioProvider in a local copy', () {
+    test('GivenCopyHeld_WhenDioRead_ThenPlainHttpToTheServer', () async {
+      final dispatcher = CapturingDispatcher(
+        const CoreResponse(status: 200, body: '{}'),
+      );
+      final container = await copyHeld(dispatcher);
+
+      final dio = container.read(dioProvider);
+      final adapter = CapturingHttpAdapter('{"data":null}');
+      dio.httpClientAdapter = adapter;
+      await dio.get<Object?>('/api/ping');
+
+      expect(dio.options.baseUrl, 'https://fortuna.example');
+      expect(adapter.sent, isNull);
+      expect(dispatcher.sent, isNull, reason: 'nothing reaches the core');
     });
   });
 }

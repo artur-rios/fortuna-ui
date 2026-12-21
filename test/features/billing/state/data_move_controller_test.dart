@@ -130,6 +130,27 @@ void main() {
       expect(rig.serverImports.received, isEmpty);
     });
 
+    test(
+      'GivenCopyHeld_WhenLocalDataDecisionRead_ThenNoneAndCoreNotOpened',
+      () async {
+        final rig = _rig();
+        await rig.container
+            .read(instanceConfigProvider.notifier)
+            .useLocalCopy(
+              const LocalCopyMarker(address: instanceAddress, subject: 's1'),
+            );
+        final eventsBefore = rig.events.length;
+
+        final decision = await rig.container.read(
+          localDataDecisionProvider.future,
+        );
+
+        expect(decision.kind, LocalDataDecisionKind.none);
+        expect(rig.events.skip(eventsBefore), isNot(contains('core.open')));
+        expect(rig.core.openSessions, 0);
+      },
+    );
+
     test('GivenServerAccountNotEmpty_WhenMoveUp_ThenJoinQuestionAsked '
         '(no futile retry)', () async {
       final rig = _rig();

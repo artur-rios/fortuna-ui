@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/bindings/core_dispatcher.dart';
+import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/features/billing/data/data_import_repository.dart';
 import 'package:fortuna_ui/features/billing/data/local_core_session.dart';
@@ -152,6 +153,25 @@ void main() {
       expect(configuration.containsKey('databasePath'), isTrue);
       expect(await session.localAccountExists(), const Success(true));
     });
+
+    test(
+      'GivenCopyHeld_WhenLocalCoreSessionOpened_ThenOpenElsewhere',
+      () async {
+        final (rig, core) = _rig();
+        await rig.container
+            .read(instanceConfigProvider.notifier)
+            .useLocalCopy(
+              const LocalCopyMarker(address: instanceAddress, subject: 's1'),
+            );
+
+        final opened = await rig.container.read(
+          localCoreSessionOpenerProvider,
+        )();
+
+        expect((opened as Failure).code, openElsewhereCode);
+        expect(core.configuration, isNull, reason: 'no core was started');
+      },
+    );
 
     test('GivenOneOpen_WhenAnotherOpened_ThenRefusedOpenElsewhere', () async {
       final (rig, _) = _rig();
