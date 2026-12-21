@@ -43,6 +43,11 @@ class _ScriptedCore implements CoreDispatcher, AbandonableCoreDispatcher {
   CoreResponse? replicaOpenAnswer;
   CoreResponse? erasureAnswer;
 
+  /// What `replica/vacancy` and `replica/forget` answer, instead of an
+  /// empty core and a forget done.
+  CoreResponse? vacancyAnswer;
+  CoreResponse? forgetAnswer;
+
   /// The copy's cursor, as `GET /api/replica` answers it: `null` while the
   /// start's import runs.
   String? replicaCursor = 'c1';
@@ -128,6 +133,11 @@ class _ScriptedCore implements CoreDispatcher, AbandonableCoreDispatcher {
                 'expiresAt': '2026-12-20T11:00:00Z',
               }),
             );
+      case 'fortuna_replica_vacancy':
+        return vacancyAnswer ??
+            CoreResponse(status: 200, body: _envelope({'holds': null}));
+      case 'fortuna_replica_forget':
+        return forgetAnswer ?? CoreResponse(status: 200, body: _envelope(null));
       case 'fortuna_replica_state':
         return CoreResponse(
           status: 200,
@@ -628,6 +638,98 @@ void main() {
       final opened = await session.openReplica('a2V5');
 
       expect((opened as Failure).code, 'not-a-replica');
+    });
+
+    test('GivenEachHolding_WhenVacancyAsked_ThenItsValue', () async {
+      final (rig, core) = _rig();
+      final session = await _open(rig);
+      addTearDown(session.close);
+      const holdings = {
+        null: CoreVacancy.vacant,
+        'replica': CoreVacancy.replica,
+        'localAccount': CoreVacancy.localAccount,
+        'keptData': CoreVacancy.keptData,
+        'leftovers': CoreVacancy.leftovers,
+      };
+
+      for (final MapEntry(:key, :value) in holdings.entries) {
+        core.vacancyAnswer = CoreResponse(
+          status: 200,
+          body: _envelope({'holds': key}),
+        );
+
+        final vacancy = await session.replicaVacancy();
+
+        expect((vacancy as Success<CoreVacancy>).value, value, reason: key);
+      }
+      final (symbol, request) = core.calls.last;
+      expect(symbol, 'fortuna_replica_vacancy');
+      expect(request['token'], anyOf(isNull, isEmpty));
+    });
+
+    test('GivenAnImportRunning_WhenVacancyAsked_ThenCoreNotEmpty', () async {
+      final (rig, core) = _rig();
+      core.vacancyAnswer = CoreResponse(
+        status: 409,
+        body: jsonEncode({
+          'success': false,
+          'data': {'code': 'core-not-empty'},
+          'messages': const <String>[],
+          'errors': ['A start is under way.'],
+        }),
+      );
+      final session = await _open(rig);
+      addTearDown(session.close);
+
+      final vacancy = await session.replicaVacancy();
+
+      expect((vacancy as Failure).code, coreNotEmptyCode);
+    });
+
+    test('GivenAnAnswerItDoesNotKnow_WhenVacancyAsked_ThenAFailure', () async {
+      final (rig, core) = _rig();
+      core.vacancyAnswer = CoreResponse(
+        status: 200,
+        body: _envelope({'holds': 'somethingNew'}),
+      );
+      final session = await _open(rig);
+      addTearDown(session.close);
+
+      final vacancy = await session.replicaVacancy();
+
+      expect((vacancy as Failure).kind, FailureKind.serverError);
+    });
+
+    test('GivenLeftovers_WhenForgotten_ThenTheCoresForgetIsAsked', () async {
+      final (rig, core) = _rig();
+      final session = await _open(rig);
+      addTearDown(session.close);
+
+      final forgotten = await session.forgetReplica();
+
+      expect(forgotten, isA<Success<void>>());
+      final (symbol, request) = core.calls.last;
+      expect(symbol, 'fortuna_replica_forget');
+      expect(request['body'], <String, Object?>{});
+    });
+
+    test('GivenKeptData_WhenForgotten_ThenNotAReplica', () async {
+      final (rig, core) = _rig();
+      core.forgetAnswer = CoreResponse(
+        status: 409,
+        body: jsonEncode({
+          'success': false,
+          'data': {'code': 'not-a-replica'},
+          'messages': const <String>[],
+          'errors': ['This core holds no local copy.'],
+        }),
+      );
+      final session = await _open(rig);
+      addTearDown(session.close);
+
+      final forgotten = await session.forgetReplica();
+
+      expect((forgotten as Failure).code, notAReplicaCode);
     });
 
     test('GivenOpen_WhenClosed_ThenCoreShutDown', () async {

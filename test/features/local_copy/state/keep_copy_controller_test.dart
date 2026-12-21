@@ -1837,6 +1837,28 @@ void main() {
       expect(rig.device.keys.value, isNull);
     });
 
+    test('GivenTheReopenFindsNoCopy_WhenDiscarded_ThenDoneWithoutAsking'
+        'TheCoreToForget', () async {
+      final rig = await started(null, pending: 1);
+      rig.device.keys.value = null;
+      rig.access.reset();
+      await rig.access.open();
+      expect(rig.accessState, isA<CopyAccessKeyLost>());
+      // Gone from the core since it was found lost: `forget` would now
+      // clear whatever else the core holds, which isn't this copy.
+      rig.device.core.replica = false;
+
+      final discarded = await rig.container.read(lostCopyProvider).discard();
+
+      expect(discarded, LostCopyDiscard.discarded);
+      expect(rig.replica.forgets, 0);
+      expect(rig.replica.log, isNot(contains('forget')));
+      expect(rig.replica.log, isNot(contains('forget refused')));
+      expect(rig.instance.localCopy, isNull);
+      expect(rig.device.keys.value, isNull);
+      expect(rig.accessState, isA<CopyAccessNone>());
+    });
+
     test(
       'GivenForgetRefused_WhenDiscarded_ThenMarkerAndKeyKept (A69)',
       () async {

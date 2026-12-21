@@ -108,6 +108,11 @@ class _Core implements CoreDispatcher {
     switch (symbol) {
       case 'fortuna_api_local_accounts_status_get':
         return CoreResponse(status: 200, body: _envelope({'exists': false}));
+      case 'fortuna_replica_vacancy':
+        return CoreResponse(
+          status: 200,
+          body: _envelope({'holds': replica ? 'replica' : null}),
+        );
       case 'fortuna_replica_open':
         if (!replica) {
           return _refused(409, 'not-a-replica', 'No local copy here.');
@@ -425,7 +430,7 @@ void main() {
           ),
           [
             'core.open',
-            'core.exists',
+            'core.vacancy',
             'core.unlock',
             'core.erase',
             'key.write',
@@ -457,7 +462,7 @@ void main() {
         ),
         [
           'core.open',
-          'core.exists',
+          'core.vacancy',
           'core.unlock',
           'core.export',
           'save:1',
@@ -618,14 +623,16 @@ void main() {
         expect(rig.state, isA<StartDone>());
         expect(rig.core.starts, 2);
         expect(rig.instance.localCopy, _copyMarker);
-        final opened = [
-          for (final request in rig.core.sent('fortuna_replica_open'))
-            (request['body']! as Map)['deviceKey'],
-        ];
-        // A74: each start asks whether the core holds a copy, with a key
-        // that is never stored; no key was left behind to try.
-        expect(opened, hasLength(2), reason: 'one question per start');
-        expect(opened, isNot(contains(firstKey)));
+        // Each start asks the core what it holds; no key was left behind
+        // to try, and no key is made up to ask with.
+        expect(
+          rig.core.sent('fortuna_replica_vacancy'),
+          hasLength(2),
+          reason: 'one question per start',
+        );
+        expect(rig.core.sent('fortuna_replica_open'), isEmpty);
+        final second = rig.core.sent('fortuna_replica_start').last['body']!;
+        expect((second as Map)['deviceKey'], isNot(firstKey));
       },
     );
 
@@ -686,48 +693,272 @@ void main() {
       expect(other.data.core.openSessions, 0);
     });
 
-    test('GivenCoreHoldsACopyThisDeviceHasNoKeyFor_WhenStarted_ThenCore'
-        'NotEmptyBeforeAnythingIsDownloaded (A74)', () async {
-      final rig = _rig();
-      rig.data.core
-        ..accountExists = false
-        ..copyKey = 'lost-key'
-        ..copy = const ReplicaState(
-          serverAddress: instanceAddress,
-          subject: serverSubject,
-          cursor: 'c1',
-          pending: 0,
-          conflicts: 0,
-          missingAttachments: 0,
+    group('What the core holds, asked before anything is downloaded', () {
+      /// What a start that stopped before the download leaves: nothing
+      /// downloaded, no key, no copy started, the core let go.
+      void nothingDownloaded(_Rig rig) {
+        expect(
+          rig.events.where((e) => e.startsWith('serverDio:')),
+          isEmpty,
+          reason: 'a start that cannot finish downloads nothing',
         );
+        expect(rig.data.core.starts, isEmpty);
+        expect(rig.keys.value, isNull);
+        expect(rig.events, isNot(contains('key.write')));
+        expect(rig.instance.localCopy, isNull);
+        expect(rig.data.core.openSessions, 0);
+      }
 
-      await rig.controller.start();
-
-      final failed = rig.state as StartFailed;
-      expect(failed.failure.code, coreNotEmptyCode);
-      expect(
-        rig.events.where((e) => e.startsWith('serverDio:')),
-        isEmpty,
-        reason: 'a doomed start downloads nothing',
+      const lostCopy = ReplicaState(
+        serverAddress: instanceAddress,
+        subject: serverSubject,
+        cursor: 'c1',
+        pending: 0,
+        conflicts: 0,
+        missingAttachments: 0,
       );
-      expect(rig.data.core.starts, isEmpty);
-      expect(rig.keys.value, isNull);
-      expect(rig.events, isNot(contains('key.write')));
-      expect(rig.instance.localCopy, isNull);
-      expect(rig.data.core.openSessions, 0);
-    });
 
-    test('GivenEmptyCore_WhenStarted_ThenAskedWhetherItHoldsACopyBeforeThe'
-        'Download (A74)', () async {
-      final rig = _rig();
-      rig.data.core.accountExists = false;
+      test('GivenVacantCore_WhenStarted_ThenVacancyAskedBeforeTheDownload'
+          'AndNoKeyMadeUpToAsk', () async {
+        final rig = _rig();
+        rig.data.core.accountExists = false;
 
-      await rig.controller.start();
+        await rig.controller.start();
 
-      expect(rig.state, isA<StartDone>());
-      final asked = rig.events.indexOf('core.replicaOpen');
-      expect(asked, isNonNegative);
-      expect(asked, lessThan(rig.events.indexOf('serverDio:export')));
+        expect(rig.state, isA<StartDone>());
+        final asked = rig.events.indexOf('core.vacancy');
+        expect(asked, isNonNegative);
+        expect(asked, lessThan(rig.events.indexOf('serverDio:export')));
+        expect(rig.events, isNot(contains('core.replicaOpen')));
+      });
+
+      test('GivenKeptData_WhenStarted_ThenDeviceKeepsKeptDataNoDiscard'
+          'OfferedAndNothingDownloaded', () async {
+        final rig = _rig();
+        rig.data.core
+          ..accountExists = false
+          ..holds = CoreVacancy.keptData;
+
+        await rig.controller.start();
+
+        expect(rig.state, const TypeMatcher<StartNothingChanged>());
+        expect((rig.state as StartNothingChanged).reason, deviceKeepsKeptData);
+        expect(rig.states, isNot(contains(isA<StartBlockedByUnownedData>())));
+        expect(rig.events, isNot(contains('core.forget')));
+        expect(rig.data.core.holds, CoreVacancy.keptData);
+        nothingDownloaded(rig);
+      });
+
+      test('GivenCopyThisDeviceHasNoKeyFor_WhenStarted_ThenBlockedByUnowned'
+          'DataAndNothingDownloaded', () async {
+        final rig = _rig();
+        rig.data.core
+          ..accountExists = false
+          ..copyKey = 'lost-key'
+          ..copy = lostCopy;
+
+        await rig.controller.start();
+
+        expect(rig.state, const StartBlockedByUnownedData());
+        expect(rig.events, isNot(contains('core.forget')));
+        expect(rig.data.core.copy, isNotNull, reason: 'the user decides');
+        nothingDownloaded(rig);
+      });
+
+      test('GivenLeftovers_WhenStarted_ThenBlockedByUnownedDataAndNothing'
+          'Downloaded', () async {
+        final rig = _rig();
+        rig.data.core
+          ..accountExists = false
+          ..holds = CoreVacancy.leftovers;
+
+        await rig.controller.start();
+
+        expect(rig.state, const StartBlockedByUnownedData());
+        expect(rig.data.core.holds, CoreVacancy.leftovers);
+        nothingDownloaded(rig);
+      });
+
+      test('GivenBlockedByLeftovers_WhenDiscarded_ThenForgottenAndTheStart'
+          'BeginsAgainFromTheVacancy', () async {
+        final rig = _rig();
+        rig.data.core
+          ..accountExists = false
+          ..holds = CoreVacancy.leftovers;
+        await rig.controller.start();
+        rig.events.clear();
+
+        await rig.controller.discardUnownedData();
+
+        expect(rig.state, isA<StartDone>());
+        expect(rig.data.core.forgets, 1);
+        expect(
+          rig.events.where(
+            (e) =>
+                e == 'core.forget' ||
+                e == 'core.vacancy' ||
+                e == 'serverDio:export' ||
+                e == 'core.replicaStart',
+          ),
+          [
+            'core.forget',
+            'core.vacancy',
+            'serverDio:export',
+            'core.replicaStart',
+          ],
+        );
+        expect(rig.instance.localCopy, _copyMarker);
+        expect(rig.data.core.openSessions, 0);
+      });
+
+      test('GivenBlockedByACopyWithoutItsKey_WhenDiscarded_ThenTheCopyIs'
+          'ForgottenAndTheStartTakesOne', () async {
+        final rig = _rig();
+        rig.data.core
+          ..accountExists = false
+          ..copyKey = 'lost-key'
+          ..copy = lostCopy;
+        await rig.controller.start();
+
+        await rig.controller.discardUnownedData();
+
+        expect(rig.state, isA<StartDone>());
+        expect(rig.data.core.forgets, 1);
+        expect(rig.data.core.starts, hasLength(1));
+        expect(rig.data.core.copyKey, rig.keys.value);
+      });
+
+      test('GivenALeftOverKeyTheCopyRefuses_WhenStarted_ThenBlockedByUnowned'
+          'DataNotAFailure', () async {
+        final rig = _rig();
+        rig.data.core
+          ..accountExists = false
+          ..copyKey = 'lost-key'
+          ..copy = lostCopy;
+        rig.keys.value = 'left-over';
+
+        await rig.controller.start();
+
+        expect(rig.state, const StartBlockedByUnownedData());
+        expect(rig.events.where((e) => e.startsWith('serverDio:')), isEmpty);
+        expect(rig.data.core.starts, isEmpty);
+
+        await rig.controller.discardUnownedData();
+
+        expect(rig.state, isA<StartDone>());
+        expect(rig.keys.value, isNot('left-over'));
+        expect(rig.data.core.copyKey, rig.keys.value);
+      });
+
+      test('GivenBlocked_WhenTheForgetIsRefused_ThenCopyNotDiscardedSaid'
+          'AndOfferedAgain', () async {
+        final rig = _rig();
+        rig.data.core
+          ..accountExists = false
+          ..holds = CoreVacancy.leftovers
+          ..forgetFailure = const Failure(
+            message: 'An import is running.',
+            kind: FailureKind.conflict,
+            code: coreNotEmptyCode,
+          );
+        await rig.controller.start();
+
+        await rig.controller.discardUnownedData();
+
+        expect(rig.state, const StartBlockedByUnownedData(discardFailed: true));
+        expect(rig.data.core.holds, CoreVacancy.leftovers);
+        nothingDownloaded(rig);
+
+        rig.data.core.forgetFailure = null;
+        await rig.controller.discardUnownedData();
+
+        expect(rig.state, isA<StartDone>());
+      });
+
+      test('GivenNotBlocked_WhenDiscardAsked_ThenNothingForgotten', () async {
+        final rig = _rig();
+        rig.data.core
+          ..accountExists = false
+          ..holds = CoreVacancy.keptData;
+        await rig.controller.start();
+
+        await rig.controller.discardUnownedData();
+
+        expect(rig.events, isNot(contains('core.forget')));
+        expect(rig.state, isA<StartNothingChanged>());
+      });
+
+      test('GivenBlocked_WhenAnotherAccountSignsIn_ThenIdleAndNothing'
+          'Forgotten (A52)', () async {
+        final rig = _rig();
+        rig.data.core
+          ..accountExists = false
+          ..holds = CoreVacancy.leftovers;
+        await rig.controller.start();
+
+        rig.data.becomeSession(
+          const SignedIn(
+            role: Role.accountOwner,
+            mode: AppMode.connected,
+            subjectReference: 'another-subject',
+          ),
+        );
+        await pumpEventQueue();
+        await rig.controller.discardUnownedData();
+
+        expect(rig.state, isA<StartIdle>());
+        expect(rig.events, isNot(contains('core.forget')));
+      });
+
+      test('GivenAnImportRunning_WhenStarted_ThenTheCoreHoldsACopyAnd'
+          'NothingDownloaded', () async {
+        final rig = _rig();
+        rig.data.core
+          ..accountExists = false
+          ..vacancyFailure = const Failure(
+            message: 'A start is under way.',
+            kind: FailureKind.conflict,
+            code: coreNotEmptyCode,
+          );
+
+        await rig.controller.start();
+
+        final failed = (rig.state as StartFailed).failure;
+        expect(failed.code, coreNotEmptyCode);
+        expect(
+          failed.message,
+          "This device already keeps a copy of someone's data.",
+        );
+        nothingDownloaded(rig);
+      });
+
+      test(
+        'GivenLocalAccount_WhenStarted_ThenItsPasswordAskedAsBefore',
+        () async {
+          final rig = _rig();
+
+          await rig.controller.start();
+
+          expect(rig.state, const TypeMatcher<StartNeedsPassword>());
+          expect(rig.events.where((e) => e.startsWith('serverDio:')), isEmpty);
+          expect(rig.events, isNot(contains('core.forget')));
+        },
+      );
+
+      test('GivenThisDevicesOwnCopy_WhenStarted_ThenAlreadyKeptAndThe'
+          'CoreNotAsked', () async {
+        final rig = _rig();
+        await rig.holdCopy();
+
+        await rig.controller.start();
+
+        expect(
+          (rig.state as StartNothingChanged).reason,
+          "This device already keeps a copy of someone's data.",
+        );
+        expect(rig.data.core.opens, 0);
+        expect(rig.events, isNot(contains('core.vacancy')));
+      });
     });
 
     test(

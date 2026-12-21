@@ -10,7 +10,7 @@ library;
 import 'core_route.dart';
 import 'fortuna_routes.dart';
 
-/// The 16 routes of a local copy.
+/// The 17 routes of a local copy.
 const replicaRoutes = <CoreRoute>[
   CoreRoute('GET', '/api/replica', 'fortuna_replica_state'),
   CoreRoute('POST', '/api/replica/start', 'fortuna_replica_start'),
@@ -52,6 +52,7 @@ const replicaRoutes = <CoreRoute>[
   ),
   CoreRoute('POST', '/api/replica/end', 'fortuna_replica_end'),
   CoreRoute('POST', '/api/replica/forget', 'fortuna_replica_forget'),
+  CoreRoute('GET', '/api/replica/vacancy', 'fortuna_replica_vacancy'),
 ];
 
 /// Every route a core serves: the API's, then the local copy's.

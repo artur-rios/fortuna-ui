@@ -58,12 +58,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   are read again from the server, and the sync goes on. A redone change shows on the device at once, and a change that
   depended on it is redone with the server's ids; once the change another one depended on has left the conflict list,
   that one says it can be redone. Keeping the copy as local data says how many changes stay on the device, and apart,
-  how many changes the server refused won't be kept. A copy that can't be started because the device already holds
-  one it can't open says so before anything is downloaded. On the web, a tab whose account no longer matches the copy
-  another tab took signs out and says why, and an account erased from another tab has its copy erased by the tab that
-  keeps it. On Android, an error reading the device's secure storage never erases the key that opens the copy. A copy
-  whose account was erased stops syncing, keeps its changes and conflicts, and offers to keep it as local data or to
-  sign out.
+  how many changes the server refused won't be kept. Before anything is downloaded, a copy's start asks what the
+  device already holds: data no account here can open, or a copy it has no key for, is said, with *Discard this
+  device's copy* (after its warning), and once discarded the start goes on; data an earlier copy kept as local data is
+  never offered for discarding, and the start says to open it in local mode first. On the web, a tab whose account no
+  longer matches the copy another tab took signs out and says why, and an account erased from another tab has its copy
+  erased by the tab that keeps it. On Android, an error reading the device's secure storage never erases the key that
+  opens the copy. A copy whose account was erased stops syncing, keeps its changes and conflicts, and offers to keep it
+  as local data or to sign out.
 
 ### Fixed
 

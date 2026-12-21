@@ -480,3 +480,20 @@ const recoveredNoNewCodes =
 /// by a sign-out.
 const copyAccountErasedText =
     "This device's copy belongs to an account that was erased.";
+
+// ---------------------------------------------------------------------------
+// Text the fixed copy has none for (a start that never dead-ends), listed for
+// the owner's review.
+
+/// A start found what a copy kept as local data left (`keptData`): the
+/// local account made next adopts it, so it is never offered for
+/// discarding.
+const deviceKeepsKeptData =
+    'This device keeps the data of an earlier copy. Open it in local mode '
+    'before keeping a new copy here.';
+
+/// A start found a copy this device has no key for, or data no account
+/// here can open (`leftovers`): discarding it lets the start go on.
+const deviceHoldsUnownedData =
+    'This device holds data that no account here can open. Discard it to '
+    'keep a copy on this device.';

@@ -95,6 +95,19 @@ abstract interface class LocalCoreSession {
   /// answers `409` `not-a-replica` ([Failure.code]).
   Future<Result<ReplicaState>> openReplica(String deviceKey);
 
+  /// What this core holds before a start (`GET /api/replica/vacancy`), by
+  /// the rule the core's start refuses a core with: a start is accepted
+  /// only for [CoreVacancy.vacant]. A start's import still pending or
+  /// running answers `409` `core-not-empty` ([Failure.code]).
+  Future<Result<CoreVacancy>> replicaVacancy();
+
+  /// Forgets what the core holds that no key or account here opens
+  /// (`POST /api/replica/forget`, no token): a copy, as its `end` with
+  /// `keep: false, discardPending: true` would, or [CoreVacancy.leftovers].
+  /// Kept data, a local account and an empty core answer `409`
+  /// `not-a-replica` ([Failure.code]), untouched.
+  Future<Result<void>> forgetReplica();
+
   /// Makes this core a local copy of [subject] on [serverAddress], restored
   /// from the server's [archive] (contract section 4,
   /// [startCoreReplica]).
@@ -116,6 +129,39 @@ abstract interface class LocalCoreSession {
 
 /// The [Failure.code] of a core that holds no local copy.
 const notAReplicaCode = 'not-a-replica';
+
+/// What a core holds before a start (`GET /api/replica/vacancy`), the
+/// first that applies.
+enum CoreVacancy {
+  /// Nothing: no copy, local account, profile, record or copy's work row.
+  /// The only answer a start is not refused for.
+  vacant,
+
+  /// A local copy (its marker).
+  replica,
+
+  /// A local account.
+  localAccount,
+
+  /// What a copy kept as local data leaves (`end` with `keep: true`): one
+  /// profile and no copy's work row. The local account created next adopts
+  /// it, so it is the user's, never discarded from a start.
+  keptData,
+
+  /// Data no account here can open: a copy's work rows, or profiles or
+  /// records the next local account would not adopt. Forget clears it.
+  leftovers;
+
+  /// The core's `holds`, or `null` for a value it does not know.
+  static CoreVacancy? fromHolds(Object? holds) => switch (holds) {
+    null => vacant,
+    'replica' => replica,
+    'localAccount' => localAccount,
+    'keptData' => keptData,
+    'leftovers' => leftovers,
+    _ => null,
+  };
+}
 
 /// The [Failure.code] of a core that refuses a start because it holds data.
 const coreNotEmptyCode = 'core-not-empty';
@@ -377,6 +423,42 @@ class _CoreLocalSession implements LocalCoreSession {
         message: "The core's answer could not be read.",
         kind: FailureKind.serverError,
       );
+    }
+  }
+
+  @override
+  Future<Result<CoreVacancy>> replicaVacancy() async {
+    try {
+      final data = _dataOf(
+        (await _dio.get<Object?>('/api/replica/vacancy')).data,
+      );
+      final vacancy = data == null || !data.containsKey('holds')
+          ? null
+          : CoreVacancy.fromHolds(data['holds']);
+      if (vacancy == null) {
+        return const Failure(
+          message: 'The core did not say what this device holds.',
+          kind: FailureKind.serverError,
+        );
+      }
+      return Success(vacancy);
+    } on DioException catch (exception) {
+      return failureFromDioException<CoreVacancy>(exception);
+    } on FormatException {
+      return const Failure(
+        message: "The core's answer could not be read.",
+        kind: FailureKind.serverError,
+      );
+    }
+  }
+
+  @override
+  Future<Result<void>> forgetReplica() async {
+    try {
+      await _dio.post<Object?>('/api/replica/forget', data: const {});
+      return const Success(null);
+    } on DioException catch (exception) {
+      return failureFromDioException<void>(exception);
     }
   }
 

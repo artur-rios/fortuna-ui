@@ -5,7 +5,9 @@
 /// The core forgets the copy (`replica.forget()`, which needs no token),
 /// and then the marker and the key go. `not-a-replica` counts as done;
 /// any other refusal keeps the marker, so the copy is offered again. A
-/// later start on this device finds the core empty.
+/// copy already gone from the core (its reopen answers `not-a-replica`) is
+/// not forgotten again: `forget` would clear what else the core holds,
+/// which is not this copy. Only the marker and the key go.
 library;
 
 import 'package:flutter/foundation.dart';
@@ -87,10 +89,15 @@ class LostCopy {
             await access.open();
             if (!_ref.mounted) return outcome;
         }
+        // Whether the core still holds the copy, to be forgotten.
+        var held = true;
         switch (_ref.read(localCopyAccessProvider)) {
-          // Still lost, or gone from the core: forgotten, as below.
-          case CopyAccessKeyLost() || CopyAccessNotAReplica():
+          // Still lost: forgotten, as below.
+          case CopyAccessKeyLost():
             break;
+          // Gone from the core already: nothing of it is left to forget.
+          case CopyAccessNotAReplica():
+            held = false;
           case CopyAccessOpen():
             return outcome = LostCopyDiscard.opened;
           // Not known (the open failed): nothing is dropped.
@@ -99,9 +106,12 @@ class LostCopy {
         }
         // The core first: a marker dropped before it would leave a copy
         // that nothing on this device can name or erase.
-        final forgotten = await _ref.read(replicaRepositoryProvider).forget();
-        if (forgotten case Failure(:final code) when code != notAReplicaCode) {
-          return outcome;
+        if (held) {
+          final forgotten = await _ref.read(replicaRepositoryProvider).forget();
+          if (forgotten case Failure(:final code)
+              when code != notAReplicaCode) {
+            return outcome;
+          }
         }
         await keys.clear();
         await markers.leaveLocalCopy();

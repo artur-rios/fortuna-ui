@@ -445,6 +445,69 @@ void main() {
       expect(_key('failed'), findsNothing);
     });
 
+    testWidgets('GivenBlockedByUnownedData_WhenShown_ThenSaidAndDiscarded'
+        'AfterTheWarning', (tester) async {
+      final screen = await _pump(
+        tester,
+        startState: const StartBlockedByUnownedData(),
+      );
+
+      expect(
+        tester.widget<Text>(_key('unownedData')).data,
+        deviceHoldsUnownedData,
+      );
+      expect(find.text(copyNotDiscarded), findsNothing);
+
+      await tester.tap(_key('discardUnowned'));
+      await tester.pumpAndSettle();
+      expect(find.text(discardLostCopyWarning), findsOneWidget);
+      expect(screen.start.calls, isEmpty, reason: 'warned first');
+
+      await tester.tap(_key('discardUnowned.cancel'));
+      await tester.pumpAndSettle();
+      expect(screen.start.calls, isEmpty);
+
+      await tester.tap(_key('discardUnowned'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('discardUnowned.confirm'));
+      await tester.pumpAndSettle();
+      expect(screen.start.calls, ['discardUnownedData']);
+    });
+
+    testWidgets('GivenTheDiscardRefused_WhenShown_ThenCopyNotDiscardedSaid'
+        'AndOfferedAgain', (tester) async {
+      final screen = await _pump(
+        tester,
+        startState: const StartBlockedByUnownedData(discardFailed: true),
+      );
+
+      expect(find.text(copyNotDiscarded), findsOneWidget);
+      expect(
+        find.widgetWithText(OutlinedButton, discardLostCopyLabel),
+        findsOneWidget,
+      );
+
+      await tester.tap(_key('dismiss'));
+      await tester.pump();
+
+      expect(screen.start.calls, ['cancel']);
+      expect(_key('unownedData'), findsNothing);
+    });
+
+    testWidgets('GivenKeptData_WhenTheStartStops_ThenItsMessageAndNo'
+        'Discard', (tester) async {
+      await _pump(
+        tester,
+        startState: const StartNothingChanged(deviceKeepsKeptData),
+      );
+
+      expect(
+        tester.widget<Text>(_key('nothingChanged')).data,
+        deviceKeepsKeptData,
+      );
+      expect(find.text(discardLostCopyLabel), findsNothing);
+    });
+
     testWidgets('GivenStartWhoseEndIsUnknown_WhenFailed_ThenNotSaidServer'
         'Only', (tester) async {
       await _pump(

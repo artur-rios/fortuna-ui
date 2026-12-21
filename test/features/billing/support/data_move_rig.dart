@@ -94,6 +94,26 @@ class FakeCore {
   /// What opening the copy answers instead, when set.
   Failure<ReplicaState>? openReplicaFailure;
 
+  /// What the core holds with no copy and no local account, as its vacancy
+  /// says it (`keptData`, `leftovers`); `null` when it holds nothing else.
+  CoreVacancy? holds;
+
+  /// What asking the vacancy answers instead, when set.
+  Failure<CoreVacancy>? vacancyFailure;
+
+  /// What forgetting answers instead, when set.
+  Failure<void>? forgetFailure;
+
+  /// How many times `forget` cleared something.
+  int forgets = 0;
+
+  /// What `GET /api/replica/vacancy` answers, in the core's precedence.
+  CoreVacancy get vacancy => copy != null
+      ? CoreVacancy.replica
+      : accountExists
+      ? CoreVacancy.localAccount
+      : holds ?? CoreVacancy.vacant;
+
   /// What a start answers; by default the copy is made.
   Result<ImportOutcome> startResult = const Success(ImportOutcome());
 
@@ -252,6 +272,38 @@ class _FakeCoreSession implements LocalCoreSession {
       );
     }
     return Success(copy);
+  }
+
+  @override
+  Future<Result<CoreVacancy>> replicaVacancy() async {
+    core.events.add('core.vacancy');
+    return core.vacancyFailure ?? Success(core.vacancy);
+  }
+
+  @override
+  Future<Result<void>> forgetReplica() async {
+    core.events.add('core.forget');
+    final refused = core.forgetFailure;
+    if (refused != null) return refused;
+    switch (core.vacancy) {
+      case CoreVacancy.replica:
+        core
+          ..copy = null
+          ..copyKey = null;
+      case CoreVacancy.leftovers:
+        core.holds = null;
+      // Kept data, a local account or nothing: not the core's to forget.
+      case CoreVacancy.keptData ||
+          CoreVacancy.localAccount ||
+          CoreVacancy.vacant:
+        return const Failure(
+          message: 'This core holds no local copy.',
+          kind: FailureKind.conflict,
+          code: notAReplicaCode,
+        );
+    }
+    core.forgets++;
+    return const Success(null);
   }
 
   @override
