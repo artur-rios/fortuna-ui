@@ -882,6 +882,28 @@ void main() {
       expect(find.text(copyNotDiscarded), findsNothing);
     });
 
+    testWidgets('GivenAnotherTabHoldsTheCopy_WhenTheDiscardIsConfirmed_Then'
+        'HeldElsewhereSaid (A61)', (tester) async {
+      final lost = _LostCopy()..answer = LostCopyDiscard.elsewhere;
+      await _pump(
+        tester,
+        holdsCopy: true,
+        access: const CopyAccessKeyLost(),
+        status: const SyncStatus(SyncPhase.keyLost),
+        lost: lost,
+      );
+      expect(find.text(copyHeldElsewhere), findsNothing);
+
+      await tester.tap(_key('discardLost'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('discardLost.confirm'));
+      await tester.pumpAndSettle();
+
+      expect(lost.discards, 1);
+      expect(find.text(copyHeldElsewhere), findsOneWidget);
+      expect(find.text(copyNotDiscarded), findsNothing);
+    });
+
     testWidgets('GivenTheKeyBackBeforeTheDiscard_WhenConfirmed_ThenNothing'
         'Said (A74)', (tester) async {
       // The copy opens instead: whatever the access shows a moment later,

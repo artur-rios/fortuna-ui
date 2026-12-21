@@ -49,7 +49,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   one from the server, but only once every change has been sent or settled. A copy whose key is lost from the device
   can be discarded, so the device works on the server again, and the copy is erased from the device with it. So can a
   copy its stored key no longer opens, as after a restore that brought the copy back without its key; a key back on
-  the device before the discard opens the copy instead, and a discard that fails says so and is offered again. Once a
+  the device before the discard opens the copy instead, a discard that fails says so and is offered again, and one
+  another tab stops says that tab keeps the copy. Once a
   copy is discarded, a session the server hadn't confirmed yet goes on if the server accepts it when it next answers,
   and ends with the reason if it refuses it. An account erased while its copy's key is lost has that copy discarded,
   or, where that fails, erased the next time Fortuna starts. A change made in another tab while the sign-out question
@@ -64,9 +65,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   never offered for discarding: the start says to open it in local mode first and offers *Use this device only*, which
   signs out and leads to the local sign-in, where the local account created adopts it. On the web, a tab whose account
   no longer matches the copy another tab took signs out and says why, and an account erased from another tab has its
-  copy erased by the tab that keeps it. On Android, an error reading the device's secure storage never erases the key that
-  opens the copy. A copy whose account was erased stops syncing, keeps its changes and conflicts, and offers to keep it
-  as local data or to sign out.
+  copy erased by the tab that keeps it. On Android, an error reading the device's secure storage doesn't erase the key
+  that opens the copy; the one exception is a storage that can't be opened at all, which is reset, and that drops the
+  key. A copy whose account was erased stops syncing, also after Fortuna starts again, keeps its changes and
+  conflicts, and offers to keep it as local data or to sign out; with nothing left to send and no conflict, *Server
+  only* erases it.
 
 ### Fixed
 

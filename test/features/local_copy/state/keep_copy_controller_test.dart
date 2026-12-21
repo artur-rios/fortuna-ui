@@ -78,6 +78,9 @@ class _Core implements CoreDispatcher {
   /// Whether the copy's open fails for a reason of the core's own (500).
   bool openFails = false;
 
+  /// Whether another tab of this browser holds the core (A61).
+  bool elsewhere = false;
+
   /// Whether the core holds a local account, and its secret.
   bool accountExists = false;
   String? name;
@@ -101,6 +104,12 @@ class _Core implements CoreDispatcher {
     switch (symbol) {
       case 'fortuna_replica_open':
         log.add('open');
+        if (elsewhere) {
+          throw const CoreUnavailable(
+            'Another tab holds the core.',
+            kind: CoreUnavailableKind.openElsewhere,
+          );
+        }
         if (openFails) {
           return CoreResponse(
             status: 500,
@@ -805,6 +814,30 @@ void main() {
       expect(rig.device.keys.value, 'k1');
       expect(rig.device.core.creations, isEmpty);
       expect(rig.access.closing, isFalse);
+    });
+
+    test('GivenTheStopKeptWithTheCopy_WhenKeptAndFinished_ThenTheMarker'
+        'GoesWithTheCopy (FR-SY-18)', () async {
+      final rig = _Rig();
+      await rig.holdCopy(
+        const LocalCopyMarker(
+          address: _address,
+          subject: _subject,
+          accountErased: true,
+        ),
+      );
+      await rig.keepUpToCodes();
+      expect(rig.instance.localCopy?.ending, LocalCopyEnding.keep);
+      expect(rig.instance.localCopy?.accountErased, isTrue);
+
+      await rig.controller.confirmCodes();
+
+      expect(rig.state, const KeepCopyDone());
+      expect(rig.instance.localCopy, isNull);
+      expect(
+        await rig.device.preferences.read(PreferenceKey.localCopy),
+        isNull,
+      );
     });
 
     test('GivenCodesConfirmed_WhenFinished_ThenLocalModeSignedInLocallyKey'
@@ -1801,6 +1834,61 @@ void main() {
       expect(rig.accessState, isA<CopyAccessNone>());
       expect(rig.replica.ends, isEmpty, reason: "the copy can't be opened");
       expect(await rig.deviceMode, DeviceMode.keepCopy);
+    });
+
+    test('GivenKeyLostAndTheStopKeptWithTheCopy_WhenDiscarded_ThenThe'
+        'MarkerGoes (FR-SY-18, A69)', () async {
+      final rig = await started(null, pending: 1);
+      await rig.container
+          .read(instanceConfigProvider.notifier)
+          .markLocalCopyAccountErased(_subject);
+      rig.device.keys.value = null;
+      rig.access.reset();
+      await rig.access.open();
+
+      final discarded = await rig.container.read(lostCopyProvider).discard();
+
+      expect(discarded, LostCopyDiscard.discarded);
+      expect(rig.instance.localCopy, isNull);
+      expect(
+        await rig.device.preferences.read(PreferenceKey.localCopy),
+        isNull,
+      );
+    });
+
+    test('GivenKeyLost_WhenAnotherTabHoldsTheCopy_ThenElsewhereAndNothing'
+        'Touched (A61, A69)', () async {
+      final rig = await started(null, pending: 1);
+      rig.device.keys.value = null;
+      rig.access.reset();
+      await rig.access.open();
+      rig.device.core.elsewhere = true;
+      await rig.access.open();
+      expect(rig.accessState, isA<CopyAccessElsewhere>());
+
+      final discarded = await rig.container.read(lostCopyProvider).discard();
+
+      expect(discarded, LostCopyDiscard.elsewhere);
+      expect(rig.replica.forgets, 0);
+      expect(rig.instance.localCopy, _marker);
+      expect(rig.accessState, isA<CopyAccessElsewhere>());
+    });
+
+    test('GivenKeyLost_WhenAnotherTabTakesTheCopyAsTheDiscardReopensIt_Then'
+        'ElsewhereAndNothingTouched (A61, A69)', () async {
+      final rig = await started(null, pending: 1);
+      rig.device.keys.value = null;
+      rig.access.reset();
+      await rig.access.open();
+      expect(rig.accessState, isA<CopyAccessKeyLost>());
+      rig.device.core.elsewhere = true;
+
+      final discarded = await rig.container.read(lostCopyProvider).discard();
+
+      expect(discarded, LostCopyDiscard.elsewhere);
+      expect(rig.replica.forgets, 0);
+      expect(rig.instance.localCopy, _marker);
+      expect(rig.accessState, isA<CopyAccessElsewhere>());
     });
 
     test('GivenKeyLost_WhenDiscarded_ThenCoreForgetsBeforeMarkerAndKeyGo '

@@ -929,9 +929,7 @@ class StartCopyController extends Notifier<StartCopyState> {
   Future<void> _clearEnding(
     InstanceConfigController markers,
     LocalCopyMarker marker,
-  ) => markers.useLocalCopy(
-    LocalCopyMarker(address: marker.address, subject: marker.subject),
-  );
+  ) => markers.useLocalCopy(marker.withoutEnding());
 
   Future<bool> _eligible() async {
     try {

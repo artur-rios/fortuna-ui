@@ -36,6 +36,11 @@ import '../support/replica_rig.dart';
 const _address = 'https://fortuna.example';
 const _subject = 'copy-subject';
 const _marker = LocalCopyMarker(address: _address, subject: _subject);
+const _erasedMarker = LocalCopyMarker(
+  address: _address,
+  subject: _subject,
+  accountErased: true,
+);
 
 SignedIn _session({ServerSession server = ServerSession.verified}) => SignedIn(
   role: Role.accountOwner,
@@ -234,8 +239,8 @@ class _Rig {
       container.read(deviceModeProvider.future);
 
   /// The copy kept as it was: marker, key and choice.
-  Future<void> expectCopyKept() async {
-    expect(instance.localCopy, _marker, reason: 'the marker is as it was');
+  Future<void> expectCopyKept({LocalCopyMarker marker = _marker}) async {
+    expect(instance.localCopy, marker, reason: 'the marker is as it was');
     expect(keys.value, 'k1', reason: 'the device key is kept');
     expect(replica.ends, isEmpty, reason: 'nothing ended');
     expect(await deviceMode, DeviceMode.keepCopy);
@@ -339,7 +344,7 @@ void main() {
     });
 
     test('GivenAnotherTabTookTheCopyMeanwhile_WhenDiscarded_ThenNothing'
-        'TouchedAndNotDiscarded (A61, A69)', () async {
+        'TouchedAndHeldElsewhereSaid (A61, A69)', () async {
       final rig = _Rig();
       await rig.holdCopy();
       rig.access.set(const CopyAccessKeyLost());
@@ -354,7 +359,7 @@ void main() {
         isA<TurnOffFailed>().having(
           (s) => s.reason,
           'reason',
-          copyNotDiscarded,
+          copyHeldElsewhere,
         ),
       );
       expect(rig.access.opens, 0, reason: "this tab can't open it");
@@ -480,7 +485,54 @@ void main() {
       await rig.controller.turnOff();
 
       expect((rig.state as TurnOffStopped).reason, copyAccountErasedText);
-      await rig.expectCopyKept();
+      await rig.expectCopyKept(marker: _erasedMarker);
+    });
+
+    test('GivenAccountErasedNothingPendingNoConflicts_WhenServerOnlyChosen_'
+        'ThenTheCopyIsErasedAsWithNothingToLose (FR-SY-18)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      await rig.sync.stopForErasedAccount();
+
+      await rig.controller.turnOff();
+
+      expect(rig.state, isA<TurnOffDone>());
+      expect(rig.cycle.runs, isEmpty, reason: 'nothing sent');
+      expect(rig.replica.ends, [false]);
+      expect(rig.instance.localCopy, isNull);
+      expect(await rig.preferences.read(PreferenceKey.localCopy), isNull);
+      expect(rig.keys.value, isNull);
+      expect(await rig.deviceMode, DeviceMode.serverOnly);
+    });
+
+    test('GivenAccountErasedAndTheSessionEnded_WhenServerOnlyChosenWith'
+        'NothingPending_ThenErasedWithoutTheServer (FR-SY-18)', () async {
+      final rig = _Rig(session: _session(server: ServerSession.ended));
+      await rig.holdCopy();
+      await rig.sync.stopForErasedAccount();
+
+      await rig.controller.turnOff();
+
+      expect(rig.state, isA<TurnOffDone>());
+      expect(rig.instance.localCopy, isNull);
+    });
+
+    test('GivenAccountErasedKeptAcrossARestartWithAChangePending_When'
+        'ServerOnlyChosen_ThenRefusedAndCopyKept (FR-SY-18)', () async {
+      final rig = _Rig();
+      await rig.container
+          .read(instanceConfigProvider.notifier)
+          .useLocalCopy(_erasedMarker);
+      await rig.container
+          .read(deviceModeProvider.notifier)
+          .choose(DeviceMode.keepCopy);
+      rig.replica.write();
+
+      await rig.controller.turnOff();
+
+      expect((rig.state as TurnOffStopped).reason, copyAccountErasedText);
+      expect(rig.cycle.runs, isEmpty, reason: 'nothing sent');
+      await rig.expectCopyKept(marker: _erasedMarker);
     });
 
     test('GivenServerUnreachableWhileSending_WhenServerOnlyChosen_ThenSending'

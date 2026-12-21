@@ -318,6 +318,8 @@ class CopySignOutController extends Notifier<CopySignOutState> {
         await _signOutOnceErased(forAnother: forAnother);
       case LostCopyDiscard.opened:
         await _begin(held: ref.read(heldSignInProvider) != null);
+      case LostCopyDiscard.elsewhere:
+        state = const CopySignOutFailed(copyHeldElsewhere);
       case LostCopyDiscard.failed:
         state = const CopySignOutFailed(copyNotDiscarded);
     }

@@ -807,6 +807,93 @@ void main() {
       expect(marker, here, reason: 'the copy is not forgotten for it');
     });
 
+    test('GivenCopy_WhenMarkedAccountErased_ThenWrittenAndRestoredMarker'
+        'CarriesIt (FR-SY-18)', () async {
+      final store = InMemoryPreferencesStore();
+      final first = containerWith(store);
+      final instances = first.read(instanceConfigProvider.notifier);
+      await instances.useLocalCopy(here);
+
+      await instances.markLocalCopyAccountErased(here.subject);
+
+      expect(first.read(instanceConfigProvider).localCopy?.accountErased, true);
+      final stored = jsonDecode(
+        (await store.read(PreferenceKey.localCopy))!,
+      ) as Map<String, Object?>;
+      expect(stored['accountErased'], true);
+      final second = containerWith(store);
+      await second.read(instanceConfigProvider.notifier).restore();
+      final marker = second.read(instanceConfigProvider).localCopy;
+      expect(marker?.accountErased, isTrue);
+      expect(second.read(instanceConfigProvider).holdsLocalCopy, isTrue);
+    });
+
+    test('GivenAnotherAccountsCopyOrNone_WhenMarkedAccountErased_ThenNothing'
+        'Written (FR-SY-18)', () async {
+      final store = InMemoryPreferencesStore();
+      final container = containerWith(store);
+      final instances = container.read(instanceConfigProvider.notifier);
+
+      await instances.markLocalCopyAccountErased(here.subject);
+      expect(await store.read(PreferenceKey.localCopy), isNull);
+
+      await instances.useLocalCopy(here);
+      await instances.markLocalCopyAccountErased('another-subject');
+
+      expect(container.read(instanceConfigProvider).localCopy, here);
+      expect(
+        await store.read(PreferenceKey.localCopy),
+        jsonEncode(here.toJson()),
+      );
+    });
+
+    test('GivenAccountErasedMarker_WhenEndingMarkedThenCleared_ThenStill'
+        'AccountErased (FR-SY-18)', () async {
+      final container = containerWith(InMemoryPreferencesStore());
+      final instances = container.read(instanceConfigProvider.notifier);
+      await instances.useLocalCopy(here);
+      await instances.markLocalCopyAccountErased(here.subject);
+
+      await instances.markLocalCopyEnding(LocalCopyEnding.erase);
+      final ending = container.read(instanceConfigProvider).localCopy!;
+      expect(ending.ending, LocalCopyEnding.erase);
+      expect(ending.accountErased, isTrue);
+      expect(ending.withoutEnding().ending, isNull);
+      expect(ending.withoutEnding().accountErased, isTrue);
+    });
+
+    test('GivenOlderMarkerWithoutAccountErased_WhenRestored_ThenFalseAndNot'
+        'Written (FR-SY-18)', () async {
+      final store = InMemoryPreferencesStore();
+      await store.write(
+        PreferenceKey.localCopy,
+        '{"address":"https://build.example","subject":"user-1"}',
+      );
+      final container = containerWith(store);
+
+      await container.read(instanceConfigProvider.notifier).restore();
+
+      final marker = container.read(instanceConfigProvider).localCopy;
+      expect(marker, here);
+      expect(marker!.accountErased, isFalse);
+      expect(marker.toJson().containsKey('accountErased'), isFalse);
+    });
+
+    test('GivenMarkerWithAnUnreadableAccountErased_WhenRestored_ThenFalse'
+        'AndTheMarkerKept', () async {
+      final store = InMemoryPreferencesStore();
+      await store.write(
+        PreferenceKey.localCopy,
+        '{"address":"https://build.example","subject":"user-1",'
+        '"accountErased":"yes"}',
+      );
+      final container = containerWith(store);
+
+      await container.read(instanceConfigProvider.notifier).restore();
+
+      expect(container.read(instanceConfigProvider).localCopy, here);
+    });
+
     test('GivenCopy_WhenConfigCopied_ThenMarkerIsCarried', () async {
       final container = containerWith(InMemoryPreferencesStore());
       await container.read(instanceConfigProvider.notifier).useLocalCopy(here);

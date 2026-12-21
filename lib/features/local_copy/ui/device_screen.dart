@@ -48,9 +48,10 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   /// The status text shown last, kept while a cycle runs.
   String? _status;
 
-  /// A74: the last discard of a copy whose key is lost failed, so it is
-  /// said beside the button offering it again.
-  bool _discardFailed = false;
+  /// A74: why the last discard of a copy whose key is lost didn't happen,
+  /// said beside the button offering it again: it failed, or another tab
+  /// holds the copy (A61).
+  String? _discardFailure;
 
   @override
   void initState() {
@@ -149,12 +150,12 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
             _statusSection(elsewhere: elsewhere),
             // Offered here unless turning off offers it already.
             if (keyLost && turnOff is! TurnOffKeyLost) ...[
-              if (_discardFailed) ...[
+              if (_discardFailure case final failure?) ...[
                 const SizedBox(height: 16),
                 Semantics(
                   liveRegion: true,
                   child: Text(
-                    copyNotDiscarded,
+                    failure,
                     key: const Key('localCopy.discardLost.failed'),
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.error,
@@ -172,14 +173,19 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   }
 
   /// A69: the copy whose key is lost is discarded. A discard that failed is
-  /// said, not left silent, with the discard offered again. A key back
-  /// meanwhile opens the copy (A74), and nothing is said.
+  /// said, not left silent, with the discard offered again; one another tab
+  /// stopped says so (A61). A key back meanwhile opens the copy (A74), and
+  /// nothing is said.
   Future<void> _discardLost() async {
-    if (_discardFailed) setState(() => _discardFailed = false);
+    if (_discardFailure != null) setState(() => _discardFailure = null);
     final outcome = await ref.read(lostCopyProvider).discard();
     if (!mounted) return;
-    final failed = outcome == LostCopyDiscard.failed;
-    if (failed != _discardFailed) setState(() => _discardFailed = failed);
+    final failure = switch (outcome) {
+      LostCopyDiscard.failed => copyNotDiscarded,
+      LostCopyDiscard.elsewhere => copyHeldElsewhere,
+      LostCopyDiscard.discarded || LostCopyDiscard.opened => null,
+    };
+    if (failure != _discardFailure) setState(() => _discardFailure = failure);
   }
 
   void _choose(

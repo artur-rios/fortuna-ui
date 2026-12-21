@@ -307,8 +307,8 @@ class _Rig {
 
   /// The device as a complete copy leaves it, having chosen to keep one,
   /// with the copy's session open.
-  Future<void> holdCopy() async {
-    await container.read(instanceConfigProvider.notifier).useLocalCopy(_marker);
+  Future<void> holdCopy({LocalCopyMarker marker = _marker}) async {
+    await container.read(instanceConfigProvider.notifier).useLocalCopy(marker);
     await container
         .read(deviceModeProvider.notifier)
         .choose(DeviceMode.keepCopy);
@@ -468,9 +468,50 @@ void main() {
       expect(rig.container.read(instanceConfigProvider).localCopy, _marker);
       expect(rig.session, isA<SignedIn>());
     });
+
+    test('GivenKeyLost_WhenAnotherTabTookTheCopyBeforeTheDiscard_ThenHeld'
+        'ElsewhereSaidAndNothingTouched (A61, A69)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.access.set(const CopyAccessKeyLost());
+      await rig.controller.begin();
+      rig.access.set(const CopyAccessElsewhere());
+
+      await rig.controller.discardLostAndSignOut();
+
+      expect(
+        rig.state,
+        isA<CopySignOutFailed>().having(
+          (s) => s.reason,
+          'reason',
+          copyHeldElsewhere,
+        ),
+      );
+      expect(rig.replica.forgets, 0);
+      expect(rig.container.read(instanceConfigProvider).localCopy, _marker);
+      expect(rig.session, isA<SignedIn>());
+    });
   });
 
   group('Signing out of a device holding a copy (UC-60)', () {
+    test('GivenTheStopKeptWithTheCopy_WhenSignedOutWithNothingUnsent_Then'
+        'TheMarkerGoesWithTheCopy (FR-SY-18)', () async {
+      final rig = _Rig();
+      await rig.holdCopy(
+        marker: const LocalCopyMarker(
+          address: _address,
+          subject: _subject,
+          accountErased: true,
+        ),
+      );
+
+      await rig.controller.begin();
+
+      await rig.expectCopyErased();
+      expect(await rig.preferences.read(PreferenceKey.localCopy), isNull);
+      expect(rig.session, isA<SignedOut>());
+    });
+
     test('GivenNothingUnsent_WhenSignedOut_ThenCopyErasedSessionEnded'
         'DeviceModeKept (UC-60 main flow)', () async {
       final rig = _Rig();

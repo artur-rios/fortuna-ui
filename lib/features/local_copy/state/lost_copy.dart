@@ -37,6 +37,10 @@ enum LostCopyDiscard {
   /// core refused to forget it, its open failed, or storage did. The
   /// discard is offered again.
   failed,
+
+  /// Another tab of this browser holds the copy (A61): nothing was touched,
+  /// and only that tab can discard it.
+  elsewhere,
 }
 
 class LostCopy {
@@ -59,8 +63,9 @@ class LostCopy {
   /// found lost opens it ([LostCopyDiscard.opened]), and nothing is dropped.
   /// A discard that fails leaves the copy as one whose key is lost, so the
   /// discard is offered again; one already done (by another discard, say)
-  /// counts as done. A copy another tab holds, or one being taken fresh, is
-  /// not touched: that discard fails.
+  /// counts as done. A copy another tab holds is not touched
+  /// ([LostCopyDiscard.elsewhere]), nor one being taken fresh (that discard
+  /// fails).
   ///
   /// Run with [SyncController.serially], which holds nothing afterwards: the
   /// copy is either gone (and reset here), open, or lost again.
@@ -82,7 +87,9 @@ class LostCopy {
             return outcome = LostCopyDiscard.opened;
           // Another tab holds the copy (A61), or it is being taken fresh:
           // not this discard's to touch.
-          case CopyAccessElsewhere() || CopyAccessRefreshing():
+          case CopyAccessElsewhere():
+            return outcome = LostCopyDiscard.elsewhere;
+          case CopyAccessRefreshing():
             return outcome;
           default:
             reopened = true;
@@ -100,6 +107,9 @@ class LostCopy {
             held = false;
           case CopyAccessOpen():
             return outcome = LostCopyDiscard.opened;
+          // Another tab took the copy since (A61): not this discard's.
+          case CopyAccessElsewhere():
+            return outcome = LostCopyDiscard.elsewhere;
           // Not known (the open failed): nothing is dropped.
           default:
             return outcome;
@@ -129,8 +139,9 @@ class LostCopy {
       } finally {
         if (_ref.mounted) {
           switch (outcome) {
-            // The copy that opens is kept open.
-            case LostCopyDiscard.opened:
+            // The copy that opens is kept open, and another tab's is left as
+            // it is.
+            case LostCopyDiscard.opened || LostCopyDiscard.elsewhere:
               break;
             case LostCopyDiscard.discarded:
               access.reset();

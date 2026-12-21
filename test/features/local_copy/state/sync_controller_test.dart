@@ -50,6 +50,10 @@ SignedIn _session({
   server: server,
 );
 
+/// The marker as stored, decoded.
+Map<String, Object?>? _stored(String? json) =>
+    json == null ? null : jsonDecode(json) as Map<String, Object?>;
+
 CycleStopped _stopped(SyncStop reason, {int pending = 1}) =>
     CycleStopped(reason, 'stopped', pending: pending);
 
@@ -249,6 +253,17 @@ class _Rig {
     await container.read(instanceConfigProvider.notifier).useLocalCopy(_marker);
     await access.open();
     await signIn(session ?? _session());
+    access.opens = 0;
+  }
+
+  /// The app started again over what [holdCopy] left in preferences: the
+  /// marker restored, the copy opened and its subject signed in, as the
+  /// host and the session's restore do.
+  Future<void> restart() async {
+    await container.read(instanceConfigProvider.notifier).restore();
+    expect(container.read(instanceConfigProvider).holdsLocalCopy, isTrue);
+    await access.open();
+    await signIn(_session());
     access.opens = 0;
   }
 
@@ -1594,10 +1609,167 @@ void main() {
       await rig.controller.requestCycle();
       expect(rig.status.phase, SyncPhase.synced);
 
-      rig.controller.stopForErasedAccount();
+      await rig.controller.stopForErasedAccount();
       await rig.controller.requestCycle();
 
       expect(rig.status.phase, SyncPhase.accountErased);
+      expect(rig.cycle.runs, hasLength(1));
+    });
+
+    test('GivenCopyAccountErased_WhenStopped_ThenTheMarkerSaysSo', () async {
+      final preferences = InMemoryPreferencesStore();
+      final rig = _Rig(preferences: preferences);
+      await rig.holdCopy();
+      rig.cycle.outcomes.add(
+        const CycleStopped(SyncStop.accountErased, 'erased', pending: 1),
+      );
+
+      await rig.controller.requestCycle();
+
+      expect(_stored(await preferences.read(PreferenceKey.localCopy)), {
+        'address': _address,
+        'subject': _subject,
+        'accountErased': true,
+      });
+      expect(
+        rig.container.read(instanceConfigProvider).localCopy?.accountErased,
+        isTrue,
+      );
+    });
+
+    test('GivenARedoAnsweredAccountErased_WhenReported_ThenTheMarkerSays'
+        'So', () async {
+      final preferences = InMemoryPreferencesStore();
+      final rig = _Rig(preferences: preferences);
+      await rig.holdCopy();
+
+      await rig.controller.stopForErasedAccount();
+
+      expect(
+        _stored(await preferences.read(PreferenceKey.localCopy))?['account'
+            'Erased'],
+        true,
+      );
+    });
+
+    test('GivenTheStopKeptWithTheCopy_WhenTheAppStartsAgain_ThenAccount'
+        'ErasedWithTheCopysCountsAndNoCycle', () async {
+      final preferences = InMemoryPreferencesStore();
+      final before = _Rig(preferences: preferences);
+      await before.holdCopy();
+      before.cycle.outcomes.add(
+        const CycleStopped(SyncStop.accountErased, 'erased', pending: 1),
+      );
+      await before.controller.requestCycle();
+
+      final replica = ReplicaRig().replica
+        ..write()
+        ..write();
+      final after = _Rig(
+        preferences: preferences,
+        extra: [replicaRepositoryProvider.overrideWithValue(replica)],
+      );
+      await after.restart();
+      await after.controller.requestCycle();
+      after.controller.resumed();
+      await after.elapse(syncInterval);
+
+      expect(
+        after.status,
+        const SyncStatus(SyncPhase.accountErased, pending: 2),
+      );
+      expect(after.cycle.runs, isEmpty, reason: 'nothing sent or pulled');
+      expect(after.start.refreshes, 0, reason: 'never taken fresh');
+    });
+
+    test('GivenTheStopKept_WhenTheCopyEndsAndANewOneIsTakenAcrossARestart_'
+        'ThenItSyncs (kept, signed out, discarded or turned off)', () async {
+      final preferences = InMemoryPreferencesStore();
+      final before = _Rig(preferences: preferences);
+      await before.holdCopy();
+      await before.controller.stopForErasedAccount();
+      // Every end of a copy removes its marker.
+      await before.container
+          .read(instanceConfigProvider.notifier)
+          .leaveLocalCopy();
+      before.access.reset();
+      expect(before.status, const SyncStatus(SyncPhase.idle));
+      // The next copy's start writes its own marker.
+      await before.holdCopy();
+      await before.controller.requestCycle();
+      expect(before.status.phase, SyncPhase.synced);
+      expect(
+        _stored(await preferences.read(PreferenceKey.localCopy)),
+        isNot(contains('accountErased')),
+      );
+
+      final after = _Rig(preferences: preferences);
+      await after.restart();
+      await after.controller.requestCycle();
+
+      expect(after.cycle.runs, [false]);
+      expect(after.status.phase, SyncPhase.synced);
+    });
+
+    test('GivenACycleRunning_WhenARedoStopsForTheErasedAccountAndTheCycle'
+        'EndsDone_ThenStillAccountErased', () async {
+      final rig = await _held();
+      final held = rig.cycle.hold = Completer<void>();
+      rig.cycle.outcomes.add(const CycleDone(pending: 0, conflicts: 1));
+      final cycling = rig.controller.requestCycle();
+      await pumpEventQueue();
+
+      await rig.controller.stopForErasedAccount();
+      held.complete();
+      await cycling;
+
+      expect(
+        rig.status,
+        const SyncStatus(SyncPhase.accountErased, conflicts: 1),
+      );
+      expect(rig.statuses.last.phase, isNot(SyncPhase.synced));
+    });
+
+    test('GivenACycleRunning_WhenARedoStopsForTheErasedAccountAndTheCycle'
+        'AsksForAFreshCopy_ThenNoneTaken', () async {
+      final rig = await _held();
+      final held = rig.cycle.hold = Completer<void>();
+      rig.cycle.outcomes.add(const CycleNeedsFreshCopy());
+      final cycling = rig.controller.requestCycle();
+      await pumpEventQueue();
+
+      await rig.controller.stopForErasedAccount();
+      held.complete();
+      await cycling;
+      await pumpEventQueue();
+
+      expect(rig.status.phase, SyncPhase.accountErased);
+      expect(rig.start.refreshes, 0);
+    });
+
+    test('GivenAccountErased_WhenTheCountsCantBeRead_ThenStillAccountErased'
+        'WithTheCountsItHad', () async {
+      final replica = ReplicaRig().replica;
+      final rig = await _held(
+        extra: [replicaRepositoryProvider.overrideWithValue(replica)],
+      );
+      rig.cycle.outcomes.add(
+        const CycleStopped(
+          SyncStop.accountErased,
+          'erased',
+          pending: 2,
+          conflicts: 1,
+        ),
+      );
+      await rig.controller.requestCycle();
+
+      replica.reachable = false;
+      await rig.controller.requestCycle();
+
+      expect(
+        rig.status,
+        const SyncStatus(SyncPhase.accountErased, pending: 2, conflicts: 1),
+      );
       expect(rig.cycle.runs, hasLength(1));
     });
   });

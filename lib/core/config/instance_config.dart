@@ -55,6 +55,7 @@ class LocalCopyMarker {
     required this.address,
     required this.subject,
     this.ending,
+    this.accountErased = false,
   });
 
   factory LocalCopyMarker.fromJson(Map<String, Object?> json) {
@@ -67,6 +68,9 @@ class LocalCopyMarker {
       ending: ending is String
           ? LocalCopyEnding.values.asNameMap()[ending]
           : null,
+      // Read as leniently: an older marker has none, and anything but `true`
+      // is a copy whose account was not found erased.
+      accountErased: json['accountErased'] == true,
     );
   }
 
@@ -76,13 +80,37 @@ class LocalCopyMarker {
   /// How the copy is being ended, or `null` while it is not.
   final LocalCopyEnding? ending;
 
-  LocalCopyMarker withEnding(LocalCopyEnding ending) =>
-      LocalCopyMarker(address: address, subject: subject, ending: ending);
+  /// FR-SY-18: the server said the copy belongs to an account that was
+  /// erased. Kept with the copy, so sync stays stopped across restarts until
+  /// the copy ends and its marker goes.
+  final bool accountErased;
+
+  LocalCopyMarker withEnding(LocalCopyEnding ending) => LocalCopyMarker(
+    address: address,
+    subject: subject,
+    ending: ending,
+    accountErased: accountErased,
+  );
+
+  /// The marker as it was before an ending that didn't happen.
+  LocalCopyMarker withoutEnding() => LocalCopyMarker(
+    address: address,
+    subject: subject,
+    accountErased: accountErased,
+  );
+
+  LocalCopyMarker withAccountErased() => LocalCopyMarker(
+    address: address,
+    subject: subject,
+    ending: ending,
+    accountErased: true,
+  );
 
   Map<String, Object?> toJson() => {
     'address': address,
     'subject': subject,
     if (ending != null) 'ending': ending!.name,
+    if (accountErased) 'accountErased': true,
   };
 
   @override
@@ -90,10 +118,11 @@ class LocalCopyMarker {
       other is LocalCopyMarker &&
       other.address == address &&
       other.subject == subject &&
-      other.ending == ending;
+      other.ending == ending &&
+      other.accountErased == accountErased;
 
   @override
-  int get hashCode => Object.hash(address, subject, ending);
+  int get hashCode => Object.hash(address, subject, ending, accountErased);
 }
 
 /// The resolved instance and mode.
@@ -421,6 +450,18 @@ class InstanceConfigController extends Notifier<InstanceConfig> {
       throw StateError('This device holds no local copy.');
     }
     await useLocalCopy(marker.withEnding(ending));
+  }
+
+  /// FR-SY-18: rewrites the stored marker as a copy whose account was
+  /// erased, so the stop is kept with the copy. Nothing is written where no
+  /// copy of [subject]'s is held (it ended meanwhile), or where the marker
+  /// says so already.
+  Future<void> markLocalCopyAccountErased(String subject) async {
+    final marker = state.localCopy;
+    if (marker == null || marker.subject != subject || marker.accountErased) {
+      return;
+    }
+    await useLocalCopy(marker.withAccountErased());
   }
 
   void _refuseWhileHoldingCopy() {

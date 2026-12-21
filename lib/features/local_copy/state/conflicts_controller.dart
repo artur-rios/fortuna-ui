@@ -233,7 +233,7 @@ class ConflictsController extends AsyncNotifier<List<ReplicaConflict>> {
         };
       // FR-SY-18: never a conflict. It stays, and sync stops for the copy.
       case SendStopped(reason: SyncStop.accountErased):
-        ref.read(syncControllerProvider.notifier).stopForErasedAccount();
+        await ref.read(syncControllerProvider.notifier).stopForErasedAccount();
         return copyAccountErasedText;
       case SendStopped(:final message):
         return message;
