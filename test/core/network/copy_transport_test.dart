@@ -418,6 +418,51 @@ void main() {
       },
     );
 
+    test(
+      'GivenClosing_WhenCoreRouteRequested_ThenClosingMessage (A54)',
+      () async {
+        await start();
+        rig.access.beginClosing();
+
+        final error = await rig.dio
+            .get<Object?>('/api/accounts')
+            .then<DioException?>((_) => null)
+            .catchError((Object e) => e as DioException);
+
+        expect(error?.response?.statusCode, 503);
+        expect(
+          failureFromDioException<Object?>(error!).message,
+          'This device is returning to the server only. Try again in a moment.',
+        );
+        expect(
+          rig.core.symbols.where((s) => s == 'fortuna_api_accounts_get'),
+          isEmpty,
+        );
+      },
+    );
+
+    test('GivenClosing_WhenReplicaDioUsed_ThenCoreReached (A54)', () async {
+      await start();
+      rig.access.beginClosing();
+
+      final response = await rig.container
+          .read(replicaDioProvider)
+          .post<Object?>('/api/replica/records', data: '{"records":[]}');
+
+      expect(response.statusCode, 200);
+      expect(rig.core.tokensOf('fortuna_replica_records'), ['core-1']);
+      expect(rig.access.closing, isTrue);
+    });
+
+    test('GivenClosing_WhenReset_ThenGateOpenAgain (A54)', () async {
+      await start();
+      rig.access
+        ..beginClosing()
+        ..reset();
+
+      expect(rig.access.closing, isFalse);
+    });
+
     test('GivenRefreshing_WhenReplicaDioUsed_ThenCoreReached', () async {
       await start();
       rig.access.beginRefresh();
@@ -771,6 +816,9 @@ class _CountingTokens implements CoreTokenSource {
 
   @override
   bool get refreshing => false;
+
+  @override
+  bool get closing => false;
 
   @override
   Future<String?> token() async => 'core-1';

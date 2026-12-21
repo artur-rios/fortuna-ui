@@ -13,59 +13,124 @@ import '../../../core/storage/device_key_store.dart';
 import '../../billing/data/local_core_session.dart' show notAReplicaCode;
 import '../data/replica_providers.dart';
 import '../ui/local_copy_texts.dart';
+import 'sync_timers.dart';
+
+/// What [eraseLocalCopy] answers when its `mayEnd` kept the copy.
+const erasingDeclinedCode = 'erasing-declined';
 
 /// Ends the copy in the core and erases it, then its key and its marker.
 ///
 /// It must run under `SyncController.exclusive` (A15), so that no cycle
 /// runs between the end and the marker going; and never from code that a
 /// cycle or exclusive work awaits. Whatever comes of it, it ends with
-/// [LocalCopyAccess.reset], which ends the hold.
+/// [LocalCopyAccess.reset], which ends the hold and opens the gate.
 ///
 /// In order:
 /// 1. The marker is marked `ending: erase` (A8a): a crash from here on
 ///    leaves a marker that the next start finishes as an erase.
-/// 2. `replica.end(keep: false)`. `not-a-replica` counts as done. Any other
-///    failure is answered, with the marker as it was: nothing is changed.
-/// 3. The device key is cleared.
-/// 4. The marker is removed (`leaveLocalCopy`).
-/// 5. The access is reset.
-Future<Result<void>> eraseLocalCopy(Ref ref) async {
+/// 2. The gate closes (A54): gated requests are refused with
+///    [copyClosingMessage], and those already past it are waited for, up to
+///    [drainBound]. On timeout nothing else is changed.
+/// 3. [mayEnd], when given, asks whether to go on, now that nothing more can
+///    land in the copy. `false` keeps the copy: the answer is a failure
+///    coded [erasingDeclinedCode].
+/// 4. `replica.end(keep: false)`. `not-a-replica` counts as done. Any other
+///    failure, or a throw, is answered with nothing changed.
+/// 5. [ended], when given, runs: the copy is gone from the core.
+/// 6. The device key is cleared, then the marker removed.
+///
+/// Before the end, "nothing changed" rewrites the marker as it was, unless
+/// [keepEndingOnFailure], which leaves `ending: erase` for the next start to
+/// finish (an account already erased on the server). After the end, a
+/// failure always leaves `ending: erase`.
+Future<Result<void>> eraseLocalCopy(
+  Ref ref, {
+  Future<bool> Function()? mayEnd,
+  Future<void> Function()? ended,
+  bool keepEndingOnFailure = false,
+}) async {
   final markers = ref.read(instanceConfigProvider.notifier);
   final access = ref.read(localCopyAccessProvider.notifier);
   final replica = ref.read(replicaRepositoryProvider);
   final keys = ref.read(deviceKeyStoreProvider);
+  final timers = ref.read(syncTimersProvider);
   final marker = ref.read(instanceConfigProvider).localCopy;
+  var endedInCore = false;
+
+  // Leaves the marker as it was before step 1, when that is asked.
+  Future<void> unmark() async {
+    if (marker == null || keepEndingOnFailure) return;
+    try {
+      await markers.useLocalCopy(marker);
+    } on Object catch (error, stack) {
+      _report(error, stack);
+    }
+  }
+
   try {
     if (marker != null) {
       await markers.markLocalCopyEnding(LocalCopyEnding.erase);
     }
-    final ended = await replica.end(keep: false);
-    if (ended
-        case Failure(:final message, :final kind, :final code, :final details)
-        when code != notAReplicaCode) {
-      if (marker != null) await markers.useLocalCopy(marker);
-      return Failure(
-        message: message,
-        kind: kind,
-        code: code,
-        details: details,
+    access.beginClosing();
+    if (!await drainedWithin(access, timers, drainBound)) {
+      await unmark();
+      return const Failure(
+        message: copyBusyNotErased,
+        kind: FailureKind.unreachable,
       );
+    }
+    if (mayEnd != null && !await mayEnd()) {
+      await unmark();
+      return const Failure(
+        message: copyNotErased,
+        kind: FailureKind.conflict,
+        code: erasingDeclinedCode,
+      );
+    }
+
+    Result<void> answer;
+    try {
+      answer = await replica.end(keep: false);
+    } on Object catch (error, stack) {
+      _report(error, stack);
+      answer = const Failure(
+        message: copyNotErased,
+        kind: FailureKind.serverError,
+      );
+    }
+    if (answer case Failure(:final code) when code != notAReplicaCode) {
+      await unmark();
+      return answer;
+    }
+    endedInCore = true;
+
+    if (ended != null) {
+      try {
+        await ended();
+      } on Object catch (error, stack) {
+        // The erase goes on: the copy is already gone from the core.
+        _report(error, stack);
+      }
     }
     await keys.clear();
     await markers.leaveLocalCopy();
     return const Success(null);
   } on Object catch (error, stack) {
-    // Storage that failed: the marker says how far it got.
-    FlutterError.reportError(
-      FlutterErrorDetails(
-        exception: error,
-        stack: stack,
-        library: 'local copy',
-        context: ErrorDescription("while erasing this device's copy"),
-      ),
-    );
+    // Storage that failed. Before the end the copy is as it was; after it,
+    // the marker keeps `ending: erase` for the next start.
+    _report(error, stack);
+    if (!endedInCore) await unmark();
     return const Failure(message: copyNotErased, kind: FailureKind.serverError);
   } finally {
     if (ref.mounted) access.reset();
   }
 }
+
+void _report(Object error, StackTrace stack) => FlutterError.reportError(
+  FlutterErrorDetails(
+    exception: error,
+    stack: stack,
+    library: 'local copy',
+    context: ErrorDescription("while erasing this device's copy"),
+  ),
+);

@@ -96,6 +96,9 @@ abstract interface class CoreTokenSource {
   /// Whether the copy is being taken fresh, so the core is not to be asked.
   bool get refreshing;
 
+  /// Whether the copy is being ended (A54), so the core is not to be asked.
+  bool get closing;
+
   /// The current session token, renewed when it is about to end; `null`
   /// where there is none.
   Future<String?> token();
@@ -130,6 +133,9 @@ class LocalCopyAccess extends Notifier<CopyAccessState>
 
   /// Gated core requests past the gate and not yet finished.
   int _inFlight = 0;
+
+  /// The copy is being ended: gated requests are refused ([beginClosing]).
+  bool _closing = false;
   Completer<void>? _drained;
 
   @override
@@ -137,6 +143,9 @@ class LocalCopyAccess extends Notifier<CopyAccessState>
 
   @override
   bool get refreshing => state is CopyAccessRefreshing;
+
+  @override
+  bool get closing => _closing;
 
   /// Opens the copy with the device key. A call while one runs waits for it.
   Future<void> open() {
@@ -355,8 +364,14 @@ class LocalCopyAccess extends Notifier<CopyAccessState>
     return open();
   }
 
-  /// Forgets everything, as when the copy ended.
+  /// The copy is about to be ended (A54): gated requests are refused from
+  /// now on, while the session stays open for the end's own calls, which
+  /// are not gated. [reset] opens the gate again.
+  void beginClosing() => _closing = true;
+
+  /// Forgets everything, as when the copy ended, and opens the gate.
   void reset() {
+    _closing = false;
     _generation++;
     _opening = null;
     state = const CopyAccessNone();

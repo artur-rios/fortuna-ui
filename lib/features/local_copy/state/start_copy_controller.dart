@@ -160,7 +160,7 @@ const _noCopyToRefresh = Failure<void>(
 
 /// How long a refresh waits for the requests already on their way to the
 /// copy before it gives up and leaves the copy as it was (A45).
-const refreshDrainBound = Duration(seconds: 30);
+const refreshDrainBound = drainBound;
 
 final startCopyControllerProvider =
     NotifierProvider<StartCopyController, StartCopyState>(
@@ -616,7 +616,7 @@ class StartCopyController extends Notifier<StartCopyState> {
 
     // A45: bounded, so a core call that never ends can't keep the copy
     // closed. What is still on its way lands in the copy kept as it was.
-    if (!await _drainedWithin(access, timers, refreshDrainBound)) {
+    if (!await drainedWithin(access, timers, refreshDrainBound)) {
       return keep(_copyBusy);
     }
 
@@ -690,25 +690,6 @@ class StartCopyController extends Notifier<StartCopyState> {
     }
     await _clearEnding(markers, marker);
     return const Success(null);
-  }
-
-  /// Whether the gated requests [access] counts finished within [bound].
-  static Future<bool> _drainedWithin(
-    LocalCopyAccess access,
-    SyncTimers timers,
-    Duration bound,
-  ) {
-    final answer = Completer<bool>();
-    final cancel = timers.after(bound, () {
-      if (!answer.isCompleted) answer.complete(false);
-    });
-    unawaited(
-      access.drained().then((_) {
-        cancel();
-        if (!answer.isCompleted) answer.complete(true);
-      }),
-    );
-    return answer.future;
   }
 
   /// Whether the session is the copy's account, verified by the server.

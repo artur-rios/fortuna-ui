@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/bindings/core_library.dart';
 import 'package:fortuna_ui/core/config/app_config.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
+import 'package:fortuna_ui/core/network/local_copy_access.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
@@ -43,12 +44,24 @@ class FakeErasure implements ErasureRepository {
   }
 }
 
+/// Preferences that can't be written: the copy's marker can't change.
+class _FailingPreferences extends InMemoryPreferencesStore {
+  @override
+  Future<void> write(PreferenceKey key, String value) async =>
+      throw StateError('preferences failed');
+
+  @override
+  Future<void> remove(PreferenceKey key) async =>
+      throw StateError('preferences failed');
+}
+
 ProviderContainer containerWith({
   required FakeErasure erasure,
   FakeConnections? connections,
   bool copy = false,
   FakeReplica? replica,
   DeviceKeyStore? keys,
+  PreferencesStore? preferences,
 }) {
   final container = ProviderContainer(
     overrides: [
@@ -68,7 +81,9 @@ ProviderContainer containerWith({
           databasePath: '',
         ),
       ),
-      preferencesStoreProvider.overrideWithValue(InMemoryPreferencesStore()),
+      preferencesStoreProvider.overrideWithValue(
+        preferences ?? InMemoryPreferencesStore(),
+      ),
       coreLibraryProbeProvider.overrideWithValue(
         const FixedCoreLibraryProbe(CoreLibraryAvailability.absent),
       ),
@@ -198,6 +213,52 @@ void main() {
     );
     expect(await keys.read(), 'k1', reason: 'the end still needs the key');
   });
+
+  test('GivenCopyWriteInFlight_WhenAccountErased_ThenItIsWaitedForBefore'
+      'TheEnd (UC-44, A54)', () async {
+    final log = <String>[];
+    final keys = InMemoryDeviceKeyStore();
+    final container = await erasedInCopy(FakeReplica(log), keys);
+    final access = container.read(localCopyAccessProvider.notifier)
+      ..gatedRequestStarted();
+
+    final finishing = container
+        .read(erasureControllerProvider.notifier)
+        .finish();
+    for (var i = 0; i < 20; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(log, isEmpty, reason: 'not ended while a write is on its way');
+    expect(access.closing, isTrue, reason: 'no new write gets through');
+
+    access.gatedRequestEnded();
+    await finishing;
+
+    expect(log, ['end keep:false']);
+    expect(container.read(sessionProvider), isA<SignedOut>());
+  });
+
+  test(
+    'GivenMarkingFails_WhenAccountErased_ThenStillSignedOut (UC-44, A16)',
+    () async {
+      final replica = FakeReplica([]);
+      final keys = InMemoryDeviceKeyStore();
+      final container = containerWith(
+        erasure: FakeErasure(),
+        copy: true,
+        replica: replica,
+        keys: keys,
+        preferences: _FailingPreferences(),
+      );
+      await keys.write('k1');
+
+      await container.read(erasureControllerProvider.notifier).finish();
+
+      final session = container.read(sessionProvider);
+      expect(session, isA<SignedOut>(), reason: 'the account is gone');
+      expect((session as SignedOut).reason, accountErasedCopyNotYet);
+    },
+  );
 
   group('ErasureController.isConfirmed', () {
     test('Given the exact word the API demands '

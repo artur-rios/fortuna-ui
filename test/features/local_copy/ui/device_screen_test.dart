@@ -768,6 +768,58 @@ void main() {
       expect(screen.turnOff.calls, isEmpty, reason: 'no copy to turn off');
     });
 
+    testWidgets('GivenKeepCopyChosenNotOffered_WhenShown_ThenStayServerOnly'
+        'StillOffered (UC-60 AF-05)', (tester) async {
+      final preferences = InMemoryPreferencesStore();
+      await preferences.write(PreferenceKey.deviceMode, 'keepCopy');
+      final screen = await _pump(
+        tester,
+        preferences: preferences,
+        eligible: false,
+      );
+
+      expect(_key('mode'), findsNothing);
+      expect(find.text(copyAtNextSignInText), findsOneWidget);
+
+      await tester.tap(_key('stayServerOnly'));
+      await tester.pump();
+      await tester.pump();
+
+      expect(await screen.deviceMode, DeviceMode.serverOnly);
+    });
+
+    testWidgets('GivenTurningOff_WhenCopyLeftBeforeTheChoice_ThenNoNextSign'
+        'InLine (UC-56)', (tester) async {
+      final preferences = InMemoryPreferencesStore();
+      await preferences.write(PreferenceKey.deviceMode, 'keepCopy');
+      await _pump(
+        tester,
+        preferences: preferences,
+        turnOffState: const TurnOffSending(),
+      );
+
+      expect(find.text(copyAtNextSignInText), findsNothing);
+      expect(_key('turningOff'), findsOneWidget);
+    });
+
+    testWidgets('GivenStartOutcomeShown_WhenServerOnlyChosen_ThenOutcome'
+        'DismissedAndTurnedOff (UC-56)', (tester) async {
+      final screen = await _pump(
+        tester,
+        holdsCopy: true,
+        eligible: false,
+        startState: const StartDone(),
+      );
+      expect(_key('done'), findsOneWidget);
+
+      await tester.tap(_key('mode.serverOnly'));
+      await tester.pump();
+
+      expect(screen.start.calls, ['cancel']);
+      expect(screen.turnOff.calls, ['turnOff']);
+      expect(_key('done'), findsNothing);
+    });
+
     testWidgets('GivenServerOnlyChosen_WhenShown_ThenNoNextSignInLine', (
       tester,
     ) async {

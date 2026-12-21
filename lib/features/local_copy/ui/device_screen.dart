@@ -88,10 +88,13 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
         start is StartConfirmSave;
     final offered = holds || starting || eligibility.value == true;
     // A choice to keep a copy that no copy carries out yet: the next sign-in
-    // takes one (UC-60 AF-05), though the choice shows *Server only*.
+    // takes one (UC-60 AF-05), though the choice shows *Server only* or is
+    // not offered here. Not while a copy is being erased: the choice changes
+    // with it.
     final copyAtNextSignIn =
         !holds &&
         !starting &&
+        turnOff is! TurnOffSending &&
         ref.watch(deviceModeProvider).value == DeviceMode.keepCopy;
 
     return Scaffold(
@@ -123,8 +126,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
             )
           else
             Text(_whyNotOffered(ref), key: const Key('localCopy.notOffered')),
-          if (offered && copyAtNextSignIn)
-            _CopyAtNextSignIn(onStay: _stayServerOnly),
+          if (copyAtNextSignIn) _CopyAtNextSignIn(onStay: _stayServerOnly),
           if (start is! StartIdle) ...[
             const SizedBox(height: 24),
             _startSection(start),

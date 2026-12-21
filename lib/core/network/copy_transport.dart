@@ -22,6 +22,10 @@ import 'local_copy_access.dart';
 const freshCopyMessage =
     'This device is taking a fresh copy of your data. Try again in a moment.';
 
+/// What a request is told while the copy is being ended (A54).
+const copyClosingMessage =
+    'This device is returning to the server only. Try again in a moment.';
+
 /// What a file not yet on the device is told while the server is out of reach
 /// (UC-58 AF-06).
 const fileNotOnDeviceMessage =
@@ -115,8 +119,9 @@ class CopyCoreAdapter implements HttpClientAdapter {
   final HttpClientAdapter inner;
   final CoreTokenSource tokens;
 
-  /// Whether a request is refused while the copy is being taken fresh. The
-  /// refresh itself reaches the core through an adapter that does not.
+  /// Whether a request is refused while the copy is being taken fresh or
+  /// ended. The refresh and the end reach the core through an adapter that
+  /// does not.
   final bool gateRefresh;
 
   @override
@@ -127,6 +132,9 @@ class CopyCoreAdapter implements HttpClientAdapter {
   ) async {
     if (gateRefresh && tokens.refreshing) {
       return coreRefusal(503, freshCopyMessage);
+    }
+    if (gateRefresh && tokens.closing) {
+      return coreRefusal(503, copyClosingMessage);
     }
     if (!gateRefresh) return _fetch(options, requestStream, cancelFuture);
     // Past the gate: counted until it is done, so a refresh that begins

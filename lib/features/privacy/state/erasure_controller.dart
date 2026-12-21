@@ -12,8 +12,8 @@
 /// has no way to guess which it was.
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:meta/meta.dart';
 
 import '../../../core/config/instance_config.dart';
 import '../../../core/result/result.dart';
@@ -154,19 +154,23 @@ class ErasureController extends Notifier<ErasureState> {
   /// the erase (A8a) rather than leaving the data on the device unsaid.
   Future<void> finish() async {
     var reason = 'Your account was erased. Nothing of it remains here.';
-    if (ref.read(instanceConfigProvider).holdsLocalCopy) {
-      final erased = await ref
-          .read(syncControllerProvider.notifier)
-          .exclusive(() => eraseLocalCopy(ref));
-      if (!ref.mounted) return;
-      if (erased is Failure<void>) {
-        if (ref.read(instanceConfigProvider).localCopy != null) {
-          await ref
-              .read(instanceConfigProvider.notifier)
-              .markLocalCopyEnding(LocalCopyEnding.erase);
-        }
-        reason = accountErasedCopyNotYet;
+    try {
+      if (ref.read(instanceConfigProvider).holdsLocalCopy) {
+        final erased = await ref
+            .read(syncControllerProvider.notifier)
+            .exclusive(() => eraseLocalCopy(ref, keepEndingOnFailure: true));
+        if (erased is Failure<void>) reason = accountErasedCopyNotYet;
       }
+    } on Object catch (error, stack) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: 'privacy',
+          context: ErrorDescription("while erasing this device's copy"),
+        ),
+      );
+      reason = accountErasedCopyNotYet;
     }
     if (!ref.mounted) return;
     await ref.read(sessionProvider.notifier).endSession(reason: reason);

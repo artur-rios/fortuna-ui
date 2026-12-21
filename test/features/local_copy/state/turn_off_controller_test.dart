@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +21,8 @@ import 'package:fortuna_ui/core/storage/token_store.dart';
 import 'package:fortuna_ui/features/local_copy/data/replica_providers.dart';
 import 'package:fortuna_ui/features/local_copy/data/sync_server_repository.dart';
 import 'package:fortuna_ui/features/local_copy/state/device_mode.dart';
+import 'package:fortuna_ui/features/local_copy/state/start_copy_controller.dart'
+    show refreshDrainBound;
 import 'package:fortuna_ui/features/local_copy/state/sync_controller.dart';
 import 'package:fortuna_ui/features/local_copy/state/sync_cycle.dart';
 import 'package:fortuna_ui/features/local_copy/state/turn_off_controller.dart';
@@ -74,10 +79,19 @@ class _Replica extends FakeReplica {
 
   Completer<void>? holdEnd;
 
+  /// Thrown by the next `end`, instead of an answer.
+  Object? endThrows;
+
+  /// Runs as `end` is asked, before it answers.
+  void Function()? onEnd;
+
   @override
   Future<Result<void>> end({required bool keep}) async {
+    onEnd?.call();
     final held = holdEnd;
     if (held != null) await held.future;
+    final thrown = endThrows;
+    if (thrown != null) throw thrown;
     return super.end(keep: keep);
   }
 }
@@ -188,6 +202,9 @@ class _Rig {
 class _Keys implements DeviceKeyStore {
   String? value;
 
+  /// Clearing fails, as secure storage can.
+  bool clearThrows = false;
+
   @override
   Future<String?> read() async => value;
 
@@ -195,7 +212,34 @@ class _Keys implements DeviceKeyStore {
   Future<void> write(String key) async => value = key;
 
   @override
-  Future<void> clear() async => value = null;
+  Future<void> clear() async {
+    if (clearThrows) throw StateError('secure storage failed');
+    value = null;
+  }
+}
+
+/// The core beneath a gated adapter: answers 200, and counts.
+class _CoreRoutes implements HttpClientAdapter {
+  int calls = 0;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    calls++;
+    return ResponseBody.fromString(
+      '{"success":true,"data":[],"messages":[],"errors":[]}',
+      200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
 
 Future<void> _settle() async {
@@ -221,12 +265,13 @@ void main() {
       expect(rig.cycle.runs, [true], reason: 'the outbox was sent first');
       expect(rig.states.first, isA<TurnOffSending>());
       expect(rig.state, isA<TurnOffDone>());
-      expect(rig.log, [
-        'state',
-        'marker:erase',
-        'end keep:false',
-        'marker:none',
-      ], reason: 'the ending is marked before the copy is ended (A8a)');
+      expect(
+        rig.log,
+        ['marker:erase', 'state', 'end keep:false', 'marker:none'],
+        reason:
+            'the ending is marked first (A8a), the core asked after the '
+            'drain (A54)',
+      );
       expect(rig.replica.ends, [false]);
       expect(rig.keys.value, isNull, reason: 'the device key is cleared');
       expect(rig.instance.localCopy, isNull);
@@ -389,8 +434,8 @@ void main() {
         );
         await rig.expectCopyKept();
         expect(rig.log, [
-          'state',
           'marker:erase',
+          'state',
           'end refused',
           'marker:set',
         ], reason: 'the ending is cleared again (A8a)');
@@ -449,5 +494,148 @@ void main() {
         expect(rig.cycle.runs, [true], reason: 'nor after: no copy is left');
       },
     );
+
+    test('GivenWriteInFlight_WhenServerOnlyChosen_ThenItLandsAndTheCopyIs'
+        'KeptWithNothingEnded (UC-56 AF-03, A54)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      // A write already past the gate, still on its way to the core.
+      rig.access.gatedRequestStarted();
+
+      final turningOff = rig.controller.turnOff();
+      await _settle();
+      expect(rig.state, isA<TurnOffSending>(), reason: 'waiting for it');
+      expect(rig.log, ['marker:erase']);
+
+      rig.replica.write();
+      rig.access.gatedRequestEnded();
+      await turningOff;
+
+      expect((rig.state as TurnOffStopped).reason, '1 change waiting');
+      expect(rig.log, ['marker:erase', 'state', 'marker:set']);
+      await rig.expectCopyKept();
+      expect(rig.access.closing, isFalse, reason: 'the gate is open again');
+    });
+
+    test('GivenWriteThatNeverEnds_WhenServerOnlyChosen_ThenBusyAndCopyKept '
+        '(UC-56, A54, A45)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.access.gatedRequestStarted();
+
+      final turningOff = rig.controller.turnOff();
+      await _settle();
+      rig.timers.elapse(refreshDrainBound);
+      await turningOff;
+
+      expect((rig.state as TurnOffFailed).reason, copyBusyNotErased);
+      await rig.expectCopyKept();
+      expect(rig.log, ['marker:erase', 'marker:set']);
+      expect(rig.access.closing, isFalse);
+    });
+
+    test('GivenCopyBeingErased_WhenCoreRouteRequested_ThenRefusedWithThe'
+        'ClosingText (UC-56, A54)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      final hold = rig.replica.holdEnd = Completer<void>();
+      final core = _CoreRoutes();
+      final dio = Dio(BaseOptions(baseUrl: 'core://fortuna/'))
+        ..httpClientAdapter = CopyCoreAdapter(core, rig.access);
+
+      final turningOff = rig.controller.turnOff();
+      await _settle();
+      final error = await dio
+          .get<Object?>('/api/accounts')
+          .then<DioException?>((_) => null)
+          .catchError((Object e) => e as DioException);
+      hold.complete();
+      await turningOff;
+
+      expect(error?.response?.statusCode, 503);
+      expect(
+        failureFromDioException<Object?>(error!).message,
+        'This device is returning to the server only. Try again in a moment.',
+      );
+      expect(core.calls, 0, reason: 'nothing reached the core');
+      expect(rig.state, isA<TurnOffDone>());
+    });
+
+    test('GivenConflictAfterSending_WhenServerOnlyChosen_ThenConflicts'
+        'OfferedAndNothingEnded (UC-56 AF-02)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      // Sent, then refused by a cycle's Redo before the copy was ended.
+      final entry = rig.replica.write();
+      rig.replica.pending.remove(entry);
+      rig.replica.conflictList.add(
+        FakeConflict(
+          entry: entry,
+          status: 409,
+          code: null,
+          message: 'Refused.',
+          dependsOn: null,
+        ),
+      );
+
+      await rig.controller.turnOff();
+
+      expect((rig.state as TurnOffConflicts).count, 1);
+      await rig.expectCopyKept();
+    });
+
+    test('GivenCoreUnreadableAfterSending_WhenServerOnlyChosen_ThenFailed'
+        'AndNothingEnded (UC-56)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.replica.onEnd = () => fail('the copy must not be ended');
+      rig.replica.reachable = false;
+
+      await rig.controller.turnOff();
+
+      expect(
+        (rig.state as TurnOffFailed).reason,
+        "This device's copy could not be opened.",
+      );
+      rig.replica.reachable = true;
+      await rig.expectCopyKept();
+    });
+
+    test(
+      'GivenEndThrows_WhenErased_ThenNothingChangedAndReason (UC-56)',
+      () async {
+        final rig = _Rig();
+        await rig.holdCopy();
+        rig.replica.endThrows = StateError('the core went away');
+
+        await rig.controller.turnOff();
+
+        expect((rig.state as TurnOffFailed).reason, copyNotErased);
+        await rig.expectCopyKept();
+        expect(rig.log.last, 'marker:set', reason: 'the ending is cleared');
+      },
+    );
+
+    test('GivenStorageFailsAfterEnd_WhenErased_ThenServerOnlyChosenAnd'
+        'EndingKept (UC-56, A8a)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.keys.clearThrows = true;
+
+      await rig.controller.turnOff();
+
+      expect((rig.state as TurnOffFailed).reason, copyNotErased);
+      expect(rig.replica.ends, [false], reason: 'the copy was ended');
+      expect(
+        await rig.deviceMode,
+        DeviceMode.serverOnly,
+        reason: 'no copy is taken at the next sign-in',
+      );
+      expect(
+        rig.instance.localCopy?.ending,
+        LocalCopyEnding.erase,
+        reason: 'the next start finishes the erase',
+      );
+    });
   });
 }

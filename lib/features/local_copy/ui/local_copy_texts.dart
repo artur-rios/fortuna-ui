@@ -1,6 +1,9 @@
 /// Text the local copy's screens and states share.
 library;
 
+// What a request to the copy is told while the copy is being ended (A54):
+// the transport refuses it, so the text lives beside its other refusals.
+export '../../../core/network/copy_transport.dart' show copyClosingMessage;
 // The core's access words a copy that won't open; the status line shows the
 // same words for a cycle the core failed (A13).
 export '../../../core/network/local_copy_access.dart' show copyCouldNotBeOpened;
@@ -226,6 +229,12 @@ const copyAtNextSignInText =
     'This device will take a copy at the next sign-in.';
 
 const stayServerOnlyLabel = 'Stay on the server only';
+
+/// The copy was not ended, because requests already on their way to it did
+/// not finish in time (A54, A45). The copy is as it was.
+const copyBusyNotErased =
+    "This device's copy is busy, so it was not erased. Try again in a "
+    'moment.';
 
 /// Erasing the copy failed for a reason of this app's own, not the core's.
 const copyNotErased = "This device's copy could not be erased.";

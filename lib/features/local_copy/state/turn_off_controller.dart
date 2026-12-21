@@ -8,7 +8,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/config/instance_config.dart';
-import '../../../core/network/local_copy_access.dart';
 import '../../../core/result/result.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
@@ -106,37 +105,33 @@ class TurnOffController extends Notifier<TurnOffState> {
     }
 
     state = const TurnOffSending();
-    final TurnOffState outcome;
+    final sync = ref.read(syncControllerProvider.notifier);
+    // Outside the lock, then the lock: never one inside the other (A15).
+    final SyncStatus? sent;
     try {
-      outcome = await _sendThenErase();
+      sent = await sync.sendNow();
     } on Object catch (error, stack) {
       // A send that threw: the copy is kept, and the choice is free again.
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: error,
-          stack: stack,
-          library: 'local copy',
-          context: ErrorDescription('while returning to server only'),
-        ),
-      );
+      _report(error, stack);
       if (ref.mounted) state = const TurnOffStopped(copyCouldNotBeOpened);
       return;
     }
-    if (ref.mounted) state = outcome;
-  }
-
-  Future<TurnOffState> _sendThenErase() async {
-    final sync = ref.read(syncControllerProvider.notifier);
-    // Outside the lock, then the lock: never one inside the other (A15).
-    final sent = await sync.sendNow();
+    if (!ref.mounted) return;
     final stopped = _stoppedBy(sent);
-    if (stopped != null || !ref.mounted) return stopped ?? const TurnOffIdle();
-
-    final outcome = await sync.exclusive(_eraseIfAllSent);
-    if (outcome is TurnOffDone && ref.mounted) {
-      await ref.read(deviceModeProvider.notifier).choose(DeviceMode.serverOnly);
+    if (stopped != null) {
+      state = stopped;
+      return;
     }
-    return outcome;
+
+    TurnOffState outcome;
+    try {
+      outcome = await sync.exclusive(_eraseIfAllSent);
+    } on Object catch (error, stack) {
+      // Not a send that stopped: the erase itself went wrong.
+      _report(error, stack);
+      outcome = const TurnOffFailed(copyNotErased);
+    }
+    if (ref.mounted) state = outcome;
   }
 
   /// Leaves an outcome; with conflicts, it is *Keep the copy*.
@@ -163,30 +158,46 @@ class TurnOffController extends Notifier<TurnOffState> {
     return null;
   }
 
-  /// Under the lock: the core asked again, since a write may have landed
-  /// after the send, then the copy erased.
+  /// Under the lock, once the copy's gate is closed and drained (A54): the
+  /// core asked again, since a write may have landed after the send, then
+  /// the copy erased. The device's choice is server only as soon as the
+  /// copy is gone from the core.
   Future<TurnOffState> _eraseIfAllSent() async {
-    final now = await ref.read(replicaRepositoryProvider).state();
-    final kept = switch (now) {
-      Success(:final value) when value.pending > 0 => TurnOffStopped(
-        changesWaitingText(value.pending),
-      ),
-      Success(:final value) when value.conflicts > 0 => TurnOffConflicts(
-        value.conflicts,
-      ),
-      Success() => null,
-      // The core holds no copy any more: there is nothing to lose.
-      Failure(:final code) when code == notAReplicaCode => null,
-      Failure(:final message) => TurnOffFailed(message),
-    };
-    if (kept != null) {
-      // The copy stays: the hold ends, and sync goes on with it.
-      ref.read(localCopyAccessProvider.notifier).reset();
-      return kept;
-    }
-    return switch (await eraseLocalCopy(ref)) {
-      Success() => const TurnOffDone(),
-      Failure(:final message) => TurnOffFailed(message),
-    };
+    TurnOffState? kept;
+    final erased = await eraseLocalCopy(
+      ref,
+      mayEnd: () async {
+        kept = switch (await ref.read(replicaRepositoryProvider).state()) {
+          Success(:final value) when value.pending > 0 => TurnOffStopped(
+            changesWaitingText(value.pending),
+          ),
+          Success(:final value) when value.conflicts > 0 => TurnOffConflicts(
+            value.conflicts,
+          ),
+          Success() => null,
+          // The core holds no copy any more: there is nothing to lose.
+          Failure(:final code) when code == notAReplicaCode => null,
+          Failure(:final message) => TurnOffFailed(message),
+        };
+        return kept == null;
+      },
+      ended: () =>
+          ref.read(deviceModeProvider.notifier).choose(DeviceMode.serverOnly),
+    );
+    return kept ??
+        switch (erased) {
+          Success() => const TurnOffDone(),
+          Failure(:final message) => TurnOffFailed(message),
+        };
   }
+
+  static void _report(Object error, StackTrace stack) =>
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: 'local copy',
+          context: ErrorDescription('while returning to server only'),
+        ),
+      );
 }
