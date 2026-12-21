@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
 
 import '../config/instance_config.dart';
+import '../network/local_copy_access.dart' show copyHeldElsewhereProvider;
 import '../storage/token_store.dart';
 import 'session.dart';
 import 'session_teardown.dart';
@@ -215,7 +216,10 @@ class SessionController extends Notifier<SessionState> {
     // sign-in attempt holds the copy's session aside, that one ends instead.
     // An ended session stays the instance it was: a new one would wake what
     // watches the session, which asks the server again, which refuses again.
-    final copy = _copySession(state);
+    // A72: a tab where another tab holds the copy holds none: its session
+    // ends as one without a copy does.
+    final elsewhere = ref.read(copyHeldElsewhereProvider);
+    final copy = elsewhere ? null : _copySession(state);
     if (copy != null) {
       if (copy.server != ServerSession.ended) {
         state = copy.copyWith(server: ServerSession.ended);
@@ -223,11 +227,12 @@ class SessionController extends Notifier<SessionState> {
       return;
     }
     final aside = _aside;
-    if (aside != null && state is! SignedIn) {
+    if (!elsewhere && aside != null && state is! SignedIn) {
       _aside = aside.copyWith(server: ServerSession.ended);
       return;
     }
 
+    _aside = null;
     await ref.read(sessionTeardownProvider).runAll();
     state = SignedOut(reason: reason);
   }

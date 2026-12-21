@@ -392,6 +392,19 @@ class LocalCopyAccess extends Notifier<CopyAccessState>
   /// are not gated. [reset] opens the gate again.
   void beginClosing() => _closing = true;
 
+  /// A72: asked as this tab comes back into focus, while another tab held
+  /// the copy. The core is asked again: once that tab let it go, the open
+  /// succeeds and the flag clears; while it holds it, the flag is set again.
+  Future<void> retryElsewhere() async {
+    if (!ref.read(copyHeldElsewhereProvider)) return;
+    _generation++;
+    _opening = null;
+    state = const CopyAccessNone();
+    // The core this tab would open is built only while the flag is down.
+    ref.read(copyHeldElsewhereProvider.notifier).report(false);
+    await open();
+  }
+
   /// Forgets everything, as when the copy ended, and opens the gate.
   void reset() {
     _closing = false;

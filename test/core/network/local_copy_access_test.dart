@@ -234,6 +234,41 @@ void main() {
     expect(rig.container.read(coreDispatcherProvider), isNull);
   });
 
+  test('GivenHeldElsewhere_WhenRetriedOnceTheOtherTabIsGone_ThenOpenAnd'
+      'FlagCleared (I3, A72)', () async {
+    await start();
+    rig.core.throwing = const CoreUnavailable(
+      'Open in another tab.',
+      kind: CoreUnavailableKind.openElsewhere,
+    );
+    await rig.access.open();
+    expect(rig.container.read(copyHeldElsewhereProvider), isTrue);
+
+    rig.core.throwing = null;
+    rig.core.answers.add(
+      _opened('tok-1', rig.now.add(const Duration(hours: 1))),
+    );
+    await rig.access.retryElsewhere();
+
+    expect(rig.state, isA<CopyAccessOpen>());
+    expect(rig.container.read(copyHeldElsewhereProvider), isFalse);
+  });
+
+  test('GivenHeldElsewhere_WhenRetriedAndStillHeld_ThenElsewhere '
+      '(I3, A72)', () async {
+    await start();
+    rig.core.throwing = const CoreUnavailable(
+      'Open in another tab.',
+      kind: CoreUnavailableKind.openElsewhere,
+    );
+    await rig.access.open();
+
+    await rig.access.retryElsewhere();
+
+    expect(rig.state, isA<CopyAccessElsewhere>());
+    expect(rig.container.read(copyHeldElsewhereProvider), isTrue);
+  });
+
   test('GivenTokenNearExpiry_WhenTokenAsked_ThenReopenedWithKey', () async {
     await start();
     rig.core.answers

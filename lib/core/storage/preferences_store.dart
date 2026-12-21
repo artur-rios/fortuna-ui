@@ -13,6 +13,10 @@ abstract interface class PreferencesStore {
   Future<String?> read(PreferenceKey key);
   Future<void> write(PreferenceKey key, String value);
   Future<void> remove(PreferenceKey key);
+
+  /// Reads the stored values again, for what another tab of this browser
+  /// (or another process) may have written since (A72).
+  Future<void> reload();
 }
 
 /// The preferences this application stores. An enum rather than free strings so
@@ -96,6 +100,9 @@ class SharedPreferencesStore implements PreferencesStore {
   Future<void> remove(PreferenceKey key) async {
     await _preferences.remove(key.storageKey);
   }
+
+  @override
+  Future<void> reload() => _preferences.reload();
 }
 
 /// An in-memory [PreferencesStore] for tests.
@@ -111,4 +118,7 @@ class InMemoryPreferencesStore implements PreferencesStore {
 
   @override
   Future<void> remove(PreferenceKey key) async => _values.remove(key);
+
+  @override
+  Future<void> reload() async {}
 }

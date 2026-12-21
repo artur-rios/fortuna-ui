@@ -18,6 +18,14 @@ import 'local_copy_texts.dart';
 /// with one, the copy is erased first, asking about what hasn't reached the
 /// server (UC-60). The session ends only once the copy is gone (BR-50).
 Future<void> signOutOfDevice(BuildContext context, WidgetRef ref) async {
+  // A72: another tab may have taken or erased the copy since this one read
+  // the marker.
+  try {
+    await ref.read(instanceConfigProvider.notifier).reloadLocalCopy();
+  } on Object {
+    // Unreadable: the marker as this tab knows it.
+  }
+  if (!context.mounted) return;
   if (!ref.read(instanceConfigProvider).holdsLocalCopy) {
     final messenger = ScaffoldMessenger.maybeOf(context);
     final outcome = await ref.read(sessionProvider.notifier).signOut();

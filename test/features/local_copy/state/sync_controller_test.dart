@@ -120,6 +120,15 @@ class _Access extends LocalCopyAccess {
   }
 
   void set(CopyAccessState next) => state = next;
+
+  int elsewhereRetries = 0;
+
+  @override
+  Future<void> retryElsewhere() async {
+    elsewhereRetries++;
+    ref.read(copyHeldElsewhereProvider.notifier).report(false);
+    await open();
+  }
 }
 
 /// Asks the server about an unverified session: verified when [apiBack].
@@ -161,9 +170,12 @@ List<Override> _overrides(
   SyncCycle cycle,
   _Start start,
   _Access access,
-  _Restore restore,
-) => [
-  preferencesStoreProvider.overrideWithValue(InMemoryPreferencesStore()),
+  _Restore restore, [
+  PreferencesStore? preferences,
+]) => [
+  preferencesStoreProvider.overrideWithValue(
+    preferences ?? InMemoryPreferencesStore(),
+  ),
   coreLibraryProbeProvider.overrideWithValue(
     const FixedCoreLibraryProbe(
       CoreLibraryAvailability.available,
@@ -186,10 +198,21 @@ List<Override> _overrides(
 ];
 
 class _Rig {
-  _Rig({List<Override> extra = const [], SyncCycle? realCycle}) {
+  _Rig({
+    List<Override> extra = const [],
+    SyncCycle? realCycle,
+    PreferencesStore? preferences,
+  }) {
     container = ProviderContainer(
       overrides: [
-        ..._overrides(timers, realCycle ?? cycle, start, access, restore),
+        ..._overrides(
+          timers,
+          realCycle ?? cycle,
+          start,
+          access,
+          restore,
+          preferences,
+        ),
         ...extra,
       ],
     );
@@ -348,6 +371,49 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
       expect(rig.cycle.runs, hasLength(3));
+    });
+
+    testWidgets('GivenAnotherTabHeldTheCopy_WhenThisTabIsFocused_ThenOpen'
+        'RetriedAndFlagCleared (I3, A72)', (tester) async {
+      final rig = _Rig();
+      await tester.runAsync(rig.holdCopy);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: rig.container,
+          child: const LocalCopyHost(child: SizedBox()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      rig.container.read(copyHeldElsewhereProvider.notifier).report(true);
+      await tester.pumpAndSettle();
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+
+      expect(rig.access.elsewhereRetries, 1);
+      expect(rig.container.read(copyHeldElsewhereProvider), isFalse);
+    });
+
+    testWidgets('GivenAnotherTabErasedTheCopy_WhenThisTabIsFocused_ThenThe'
+        'MarkerIsReadAgain (I3, A72)', (tester) async {
+      final preferences = InMemoryPreferencesStore();
+      final rig = _Rig(preferences: preferences);
+      await tester.runAsync(rig.holdCopy);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: rig.container,
+          child: const LocalCopyHost(child: SizedBox()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.runAsync(() => preferences.remove(PreferenceKey.localCopy));
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+
+      expect(rig.container.read(instanceConfigProvider).localCopy, isNull);
     });
 
     test('GivenResume_WhenResumed_ThenCycle', () async {

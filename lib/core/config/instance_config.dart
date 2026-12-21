@@ -329,6 +329,32 @@ class InstanceConfigController extends Notifier<InstanceConfig> {
     return true;
   }
 
+  /// Reads the copy's marker again from preferences (A72): on the web,
+  /// another tab of this browser may have written or removed it since this
+  /// one read it. Nothing is written: a marker for another address, or one
+  /// that can't be read, is no copy here. Never in local mode.
+  Future<void> reloadLocalCopy() async {
+    if (state.mode == AppMode.local) return;
+    final preferences = ref.read(preferencesStoreProvider);
+    await preferences.reload();
+    final stored = await preferences.read(PreferenceKey.localCopy);
+    LocalCopyMarker? marker;
+    if (stored != null) {
+      try {
+        marker = LocalCopyMarker.fromJson(
+          jsonDecode(stored) as Map<String, Object?>,
+        );
+      } on Object {
+        marker = null;
+      }
+    }
+    if (marker != null && marker.address != state.address) marker = null;
+    if (marker == state.localCopy) return;
+    state = marker == null
+        ? state.copyWith(clearLocalCopy: true)
+        : state.copyWith(localCopy: marker);
+  }
+
   /// Records the copy this device now holds, once it is complete.
   Future<void> useLocalCopy(LocalCopyMarker marker) async {
     await ref

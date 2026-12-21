@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
+import 'package:fortuna_ui/core/network/local_copy_access.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/core/session/session_teardown.dart';
@@ -306,6 +307,20 @@ void main() {
           .openCopySession(_session.copyWith(server: ServerSession.ended));
 
       expect(container.read(sessionProvider), isA<SignedOut>());
+    });
+
+    test('GivenCopyHeldElsewhere_When401_ThenSessionEndedWithTeardown '
+        '(I3, A72)', () async {
+      final (container, store, teardown) = await open();
+      var tornDown = false;
+      teardown.register('accounts', () async => tornDown = true);
+      container.read(copyHeldElsewhereProvider.notifier).report(true);
+
+      await container.read(sessionProvider.notifier).rejectedByApi();
+
+      expect(container.read(sessionProvider), isA<SignedOut>());
+      expect(tornDown, isTrue, reason: 'this tab holds no copy');
+      expect(await store.read(), isNull);
     });
 
     test('GivenCopy_When401_ThenTokenClearedServerEndedNoTeardown (FR-SY-07, UC-57 AF-03)', () async {

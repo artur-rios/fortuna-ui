@@ -38,6 +38,9 @@ class _UnwritableStore implements PreferencesStore {
   @override
   Future<void> remove(PreferenceKey key) async =>
       throw StateError('unavailable');
+
+  @override
+  Future<void> reload() async {}
 }
 
 class _Subscriptions extends Fake implements BillingRepository {

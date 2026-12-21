@@ -17,4 +17,9 @@ class CopyInstance extends InstanceConfigController {
     coreLibrary: CoreLibraryAvailability.available,
     localCopy: LocalCopyMarker(address: copyAddress, subject: subject),
   );
+
+  /// The fixture's marker is not in preferences, and no other tab changes
+  /// it: it is kept as built (A72's re-read is tested on a real store).
+  @override
+  Future<void> reloadLocalCopy() async {}
 }

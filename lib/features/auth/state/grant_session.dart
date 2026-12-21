@@ -50,6 +50,13 @@ Future<GrantResult> grantSession(Ref ref, String token) async {
     return const GrantRefused();
   }
 
+  // A72: another tab may have taken or erased the copy since this one
+  // read the marker.
+  try {
+    await ref.read(instanceConfigProvider.notifier).reloadLocalCopy();
+  } on Object {
+    // Unreadable: the marker as this tab knows it.
+  }
   final instance = ref.read(instanceConfigProvider);
   if (instance.holdsLocalCopy &&
       claims.subject != instance.localCopy!.subject) {

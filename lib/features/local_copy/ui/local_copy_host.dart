@@ -41,7 +41,7 @@ class _LocalCopyHostState extends ConsumerState<LocalCopyHost> {
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(onResume: _resumed);
+    _lifecycle = AppLifecycleListener(onResume: () => unawaited(_resumed()));
     // Not while the tree builds: opening the copy changes providers.
     unawaited(Future<void>.microtask(_start));
   }
@@ -77,7 +77,20 @@ class _LocalCopyHostState extends ConsumerState<LocalCopyHost> {
     await _sync.requestCycle();
   }
 
-  void _resumed() {
+  /// Back in the foreground, or this tab focused (A72): the marker is read
+  /// again, since another tab may have taken or erased the copy, and where
+  /// another tab held the copy, the open is tried again.
+  Future<void> _resumed() async {
+    try {
+      await ref.read(instanceConfigProvider.notifier).reloadLocalCopy();
+    } on Object {
+      // Unreadable: the marker as this tab knows it.
+    }
+    if (!mounted) return;
+    if (ref.read(copyHeldElsewhereProvider)) {
+      await ref.read(localCopyAccessProvider.notifier).retryElsewhere();
+      if (!mounted) return;
+    }
     if (_holdsCopy) _sync.resumed();
   }
 

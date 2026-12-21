@@ -6,6 +6,7 @@ import 'package:fortuna_ui/core/bindings/core_library.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
+import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
 import 'package:fortuna_ui/features/local_copy/data/replica_providers.dart';
 import 'package:fortuna_ui/features/local_copy/domain/sync_status.dart';
@@ -56,9 +57,12 @@ Future<ProviderContainer> _pump(
   FakeReplica? replica,
   bool holdsCopy = true,
   SessionState? session,
+  PreferencesStore? preferences,
 }) async {
   final container = ProviderContainer(
     overrides: [
+      if (preferences != null)
+        preferencesStoreProvider.overrideWithValue(preferences),
       instanceConfigProvider.overrideWith(
         () => holdsCopy ? CopyInstance(_copySubject) : _NoCopy(),
       ),
@@ -132,6 +136,34 @@ void main() {
       await tester.pumpAndSettle();
       expect(signOut.calls.last, 'cancel');
       expect(_key('localCopy.signOut'), findsNothing, reason: 'closed');
+    });
+
+    testWidgets('GivenAnotherTabTookACopy_WhenSignedOut_ThenTheCopy'
+        'SignOutAsks (I3, A72)', (tester) async {
+      final preferences = InMemoryPreferencesStore();
+      final signOut = FakeCopySignOut();
+      await _pump(
+        tester,
+        signOut: signOut,
+        holdsCopy: false,
+        preferences: preferences,
+      );
+      await tester.runAsync(
+        () => preferences.write(
+          PreferenceKey.localCopy,
+          jsonEncode(
+            const LocalCopyMarker(
+              address: copyAddress,
+              subject: _copySubject,
+            ).toJson(),
+          ),
+        ),
+      );
+
+      await tester.tap(_key('test.signOut'));
+      await tester.pumpAndSettle();
+
+      expect(signOut.calls, ['begin'], reason: 'not a plain sign-out');
     });
 
     testWidgets('GivenKeyLost_WhenAsked_ThenWarnedAndDiscardOffered '
