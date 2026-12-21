@@ -1,6 +1,10 @@
 /// Text the local copy's screens and states share.
 library;
 
+// The core's access words a copy that won't open; the status line shows the
+// same words for a cycle the core failed (A13).
+export '../../../core/network/local_copy_access.dart' show copyCouldNotBeOpened;
+
 /// What a sign-in as another account is told while this device keeps a copy
 /// of someone else's data (UC-60 AF-04). The sign-in is held, not granted.
 const signInHeldByCopy =
@@ -42,3 +46,9 @@ const copyStartNotFinished =
 /// (contract section 4: a fresh copy would delete them).
 const resolveConflictsToCatchUp =
     'Resolve the conflicts to catch up with the server.';
+
+/// A fresh copy not taken because requests already on their way to the copy
+/// did not finish in time (A45). The copy is as it was.
+const copyBusyTryAgain =
+    "This device's copy is busy, so a fresh copy was not taken. Try again in "
+    'a moment.';

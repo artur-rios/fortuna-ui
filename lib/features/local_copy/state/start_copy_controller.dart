@@ -42,6 +42,7 @@ import '../domain/identifiers.dart';
 import '../ui/local_copy_texts.dart';
 import 'device_mode.dart';
 import 'eligibility.dart';
+import 'sync_timers.dart';
 
 /// Where a start has got to, for its progress.
 enum StartStep {
@@ -147,10 +148,19 @@ const _needsSignIn = Failure<void>(
   kind: FailureKind.unauthenticated,
 );
 
+const _copyBusy = Failure<void>(
+  message: copyBusyTryAgain,
+  kind: FailureKind.unreachable,
+);
+
 const _noCopyToRefresh = Failure<void>(
   message: "This device's copy could not be opened.",
   kind: FailureKind.conflict,
 );
+
+/// How long a refresh waits for the requests already on their way to the
+/// copy before it gives up and leaves the copy as it was (A45).
+const refreshDrainBound = Duration(seconds: 30);
 
 final startCopyControllerProvider =
     NotifierProvider<StartCopyController, StartCopyState>(
@@ -534,6 +544,7 @@ class StartCopyController extends Notifier<StartCopyState> {
     final markers = ref.read(instanceConfigProvider.notifier);
     final keys = ref.read(deviceKeyStoreProvider);
     final wait = ref.read(dataMoveWaitProvider);
+    final timers = ref.read(syncTimersProvider);
     final dispatcher = ref.read(coreDispatcherProvider);
     final exports = HttpPersonalExportRepository.fromDio(
       ref.read(serverDioProvider),
@@ -578,11 +589,16 @@ class StartCopyController extends Notifier<StartCopyState> {
     // replicaDio, so they are not counted and are not held.
     await markers.markLocalCopyEnding(LocalCopyEnding.refresh);
     access.beginRefresh();
-    await access.drained();
     Future<Result<void>> keep(Failure<void> why) async {
       await access.endRefresh();
       await _clearEnding(markers, marker);
       return why;
+    }
+
+    // A45: bounded, so a core call that never ends can't keep the copy
+    // closed. What is still on its way lands in the copy kept as it was.
+    if (!await _drainedWithin(access, timers, refreshDrainBound)) {
+      return keep(_copyBusy);
     }
 
     final again = await replica.state();
@@ -655,6 +671,25 @@ class StartCopyController extends Notifier<StartCopyState> {
     }
     await _clearEnding(markers, marker);
     return const Success(null);
+  }
+
+  /// Whether the gated requests [access] counts finished within [bound].
+  static Future<bool> _drainedWithin(
+    LocalCopyAccess access,
+    SyncTimers timers,
+    Duration bound,
+  ) {
+    final answer = Completer<bool>();
+    final cancel = timers.after(bound, () {
+      if (!answer.isCompleted) answer.complete(false);
+    });
+    unawaited(
+      access.drained().then((_) {
+        cancel();
+        if (!answer.isCompleted) answer.complete(true);
+      }),
+    );
+    return answer.future;
   }
 
   /// Whether the session is the copy's account, verified by the server.

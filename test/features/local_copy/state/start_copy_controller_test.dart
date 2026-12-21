@@ -25,11 +25,13 @@ import 'package:fortuna_ui/features/local_copy/domain/replica.dart';
 import 'package:fortuna_ui/features/local_copy/state/device_mode.dart';
 import 'package:fortuna_ui/features/local_copy/state/eligibility.dart';
 import 'package:fortuna_ui/features/local_copy/state/start_copy_controller.dart';
+import 'package:fortuna_ui/features/local_copy/state/sync_timers.dart';
 import 'package:fortuna_ui/features/local_copy/ui/local_copy_texts.dart';
 
 import '../../../support/api_stub.dart';
 import '../../../support/fake_browser.dart';
 import '../../billing/support/data_move_rig.dart';
+import '../support/fake_sync_timers.dart';
 import '../support/replica_rig.dart';
 
 const _offer = ServerOffer(paymentsEnabled: true, plans: [], localCopies: true);
@@ -252,6 +254,7 @@ class _Rig {
         serverDioProvider.overrideWith((ref) => server.stub.dio),
         isWebProvider.overrideWithValue(web),
         storageSafetyProvider.overrideWithValue(storage),
+        syncTimersProvider.overrideWithValue(timers),
         ...overrides,
       ],
     );
@@ -277,6 +280,7 @@ class _Rig {
   late final _Server server;
   late final FakeReplica replica;
   final storage = FakeBrowserStorage(grants: true);
+  final timers = FakeSyncTimers();
   ServerOffer? offer = _offer;
   final states = <StartCopyState>[];
 
@@ -1054,6 +1058,58 @@ void main() {
       expect(rig.replica.pending, hasLength(1));
       expect(rig.access, isA<CopyAccessOpen>());
       expect(rig.instance.localCopy, _copyMarker);
+    });
+
+    test('GivenGatedRequestHeldPastTheBound_WhenRefreshed_ThenCopyBusyNothing'
+        'EndedAndReopened (A45)', () async {
+      final rig = _refreshRig();
+      await rig.holdCopy();
+      final core = _HeldCore(onLanded: () => rig.replica.write());
+      final write = _gatedDio(
+        rig,
+        core,
+      ).post<Object?>('/api/transactions', data: {'amount': '1.00'});
+      await pumpEventQueue();
+      expect(core.entered, isTrue, reason: 'past the gate, in flight');
+
+      final refreshing = rig.controller.refresh();
+      await pumpEventQueue();
+      expect(rig.timers.pendingAfters, [refreshDrainBound]);
+      rig.timers.elapse(refreshDrainBound - const Duration(milliseconds: 1));
+      await pumpEventQueue();
+      expect(
+        rig.container.read(localCopyAccessProvider.notifier).refreshing,
+        isTrue,
+        reason: 'still waiting within the bound',
+      );
+      rig.timers.elapse(const Duration(milliseconds: 1));
+      final refreshed = await refreshing;
+
+      expect((refreshed as Failure<void>).message, copyBusyTryAgain);
+      expect(rig.replica.ends, isEmpty, reason: 'end never called');
+      expect(
+        rig.events.where((e) => e == 'state'),
+        hasLength(1),
+        reason: 'the second check is never reached',
+      );
+      expect(rig.core.sent('fortuna_replica_start'), isEmpty);
+      expect(rig.access, isA<CopyAccessOpen>(), reason: 'reopened');
+      expect(rig.instance.localCopy, _copyMarker, reason: 'ending cleared');
+
+      core.release();
+      await write;
+      expect(rig.replica.pending, hasLength(1), reason: 'the write kept');
+    });
+
+    test('GivenGatedRequestDrainedInTime_WhenRefreshed_ThenBoundCancelled '
+        '(A45)', () async {
+      final rig = _refreshRig();
+      await rig.holdCopy();
+
+      final refreshed = await rig.controller.refresh();
+
+      expect(refreshed, isA<Success<void>>());
+      expect(rig.timers.pendingAfters, isEmpty, reason: 'nothing left timed');
     });
 
     test(

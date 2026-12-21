@@ -488,6 +488,91 @@ void main() {
     });
   });
 
+  group('counting the requests a refresh waits for (A45)', () {
+    test(
+      'GivenGatedRequestRetriedAfter401_WhenItEnds_ThenCountedOnce',
+      () async {
+        final tokens = _CountingTokens();
+        final inner = _HeldAdapter([_held401(), null]);
+        final dio = Dio(BaseOptions(baseUrl: 'core://fortuna/'))
+          ..httpClientAdapter = CopyCoreAdapter(inner, tokens);
+
+        final request = dio.get<Object?>('/api/accounts');
+        await pumpEventQueue();
+        expect(inner.calls, 2, reason: 'the 401 was retried');
+        expect(tokens.started, 1);
+        expect(tokens.ended, 0, reason: 'still on its way');
+
+        inner.release();
+        await request;
+
+        expect(tokens.started, 1, reason: 'the retry is the same request');
+        expect(tokens.ended, 1);
+      },
+    );
+
+    test(
+      'GivenGatedRequestRetriedAfter401_WhenHeld_ThenDrainedOnlyAfterIt',
+      () async {
+        await start();
+        rig.core.answers['fortuna_replica_open'] = [
+          _opened('core-2', rig.now.add(const Duration(hours: 1))),
+        ];
+        final inner = _HeldAdapter([_held401(), null]);
+        final dio = Dio(BaseOptions(baseUrl: 'core://fortuna/'))
+          ..httpClientAdapter = CopyCoreAdapter(inner, rig.access);
+
+        final request = dio.get<Object?>('/api/accounts');
+        await pumpEventQueue();
+        var drained = false;
+        unawaited(rig.access.drained().then((_) => drained = true));
+        await pumpEventQueue();
+        expect(drained, isFalse);
+
+        inner.release();
+        await request;
+        await pumpEventQueue();
+
+        expect(drained, isTrue);
+        var again = false;
+        unawaited(rig.access.drained().then((_) => again = true));
+        await pumpEventQueue();
+        expect(again, isTrue, reason: 'nothing left counted');
+      },
+    );
+
+    test('GivenUngatedRequestHeld_WhenDrainedAsked_ThenCompleteAndNever'
+        'Counted', () async {
+      await start();
+      final inner = _HeldAdapter([null, null]);
+      final tokens = _CountingTokens();
+      final dio = Dio(BaseOptions(baseUrl: 'core://fortuna/'))
+        ..httpClientAdapter = CopyCoreAdapter(
+          inner,
+          rig.access,
+          gateRefresh: false,
+        );
+      final counted = Dio(
+        BaseOptions(baseUrl: 'core://fortuna/'),
+      )..httpClientAdapter = CopyCoreAdapter(inner, tokens, gateRefresh: false);
+
+      final request = dio.post<Object?>('/api/replica/records', data: '{}');
+      final other = counted.post<Object?>('/api/replica/records', data: '{}');
+      await pumpEventQueue();
+      expect(inner.calls, 2, reason: 'both are held at the core');
+      var drained = false;
+      unawaited(rig.access.drained().then((_) => drained = true));
+      await pumpEventQueue();
+
+      expect(drained, isTrue, reason: 'an ungated request is not waited for');
+      expect(tokens.started, 0);
+      inner.release();
+      await request;
+      await other;
+      expect(tokens.ended, 0);
+    });
+  });
+
   group('local writes', () {
     test('GivenCoreWriteOk_WhenRequested_ThenLocalWriteSignalled', () async {
       await start();
@@ -677,4 +762,66 @@ class _FixedSession extends SessionController {
 
   @override
   SessionState build() => _session;
+}
+
+/// A token source that counts the requests it is told about.
+class _CountingTokens implements CoreTokenSource {
+  int started = 0;
+  int ended = 0;
+
+  @override
+  bool get refreshing => false;
+
+  @override
+  Future<String?> token() async => 'core-1';
+
+  @override
+  Future<String?> renew({String? failed}) async => 'core-2';
+
+  @override
+  void gatedRequestStarted() => started++;
+
+  @override
+  void gatedRequestEnded() => ended++;
+}
+
+ResponseBody _held401() => ResponseBody.fromString(
+  _envelope(null, errors: ['expired']),
+  401,
+  headers: {
+    Headers.contentTypeHeader: [Headers.jsonContentType],
+  },
+);
+
+/// The core beneath a [CopyCoreAdapter]: answers each call in order, a
+/// `null` answer waiting for [release] and then answering 200.
+class _HeldAdapter implements HttpClientAdapter {
+  _HeldAdapter(this.answers);
+
+  final List<ResponseBody?> answers;
+  final _release = Completer<void>();
+  int calls = 0;
+
+  void release() => _release.complete();
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final answer = answers[calls++];
+    if (answer != null) return answer;
+    await _release.future;
+    return ResponseBody.fromString(
+      _envelope(null),
+      200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
