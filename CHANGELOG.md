@@ -44,9 +44,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   and the server's are taken in, with a status line saying where that stands. Changes the server refuses go to a
   conflict list, where each one can be redone (*Redo*) or dropped (*Discard*). Signing out says how many changes
   haven't been sent yet. When the subscription ends, the copy can be kept as local data. On the web, only one tab
-  keeps the copy. Turning the copy off returns the device to *Server only*, after its changes are sent, and erasing
-  the account erases the device's copy too. A copy that needs a fresh start takes one from the server, but only once
-  every change has been sent.
+  keeps the copy. Turning the copy off returns the device to *Server only* once every change has been sent or settled
+  (conflicts included), and erasing the account erases the device's copy too. A copy that needs a fresh start takes
+  one from the server, but only once every change has been sent or settled. A copy whose key is lost from the device
+  can be discarded, so the device works on the server again.
 
 ### Fixed
 
