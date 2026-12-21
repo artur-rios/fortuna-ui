@@ -411,7 +411,10 @@ class _Cycle implements SyncCycle {
   final runs = <bool>[];
 
   @override
-  Future<CycleOutcome> run({bool sendOnly = false}) async {
+  Future<CycleOutcome> run({
+    bool sendOnly = false,
+    bool Function()? yieldTo,
+  }) async {
     runs.add(sendOnly);
     return const CycleDone();
   }

@@ -722,9 +722,13 @@ class FakeSyncServer implements SyncServerRepository {
     return Success([for (final id in ids) bodies[id] ?? unknownRecord(id)]);
   }
 
+  /// Runs as a file is asked for, before it answers: a download held.
+  Future<void> Function(String id)? beforeAttachment;
+
   @override
   Future<Result<Uint8List>> attachment(String id) async {
     log.add('attachment $id');
+    await beforeAttachment?.call(id);
     final refused = attachmentFailures[id];
     if (refused != null) return refused;
     final file = files[id];

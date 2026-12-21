@@ -8,7 +8,9 @@
 ///    the core before the next is sent;
 /// 2. with `sendOnly`, the cycle ends there;
 /// 3. the server's feed is pulled and applied from the copy's cursor;
-/// 4. the attachment files the copy lacks are downloaded.
+/// 4. the attachment files the copy lacks are downloaded, one at a time,
+///    until [SyncCycle.run]'s `yieldTo` says other work waits (A70): the
+///    rest wait for the next cycle.
 ///
 /// Nothing here is shown to the user: the cycle answers a [CycleOutcome] and
 /// the sync controller (Task 10) turns it into a status and a retry.
@@ -171,7 +173,13 @@ class SyncCycle {
   final SyncServerRepository _server;
   final Future<bool> Function() _storageLeft;
 
-  Future<CycleOutcome> run({bool sendOnly = false}) async {
+  /// [yieldTo] is asked between attachment files: `true` ends the
+  /// attachment step there, so work waiting on the sync lock (a sign-out,
+  /// a turn-off, *Send them*) waits for one file, not for all of them.
+  Future<CycleOutcome> run({
+    bool sendOnly = false,
+    bool Function()? yieldTo,
+  }) async {
     // 0. Finish the refusals an earlier cycle left half done.
     final start = await _replica.state();
     final ReplicaState started;
@@ -197,7 +205,7 @@ class SyncCycle {
         case _PullEnded(:final outcome):
           return outcome;
         case _CaughtUp():
-          return _attachmentsThenDone();
+          return _attachmentsThenDone(yieldTo);
         case _OutboxNotEmpty():
           if (round >= maxCycleRounds) return _done();
         case _CursorLost():
@@ -491,9 +499,9 @@ class SyncCycle {
   }
 
   /// Downloads the files the copy lacks, newest first. A file the server
-  /// doesn't have is skipped for this cycle; any other failure, or no room
-  /// left, ends this step only.
-  Future<CycleOutcome> _attachmentsThenDone() async {
+  /// doesn't have is skipped for this cycle; any other failure, no room
+  /// left, or [yieldTo] answering `true` before a file, ends this step only.
+  Future<CycleOutcome> _attachmentsThenDone(bool Function()? yieldTo) async {
     final skipped = <String>{};
     final handled = <String>{};
     files:
@@ -509,6 +517,7 @@ class SyncCycle {
       ];
       if (ids.isEmpty) break;
       for (final id in ids) {
+        if (yieldTo?.call() ?? false) break files;
         if (!await _storageLeft()) break files;
         handled.add(id);
         final file = await _server.attachment(id);

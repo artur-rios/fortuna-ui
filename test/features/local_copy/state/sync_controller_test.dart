@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -58,7 +59,10 @@ class _Cycle implements SyncCycle {
   int mostAtOnce = 0;
 
   @override
-  Future<CycleOutcome> run({bool sendOnly = false}) async {
+  Future<CycleOutcome> run({
+    bool sendOnly = false,
+    bool Function()? yieldTo,
+  }) async {
     runs.add(sendOnly);
     running++;
     mostAtOnce = math.max(mostAtOnce, running);
@@ -151,7 +155,7 @@ class _UntouchableKeys implements DeviceKeyStore {
 
 List<Override> _overrides(
   FakeSyncTimers timers,
-  _Cycle cycle,
+  SyncCycle cycle,
   _Start start,
   _Access access,
   _Restore restore,
@@ -179,10 +183,10 @@ List<Override> _overrides(
 ];
 
 class _Rig {
-  _Rig({List<Override> extra = const []}) {
+  _Rig({List<Override> extra = const [], SyncCycle? realCycle}) {
     container = ProviderContainer(
       overrides: [
-        ..._overrides(timers, cycle, start, access, restore),
+        ..._overrides(timers, realCycle ?? cycle, start, access, restore),
         ...extra,
       ],
     );
@@ -887,6 +891,79 @@ void main() {
       },
       // Only so a deadlock fails fast; a pass never waits.
       timeout: const Timeout(Duration(seconds: 5)),
+    );
+  });
+
+  group('attachments give way (I1, A70)', () {
+    test('GivenFilesDownloading_WhenExclusiveAsked_ThenItRunsAfterThe'
+        'CurrentFileNotAfterAll (FR-SY-14)', () async {
+      final copy = ReplicaRig();
+      for (final id in ['a1', 'a2', 'a3']) {
+        copy.replica.missing.add(id);
+        copy.server.files[id] = Uint8List.fromList([1]);
+      }
+      final first = Completer<void>();
+      copy.server.beforeAttachment = (id) async {
+        if (id == 'a1') await first.future;
+      };
+      final rig = _Rig(
+        realCycle: SyncCycle(
+          replica: copy.replica,
+          server: copy.server,
+          storageLeft: () async => true,
+        ),
+      );
+      await rig.holdCopy();
+
+      final cycling = rig.controller.requestCycle();
+      await pumpEventQueue();
+      expect(copy.log, contains('attachment a1'));
+      final work = rig.controller.exclusive(() async {
+        copy.log.add('exclusive');
+      });
+      first.complete();
+      await work;
+      await cycling;
+
+      expect(copy.only(['attachment', 'store', 'exclusive']), [
+        'attachment a1',
+        'store a1',
+        'exclusive',
+      ]);
+    });
+
+    test(
+      'GivenFilesLeftWhenStopped_WhenNextCycle_ThenTheyAreDownloaded',
+      () async {
+        final copy = ReplicaRig();
+        for (final id in ['a1', 'a2']) {
+          copy.replica.missing.add(id);
+          copy.server.files[id] = Uint8List.fromList([1]);
+        }
+        final first = Completer<void>();
+        copy.server.beforeAttachment = (id) async {
+          if (id == 'a1') await first.future;
+        };
+        final rig = _Rig(
+          realCycle: SyncCycle(
+            replica: copy.replica,
+            server: copy.server,
+            storageLeft: () async => true,
+          ),
+        );
+        await rig.holdCopy();
+
+        final cycling = rig.controller.requestCycle();
+        await pumpEventQueue();
+        // A cycle asked for while a file downloads: the next one goes on.
+        unawaited(rig.controller.requestCycle());
+        first.complete();
+        await cycling;
+        await pumpEventQueue();
+
+        expect(copy.only(['store']), ['store a1', 'store a2']);
+        expect(copy.replica.missing, isEmpty);
+      },
     );
   });
 

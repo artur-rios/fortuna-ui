@@ -72,6 +72,9 @@ class SyncController extends Notifier<SyncStatus> {
   /// Exclusive work queued or running: no cycle starts meanwhile.
   int _exclusive = 0;
 
+  /// [sendNow] calls queued and not started yet.
+  int _sendsWaiting = 0;
+
   /// Exclusive work finished without the copy being opened again or reset:
   /// no cycle starts until it is.
   bool _held = false;
@@ -128,11 +131,15 @@ class SyncController extends Notifier<SyncStatus> {
   /// The send phase only (UC-56, UC-60): after the cycle running, if any.
   /// Answers the status it left, or `null` when nothing was sent because
   /// exclusive work holds the copy (A15).
-  Future<SyncStatus?> sendNow() => _serial(() async {
-    if (_held || !ref.mounted) return null;
-    await _cycle(sendOnly: true);
-    return ref.mounted ? state : null;
-  });
+  Future<SyncStatus?> sendNow() {
+    _sendsWaiting++;
+    return _serial(() async {
+      _sendsWaiting--;
+      if (_held || !ref.mounted) return null;
+      await _cycle(sendOnly: true);
+      return ref.mounted ? state : null;
+    });
+  }
 
   /// The core accepted a write: a cycle starts [syncDebounce] after the
   /// last of several.
@@ -198,6 +205,12 @@ class SyncController extends Notifier<SyncStatus> {
   }
 
   bool get _mayCycle => ref.mounted && _exclusive == 0 && !_held;
+
+  /// Whether work waits behind the cycle running (A70): a cycle asked for,
+  /// exclusive work, or a [sendNow]. The attachment step gives way to it
+  /// between files, and the next cycle goes on with the rest.
+  bool _workWaiting() =>
+      !ref.mounted || _wanted || _exclusive > 0 || _sendsWaiting > 0;
 
   Future<void> _pump() {
     final running = _cycling;
@@ -310,7 +323,9 @@ class SyncController extends Notifier<SyncStatus> {
     }
 
     _set(SyncPhase.syncing);
-    final outcome = await ref.read(syncCycleProvider).run(sendOnly: sendOnly);
+    final outcome = await ref
+        .read(syncCycleProvider)
+        .run(sendOnly: sendOnly, yieldTo: _workWaiting);
     if (!ref.mounted) return _Then.nothing;
 
     switch (outcome) {

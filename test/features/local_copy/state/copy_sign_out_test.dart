@@ -65,7 +65,10 @@ class _Cycle implements SyncCycle {
   void Function()? onRun;
 
   @override
-  Future<CycleOutcome> run({bool sendOnly = false}) async {
+  Future<CycleOutcome> run({
+    bool sendOnly = false,
+    bool Function()? yieldTo,
+  }) async {
     runs.add(sendOnly);
     onRun?.call();
     return outcomes.isEmpty ? const CycleDone() : outcomes.removeAt(0);
