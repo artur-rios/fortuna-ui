@@ -137,6 +137,9 @@ class SessionController extends Notifier<SessionState> {
   /// Where a copy's session was set aside, it comes back instead: a failed
   /// sign-in does not end the copy's offline session (FR-SY-06).
   void challengeAbandoned({String? reason}) {
+    // Only an attempt can be abandoned: a session is not one (a second call
+    // must not end a copy's session).
+    if (state is! Authenticating && state is! ChallengePending) return;
     final aside = _aside;
     _aside = null;
     state = aside ?? SignedOut(reason: reason);
@@ -147,6 +150,17 @@ class SessionController extends Notifier<SessionState> {
     await ref.read(tokenStoreProvider).write(token);
     _aside = null;
     state = session;
+  }
+
+  /// Ends the session for good, copy or not: the token goes, everything is
+  /// torn down and the session is signed out with [reason]. For an account
+  /// that no longer exists, where keeping a copy's session open would be
+  /// wrong ([rejectedByApi] keeps it).
+  Future<void> endSession({String? reason}) async {
+    await _clearToken();
+    await ref.read(sessionTeardownProvider).runAll();
+    _aside = null;
+    state = SignedOut(reason: reason);
   }
 
   /// Signs out deliberately (`UC-12` main flow).
@@ -189,9 +203,13 @@ class SessionController extends Notifier<SessionState> {
     // A copy outlives the server session (FR-SY-07): the token goes and the
     // session ends on the server's side only, with nothing torn down. While a
     // sign-in attempt holds the copy's session aside, that one ends instead.
+    // An ended session stays the instance it was: a new one would wake what
+    // watches the session, which asks the server again, which refuses again.
     final copy = _copySession(state);
     if (copy != null) {
-      state = copy.copyWith(server: ServerSession.ended);
+      if (copy.server != ServerSession.ended) {
+        state = copy.copyWith(server: ServerSession.ended);
+      }
       return;
     }
     final aside = _aside;

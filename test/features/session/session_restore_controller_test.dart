@@ -412,7 +412,7 @@ void main() {
     }
 
     test('GivenCopyAndUnreachableApi_WhenRestored_ThenSignedInUnverifiedAs'
-        'CopySubject', () async {
+        'CopySubject (FR-SY-06, UC-57 AF-01)', () async {
       final (container, store, _) = await restored(
         unreachable,
         token: tokenWith(_ownerToken),
@@ -443,19 +443,25 @@ void main() {
       },
     );
 
-    test('GivenCopyAndTokenOfAnotherSubject_WhenUnreachable_ThenRestore'
-        'FailedAsToday', () async {
-      final (container, store, _) = await restored(
-        unreachable,
-        token: tokenWith({'id': 'someone-else', 'role': 3}),
-      );
+    test('GivenCopyAndTokenOfAnotherSubject_WhenServerAccepts_ThenCopySession'
+        'EndedAsNoToken (FR-SY-06, UC-57 AF-01)', () async {
+      for (final answer in [const Success(VerifiedProfile()), unreachable]) {
+        final (container, store, _) = await restored(
+          answer,
+          token: tokenWith({'id': 'someone-else', 'role': 3}),
+        );
 
-      expect(
-        container.read(sessionRestoreProvider),
-        isA<SessionRestoreFailed>(),
-      );
-      expect(container.read(sessionProvider), isA<SignedOut>());
-      expect(await store.read(), isNotNull);
+        final session = container.read(sessionProvider) as SignedIn;
+        expect(session.server, ServerSession.ended);
+        expect(session.subjectReference, 'subject-1');
+        expect(session.role, Role.accountOwner);
+        expect(
+          container.read(sessionRestoreProvider),
+          isA<SessionRestoreComplete>(),
+        );
+        // Not the copy's token to use, and not ours to destroy.
+        expect(await store.read(), isNotNull);
+      }
     });
 
     test(
@@ -530,34 +536,40 @@ void main() {
       return container;
     }
 
-    test('GivenUnverified_WhenReverifiedAndAccepted_ThenVerified', () async {
-      final container = await unverifiedWith(
-        FakeSessionRepository(const Success(VerifiedProfile())),
-      );
+    test(
+      'GivenUnverified_WhenReverifiedAndAccepted_ThenVerified (FR-SY-06)',
+      () async {
+        final container = await unverifiedWith(
+          FakeSessionRepository(const Success(VerifiedProfile())),
+        );
 
-      await container.read(sessionRestoreProvider.notifier).reverify();
+        await container.read(sessionRestoreProvider.notifier).reverify();
 
-      expect(
-        (container.read(sessionProvider) as SignedIn).server,
-        ServerSession.verified,
-      );
-    });
+        expect(
+          (container.read(sessionProvider) as SignedIn).server,
+          ServerSession.verified,
+        );
+      },
+    );
 
-    test('GivenUnverified_WhenReverifiedAndRejected_ThenEnded', () async {
-      final container = await unverifiedWith(
-        FakeSessionRepository(
-          const Failure(message: 'No.', kind: FailureKind.unauthenticated),
-        ),
-      );
+    test(
+      'GivenUnverified_WhenReverifiedAndRejected_ThenEnded (FR-SY-07)',
+      () async {
+        final container = await unverifiedWith(
+          FakeSessionRepository(
+            const Failure(message: 'No.', kind: FailureKind.unauthenticated),
+          ),
+        );
 
-      await container.read(sessionRestoreProvider.notifier).reverify();
+        await container.read(sessionRestoreProvider.notifier).reverify();
 
-      expect(
-        (container.read(sessionProvider) as SignedIn).server,
-        ServerSession.ended,
-      );
-      expect(await container.read(tokenStoreProvider).read(), isNull);
-    });
+        expect(
+          (container.read(sessionProvider) as SignedIn).server,
+          ServerSession.ended,
+        );
+        expect(await container.read(tokenStoreProvider).read(), isNull);
+      },
+    );
 
     test(
       'GivenUnverified_WhenReverifiedAndStillUnreachable_ThenUnverified',

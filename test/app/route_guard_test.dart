@@ -1,9 +1,14 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/app/route_guard.dart';
 import 'package:fortuna_ui/app/routes.dart';
 import 'package:fortuna_ui/core/bindings/core_library.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/session/session.dart';
+import 'package:fortuna_ui/core/session/session_controller.dart';
+import 'package:fortuna_ui/core/storage/token_store.dart';
+
+import '../support/copy_instance.dart';
 
 const _configured = InstanceConfig(
   address: 'https://fortuna.example',
@@ -723,20 +728,61 @@ void main() {
       server: server,
     );
 
-    test('GivenEndedServerSession_WhenSignInOpened_ThenAdmitted', () {
+    test('GivenEndedServerSession_WhenSignInOpened_ThenAdmitted '
+        '(FR-SE-18/19)', () {
       for (final server in [ServerSession.ended, ServerSession.unverified]) {
-        for (final location in [Routes.signIn, Routes.twoFactor]) {
-          expect(
-            redirect(
-              instance: _configured,
-              session: owner(server),
-              location: location,
-            ),
-            isNull,
-            reason: '$server $location',
-          );
-        }
+        expect(
+          redirect(
+            instance: _configured,
+            session: owner(server),
+            location: Routes.signIn,
+          ),
+          isNull,
+          reason: '$server',
+        );
       }
+    });
+
+    test('GivenEndedServerSession_WhenTwoFactorOpenedWithoutChallenge_'
+        'ThenSentToSignIn (FR-SE-18/19)', () {
+      for (final server in [ServerSession.ended, ServerSession.unverified]) {
+        expect(
+          redirect(
+            instance: _configured,
+            session: owner(server),
+            location: Routes.twoFactor,
+          ),
+          Routes.signIn,
+          reason: '$server',
+        );
+      }
+    });
+
+    test('GivenCopy_WhenChallengeAbandonedTwice_ThenRouterLandsOnSignIn'
+        ' (FR-SE-18/19)', () async {
+      final container = ProviderContainer(
+        overrides: [
+          instanceConfigProvider.overrideWith(CopyInstance.new),
+          tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+        ],
+      );
+      addTearDown(container.dispose);
+      final session = container.read(sessionProvider.notifier);
+      await session.openCopySession(owner(ServerSession.ended));
+      session.beginAuthentication();
+      session.challenge(_pending);
+      session.challengeAbandoned();
+
+      String? where() => redirect(
+        instance: _configured,
+        session: container.read(sessionProvider),
+        location: Routes.twoFactor,
+      );
+
+      expect(where(), Routes.signIn);
+      session.challengeAbandoned();
+      expect(container.read(sessionProvider), isA<SignedIn>());
+      expect(where(), Routes.signIn);
     });
 
     test('GivenVerified_WhenSignInOpened_ThenSentHome', () {

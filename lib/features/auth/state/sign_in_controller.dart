@@ -14,17 +14,16 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
 
-import '../../../core/config/instance_config.dart';
 import '../../../core/result/result.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
-import '../../../core/session/token_claims.dart';
 import '../../local_copy/state/held_sign_in.dart';
 import '../../local_copy/ui/local_copy_texts.dart';
 import '../data/credentials_repository.dart';
 import '../data/google_identity.dart';
 import '../data/registration_repository.dart'
     show invitationCodeToSend, maximumInvitationCodeLength;
+import 'grant_session.dart';
 
 /// Where the sign-in form is in its work.
 @immutable
@@ -284,11 +283,14 @@ class SignInController extends Notifier<SignInFormState> {
   ///
   /// Returns whether a session was granted.
   Future<bool> _grant(String token) async {
-    if (await grantSession(ref, token)) return true;
-
-    state = isHeldByCopy(ref, token)
-        ? const SignInHeldByCopy()
-        : const SignInRefused(unreadableSession);
+    switch (await grantOrHold(ref, token)) {
+      case GrantGranted():
+        return true;
+      case GrantHeld():
+        state = const SignInHeldByCopy();
+      case GrantRefused():
+        state = const SignInRefused(unreadableSession);
+    }
     return false;
   }
 }
@@ -296,56 +298,3 @@ class SignInController extends Notifier<SignInFormState> {
 /// What a session this application cannot read is refused with.
 const unreadableSession =
     'The instance issued a session this application could not read.';
-
-/// Whether [grantSession] held [token] rather than refusing it.
-bool isHeldByCopy(Ref ref, String token) =>
-    ref.read(heldSignInProvider)?.token == token;
-
-/// Turns a granted [token] into the session the guard reads, for every way in
-/// (`UC-03`, `UC-04`, `UC-05`). Returns whether a session was granted; a token
-/// this client cannot read is one it could not act on even if the API meant
-/// well by it, so it ends the attempt signed out.
-///
-/// Where this device keeps a copy, a token of another subject is held in
-/// memory instead and the attempt ends (`UC-60 AF-04`, `FR-SE-36`): the copy's
-/// session is given back, and nothing is stored.
-///
-/// [holder] is the held sign-in's own controller when it is the one asking:
-/// a provider cannot read itself.
-Future<bool> grantSession(
-  Ref ref,
-  String token, {
-  HeldSignInController? holder,
-}) async {
-  final HeldSignInController held =
-      holder ?? ref.read(heldSignInProvider.notifier);
-  final claims = TokenClaims.tryParse(token);
-
-  if (claims == null) {
-    ref.read(sessionProvider.notifier).challengeAbandoned();
-    return false;
-  }
-
-  final instance = ref.read(instanceConfigProvider);
-  if (instance.holdsLocalCopy &&
-      claims.subject != instance.localCopy!.subject) {
-    held.hold(HeldSignIn(token: token, subject: claims.subject));
-    ref.read(sessionProvider.notifier).challengeAbandoned();
-    return false;
-  }
-
-  await ref
-      .read(sessionProvider.notifier)
-      .grant(
-        token: token,
-        session: SignedIn(
-          role: claims.role,
-          // The mode is the installation's, as UC-01 resolved it.
-          mode: instance.mode,
-          subjectReference: claims.subject,
-        ),
-      );
-  held.drop();
-
-  return true;
-}

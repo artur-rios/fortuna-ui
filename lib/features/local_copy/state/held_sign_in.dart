@@ -8,7 +8,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
 
-import '../../auth/state/sign_in_controller.dart';
+import '../../auth/state/grant_session.dart';
 
 /// The token the server issued, and the subject it names.
 @immutable
@@ -37,9 +37,27 @@ class HeldSignInController extends Notifier<HeldSignIn?> {
     if (held == null) return false;
 
     state = null;
-    return grantSession(ref, held.token, holder: this);
+    final result = await grantSession(ref, held.token);
+    if (result is GrantHeld) state = held;
+    return result is GrantGranted;
   }
 
   /// Forgets the held sign-in.
   void drop() => state = null;
+}
+
+/// [grantSession], with a token held in memory when it is held, and a held
+/// one forgotten once a session is granted.
+Future<GrantResult> grantOrHold(Ref ref, String token) async {
+  final result = await grantSession(ref, token);
+  final held = ref.read(heldSignInProvider.notifier);
+  switch (result) {
+    case GrantHeld(:final token, :final subject):
+      held.hold(HeldSignIn(token: token, subject: subject));
+    case GrantGranted():
+      held.drop();
+    case GrantRefused():
+      break;
+  }
+  return result;
 }

@@ -118,6 +118,17 @@ class SessionRestoreController extends Notifier<SessionRestoreState> {
     // API, since a token this client cannot read is one it could not act on
     // even if the API accepted it.
     final claims = fromCore ? null : TokenClaims.tryParse(token);
+
+    // A copy's device holds another account's token: the copy is what
+    // there is to open, as if there were no token (FR-SY-06). Even a token
+    // the server accepts is not this copy's to use.
+    if (marker != null && claims != null && claims.subject != marker.subject) {
+      await ref
+          .read(sessionProvider.notifier)
+          .openCopySession(_copySession(marker, ServerSession.ended));
+      state = const SessionRestoreComplete();
+      return;
+    }
     if (!fromCore && claims == null) {
       await _discard(
         reason: 'The stored session could not be read. Please sign in again.',

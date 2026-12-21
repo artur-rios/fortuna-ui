@@ -13,8 +13,10 @@ import '../../../core/result/result.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
 import '../../../core/time/clock.dart';
+import '../../local_copy/state/held_sign_in.dart';
 import '../../local_copy/ui/local_copy_texts.dart';
 import '../data/credentials_repository.dart';
+import 'grant_session.dart';
 import 'sign_in_controller.dart';
 
 /// What an expired challenge leaves the user with (`AF-03`).
@@ -137,11 +139,13 @@ class TwoFactorChallengeController extends Notifier<ChallengeFormState> {
       case Success<SignInGranted>(:final value):
         // Step 5: the session replaces the challenge, which is thereby
         // discarded, and the guard routes onward.
-        if (!await grantSession(ref, value.token) && ref.mounted) {
-          state = isHeldByCopy(ref, value.token)
-              ? const ChallengeHeldByCopy()
-              : const ChallengeRefused(unreadableSession);
-        }
+        final granted = await grantOrHold(ref, value.token);
+        if (!ref.mounted) return;
+        state = switch (granted) {
+          GrantGranted() => state,
+          GrantHeld() => const ChallengeHeldByCopy(),
+          GrantRefused() => const ChallengeRefused(unreadableSession),
+        };
     }
   }
 

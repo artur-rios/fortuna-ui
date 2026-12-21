@@ -106,10 +106,12 @@ String? resolveRedirect({
   final signedIn = session as SignedIn;
 
   // A copy stays open while the server session is unverified or ended; signing
-  // in again is how it is verified, so the sign-in screens stay reachable.
-  if (signedIn.server != ServerSession.verified &&
-      (location == Routes.signIn || location == Routes.twoFactor)) {
-    return null;
+  // in again is how it is verified, so sign-in stays reachable. The two-factor
+  // screen answers a challenge, and a session has none pending (a challenge
+  // is not a SignedIn).
+  if (signedIn.server != ServerSession.verified) {
+    if (location == Routes.signIn) return null;
+    if (location == Routes.twoFactor) return Routes.signIn;
   }
 
   // An authenticated user has no business on the anonymous routes — but if they

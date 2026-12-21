@@ -15,6 +15,7 @@ import 'package:fortuna_ui/features/privacy/state/erasure_controller.dart';
 import 'package:fortuna_ui/features/privacy/ui/privacy_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../support/copy_instance.dart';
 import 'consent_test.dart' show FakeConnections, FakeConsents;
 
 class FakeErasure implements ErasureRepository {
@@ -39,9 +40,11 @@ class FakeErasure implements ErasureRepository {
 ProviderContainer containerWith({
   required FakeErasure erasure,
   FakeConnections? connections,
+  bool copy = false,
 }) {
   final container = ProviderContainer(
     overrides: [
+      if (copy) instanceConfigProvider.overrideWith(CopyInstance.new),
       appConfigProvider.overrideWithValue(
         const AppConfig(
           apiBaseUrl: 'https://fortuna.example',
@@ -108,6 +111,29 @@ Future<void> pumpPrivacy(
 }
 
 void main() {
+  test('GivenCopy_WhenAccountErased_ThenSignedOutWithReason (UC-44)', () async {
+    final container = containerWith(erasure: FakeErasure(), copy: true);
+    await container
+        .read(sessionProvider.notifier)
+        .grant(
+          token: 't',
+          session: const SignedIn(
+            role: Role.accountOwner,
+            mode: AppMode.connected,
+            subjectReference: 'subject-1',
+          ),
+        );
+
+    await container.read(erasureControllerProvider.notifier).finish();
+
+    final session = container.read(sessionProvider);
+    expect(session, isA<SignedOut>());
+    expect(
+      (session as SignedOut).reason,
+      'Your account was erased. Nothing of it remains here.',
+    );
+  });
+
   group('ErasureController.isConfirmed', () {
     test('Given the exact word the API demands '
         'When it is checked '

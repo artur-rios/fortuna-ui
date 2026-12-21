@@ -145,7 +145,7 @@ class ErasureController extends Notifier<ErasureState> {
   Future<void> finish() async {
     await ref
         .read(sessionProvider.notifier)
-        .rejectedByApi(
+        .endSession(
           reason: 'Your account was erased. Nothing of it remains here.',
         );
   }
