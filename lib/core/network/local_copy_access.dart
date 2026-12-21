@@ -67,9 +67,15 @@ class CopyAccessElsewhere extends CopyAccessState {
   const CopyAccessElsewhere();
 }
 
-/// The copy is being taken fresh; the session is let go until it is reopened.
+/// The copy is being taken fresh. The refresh's own calls keep a session of
+/// their own here (renewed in place); only [LocalCopyAccess.endRefresh] and
+/// [LocalCopyAccess.reset] leave this state.
+@immutable
 class CopyAccessRefreshing extends CopyAccessState {
-  const CopyAccessRefreshing();
+  const CopyAccessRefreshing({this.token, this.expiresAt});
+
+  final String? token;
+  final DateTime? expiresAt;
 }
 
 /// The core holds no local copy (`409 not-a-replica`).
@@ -135,31 +141,50 @@ class LocalCopyAccess extends Notifier<CopyAccessState>
   Future<void> _open(int generation) async {
     bool stale() => !ref.mounted || generation != _generation;
 
+    final previous = state;
+    final refreshing = previous is CopyAccessRefreshing;
     if (!ref.read(instanceConfigProvider).holdsLocalCopy) {
-      state = const CopyAccessNone();
+      if (!refreshing) state = const CopyAccessNone();
       return;
     }
     // A renewal keeps the session it replaces until the new one is there.
-    final previous = state;
     final rejected = _rejected;
     _rejected = null;
-    if (previous is! CopyAccessOpen) state = const CopyAccessOpening();
+    if (previous is! CopyAccessOpen && !refreshing) {
+      state = const CopyAccessOpening();
+    }
 
     CopyAccessState outcome = await _attempt();
     if (stale()) return;
 
+    final (heldToken, heldUntil) = switch (previous) {
+      CopyAccessOpen(:final token, :final expiresAt) => (token, expiresAt),
+      CopyAccessRefreshing(:final token, :final expiresAt) => (
+        token,
+        expiresAt,
+      ),
+      _ => (null, null),
+    };
     if (outcome is CopyAccessFailed &&
-        previous is CopyAccessOpen &&
-        previous.token != rejected &&
-        previous.expiresAt.isAfter(ref.now())) {
+        heldToken != null &&
+        heldToken != rejected &&
+        heldUntil!.isAfter(ref.now())) {
       // A renewal that fails does not take away a session still good: it is
       // asked again when the token is next read.
       outcome = previous;
     }
-    state = outcome;
     if (outcome is CopyAccessElsewhere) {
       ref.read(copyHeldElsewhereProvider.notifier).report(true);
     }
+    // A refresh is left by endRefresh or reset alone: it keeps the session.
+    state = !refreshing
+        ? outcome
+        : switch (outcome) {
+            CopyAccessOpen(:final token, :final expiresAt) =>
+              CopyAccessRefreshing(token: token, expiresAt: expiresAt),
+            CopyAccessRefreshing() => outcome,
+            _ => const CopyAccessRefreshing(),
+          };
   }
 
   Future<CopyAccessState> _attempt() async {
@@ -235,12 +260,17 @@ class LocalCopyAccess extends Notifier<CopyAccessState>
   Future<String?> token() async {
     final running = _opening;
     if (running != null) await running;
-    final current = state;
-    if (current is! CopyAccessOpen) return null;
-    if (current.expiresAt.difference(ref.now()) <= _renewWithin) {
-      return renew();
-    }
-    return current.token;
+    final (token, expiresAt) = switch (state) {
+      CopyAccessOpen(:final token, :final expiresAt) => (token, expiresAt),
+      CopyAccessRefreshing(:final token, :final expiresAt) => (
+        token,
+        expiresAt,
+      ),
+      _ => (null, null),
+    };
+    if (token == null || expiresAt == null) return null;
+    if (expiresAt.difference(ref.now()) <= _renewWithin) return renew();
+    return token;
   }
 
   /// Opens the session again and answers its token. [failed] is the token the
@@ -254,24 +284,43 @@ class LocalCopyAccess extends Notifier<CopyAccessState>
       if (current is CopyAccessOpen && current.token != failed) {
         return current.token;
       }
+      if (current is CopyAccessRefreshing &&
+          current.token != null &&
+          current.token != failed) {
+        return current.token;
+      }
     }
     if (_opening == null) _rejected = failed;
     await open();
     return switch (state) {
       CopyAccessOpen(:final token) => token,
+      CopyAccessRefreshing(:final token) => token,
       _ => null,
     };
   }
 
-  /// The copy is about to be taken fresh: the session is let go.
+  /// The copy is about to be taken fresh: the open session moves into
+  /// Refreshing, for the refresh's own calls.
   void beginRefresh() {
     _generation++;
     _opening = null;
-    state = const CopyAccessRefreshing();
+    state = switch (state) {
+      CopyAccessOpen(:final token, :final expiresAt) => CopyAccessRefreshing(
+        token: token,
+        expiresAt: expiresAt,
+      ),
+      final CopyAccessRefreshing refreshing => refreshing,
+      _ => const CopyAccessRefreshing(),
+    };
   }
 
-  /// The fresh copy is in place: opens it again.
-  Future<void> endRefresh() => open();
+  /// The fresh copy is in place: opens it again, which leaves Refreshing.
+  Future<void> endRefresh() {
+    _generation++;
+    _opening = null;
+    state = const CopyAccessNone();
+    return open();
+  }
 
   /// Forgets everything, as when the copy ended.
   void reset() {

@@ -1,7 +1,6 @@
 /// The app's way to the core's replica routes (contract section 4).
 library;
 
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -44,18 +43,7 @@ class _NoCore implements HttpClientAdapter {
     RequestOptions options,
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
-  ) async => ResponseBody.fromString(
-    jsonEncode({
-      'success': false,
-      'data': null,
-      'messages': const <String>[],
-      'errors': [copyCouldNotBeOpened],
-    }),
-    503,
-    headers: {
-      Headers.contentTypeHeader: [Headers.jsonContentType],
-    },
-  );
+  ) async => coreRefusal(503, copyCouldNotBeOpened);
 
   @override
   void close({bool force = false}) {}

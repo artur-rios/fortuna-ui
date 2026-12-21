@@ -201,6 +201,9 @@ void main() {
         ('GET', '/api/local-accounts'),
         ('GET', '/api/me/data-import/job-1'),
         ('POST', '/api/exchange-rates?x=1'),
+        ('POST', '/api/exchange-rates/'),
+        ('POST', '//api/me/erasure'),
+        ('GET', '/api//import-jobs'),
       ]) {
         expect(
           isReplicaServerOnly(method, path),
@@ -417,18 +420,70 @@ void main() {
     test('GivenRefreshing_WhenReplicaDioUsed_ThenCoreReached', () async {
       await start();
       rig.access.beginRefresh();
-      rig.core.answers['fortuna_replica_open'] = [
-        _opened('core-2', rig.now.add(const Duration(hours: 1))),
-      ];
 
-      // The refresh itself reaches the core through this dio while the
-      // access is still refreshing.
       final response = await rig.container
           .read(replicaDioProvider)
           .post<Object?>('/api/replica/records', data: '{"records":[]}');
 
       expect(response.statusCode, 200);
       expect(rig.core.symbols, contains('fortuna_replica_records'));
+      expect(rig.core.tokensOf('fortuna_replica_records'), ['core-1']);
+      expect(rig.access.refreshing, isTrue);
+      final error = await rig.dio
+          .get<Object?>('/api/accounts')
+          .then<DioException?>((_) => null)
+          .catchError((Object e) => e as DioException);
+      expect(error?.response?.statusCode, 503);
+      expect(
+        failureFromDioException<Object?>(error!).message,
+        freshCopyMessage,
+      );
+    });
+
+    test(
+      'GivenRefreshing_WhenReplicaDioGets401_ThenRenewedAndStillRefreshing',
+      () async {
+        await start();
+        rig.access.beginRefresh();
+        rig.core.answers['fortuna_replica_records'] = [_refused(401), _ok()];
+        rig.core.answers['fortuna_replica_open'] = [
+          _opened('core-2', rig.now.add(const Duration(hours: 1))),
+        ];
+
+        final response = await rig.container
+            .read(replicaDioProvider)
+            .post<Object?>('/api/replica/records', data: '{"records":[]}');
+
+        expect(response.statusCode, 200);
+        expect(rig.core.tokensOf('fortuna_replica_records'), [
+          'core-1',
+          'core-2',
+        ]);
+        expect(rig.access.refreshing, isTrue);
+        final state = rig.container.read(localCopyAccessProvider);
+        expect((state as CopyAccessRefreshing).token, 'core-2');
+        expect(rig.spy.rejected, 0);
+      },
+    );
+
+    test('GivenCore401AfterRenewal_WhenRequested_Then503', () async {
+      await start();
+      rig.core.answers['fortuna_api_accounts_get'] = [_refused(401)];
+      rig.core.answers['fortuna_replica_open'] = [
+        _opened('core-2', rig.now.add(const Duration(hours: 1))),
+      ];
+
+      final error = await rig.dio
+          .get<Object?>('/api/accounts')
+          .then<DioException?>((_) => null)
+          .catchError((Object e) => e as DioException);
+
+      expect(error?.response?.statusCode, 503);
+      expect(
+        failureFromDioException<Object?>(error!).message,
+        copyCouldNotBeOpened,
+      );
+      expect(rig.spy.rejected, 0);
     });
   });
 
@@ -464,6 +519,12 @@ void main() {
         }
 
         expect(rig.localWrites, 0);
+        expect(rig.server.requests, isEmpty);
+        expect(
+          rig.core.symbols.where((s) => s != 'fortuna_replica_open').length,
+          6,
+          reason: 'the get, the refused post and the four reads hit the core',
+        );
       },
     );
   });
@@ -509,6 +570,32 @@ void main() {
 
         expect(error?.response?.statusCode, 404);
         expect(rig.server.requests, isEmpty);
+      },
+    );
+
+    test(
+      'GivenFileNotOnDeviceSignedInButOffline_WhenOpened_ThenOpensOnlineOnly '
+      '(UC-58 AF-06)',
+      () async {
+        await start();
+        rig.core.answers['fortuna_api_attachments_by_id_get'] = [
+          _refused(404, code: notDownloaded),
+        ];
+        rig.server.failure = DioException(
+          requestOptions: RequestOptions(),
+          type: DioExceptionType.connectionError,
+        );
+
+        final error = await rig.dio
+            .get<Object?>('/api/attachments/at1')
+            .then<DioException?>((_) => null)
+            .catchError((Object e) => e as DioException);
+
+        expect(error?.response?.statusCode, 503);
+        expect(
+          failureFromDioException<Object?>(error!).message,
+          fileNotOnDeviceMessage,
+        );
       },
     );
 

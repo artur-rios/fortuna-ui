@@ -54,25 +54,31 @@ final copyServerAdapterProvider = Provider<HttpClientAdapter>(
   (ref) => HttpClientAdapter(),
 );
 
-final _reconcile = RegExp(r'^/api/transactions/[^/]+/reconcile$');
-
 /// Whether a local copy leaves `method path` to the server. Mirrors the
 /// core's `server_only` (`replica.rs`), and adds the poll of a server import,
 /// `GET /api/me/data-import/{jobId}`, which belongs to the server in a copy.
 bool isReplicaServerOnly(String method, String path) {
-  final route = path.split('?').first;
-  if (route.startsWith('/api/imports/') ||
-      route.startsWith('/api/import-jobs') ||
-      route.startsWith('/api/local-accounts')) {
+  // Segment-wise, empty ones ignored, as resolveCoreRoute reads a path.
+  final segments = [
+    for (final segment in path.split('?').first.split('/'))
+      if (segment.isNotEmpty) segment,
+  ];
+  if (segments.length < 2 || segments.first != 'api') return false;
+  final first = segments[1];
+  final rest = segments.length - 2;
+  if ((first == 'imports' && rest >= 1) ||
+      first == 'import-jobs' ||
+      first == 'local-accounts') {
     return true;
   }
   return switch (method.toUpperCase()) {
     'POST' =>
-      _reconcile.hasMatch(route) ||
-          route == '/api/exchange-rates' ||
-          route == '/api/me/data-import' ||
-          route == '/api/me/erasure',
-    'GET' => route.startsWith('/api/me/data-import/'),
+      (first == 'transactions' && rest == 2 && segments[3] == 'reconcile') ||
+          (first == 'exchange-rates' && rest == 0) ||
+          (first == 'me' &&
+              rest == 1 &&
+              (segments[2] == 'data-import' || segments[2] == 'erasure')),
+    'GET' => first == 'me' && rest == 2 && segments[2] == 'data-import',
     _ => false,
   };
 }
@@ -85,7 +91,8 @@ const _coreReads = {
   '/api/me/data-export',
 };
 
-ResponseBody _refusal(int status, String message) => ResponseBody.fromString(
+/// The core's envelope for a refusal the app answers itself.
+ResponseBody coreRefusal(int status, String message) => ResponseBody.fromString(
   jsonEncode({
     'success': false,
     'data': null,
@@ -116,26 +123,26 @@ class CopyCoreAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     if (gateRefresh && tokens.refreshing) {
-      return _refusal(503, freshCopyMessage);
+      return coreRefusal(503, freshCopyMessage);
     }
     var token = await tokens.token();
     if (token == null) {
       if (gateRefresh && tokens.refreshing) {
-        return _refusal(503, freshCopyMessage);
+        return coreRefusal(503, freshCopyMessage);
       }
       token = await tokens.renew();
-      if (token == null) return _refusal(503, copyCouldNotBeOpened);
+      if (token == null) return coreRefusal(503, copyCouldNotBeOpened);
     }
 
     final first = await _send(options, token, requestStream, cancelFuture);
     if (first.statusCode != 401) return first;
 
     final renewed = await tokens.renew(failed: token);
-    if (renewed == null) return _refusal(503, copyCouldNotBeOpened);
+    if (renewed == null) return coreRefusal(503, copyCouldNotBeOpened);
     final second = await _send(options, renewed, requestStream, cancelFuture);
     // No core 401 ever leaves: the server session is not what it says.
     return second.statusCode == 401
-        ? _refusal(503, copyCouldNotBeOpened)
+        ? coreRefusal(503, copyCouldNotBeOpened)
         : second;
   }
 
@@ -222,9 +229,22 @@ class RoutingHttpClientAdapter implements HttpClientAdapter {
     );
     if (_codeOf(body) != 'attachment-not-downloaded') return passed;
     if (!serverSessionVerified()) {
-      return _refusal(503, fileNotOnDeviceMessage);
+      return coreRefusal(503, fileNotOnDeviceMessage);
     }
-    return server.fetch(options, requestStream, cancelFuture);
+    try {
+      return await server.fetch(options, requestStream, cancelFuture);
+    } on DioException catch (error) {
+      // Signed in but offline: the file opens when the device is online.
+      switch (error.type) {
+        case DioExceptionType.connectionError ||
+            DioExceptionType.connectionTimeout ||
+            DioExceptionType.receiveTimeout ||
+            DioExceptionType.sendTimeout:
+          return coreRefusal(503, fileNotOnDeviceMessage);
+        default:
+          rethrow;
+      }
+    }
   }
 
   /// `data.code` of the core's envelope; the code is read nowhere else.
