@@ -1246,6 +1246,28 @@ void main() {
 
 void serverDioTests() {
   group('serverDioProvider', () {
+    test('GivenACoreInTheBuild_WhenServerDioRead_ThenItIsNeverTheCore', () {
+      final container = ProviderContainer(
+        overrides: [
+          appConfigProvider.overrideWithValue(_connected),
+          coreDispatcherProvider.overrideWithValue(
+            CapturingDispatcher(const CoreResponse(status: 200, body: '{}')),
+          ),
+          tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // The same configuration sends dioProvider to the core.
+      expect(
+        container.read(dioProvider).httpClientAdapter,
+        isA<FfiHttpClientAdapter>(),
+      );
+      final server = container.read(serverDioProvider);
+      expect(server.httpClientAdapter, isNot(isA<FfiHttpClientAdapter>()));
+      expect(server.options.baseUrl, 'https://fortuna.example');
+    });
+
     test(
       'GivenServerDio_WhenRequestSent_ThenInstanceAddressWithBearer',
       () async {
@@ -1266,7 +1288,6 @@ void serverDioTests() {
 
         await dio.get<void>('/api/sync/changes');
 
-        expect(dio.httpClientAdapter, isNot(isA<FfiHttpClientAdapter>()));
         expect(
           stub.request.uri.toString(),
           'https://fortuna.example/api/sync/changes',

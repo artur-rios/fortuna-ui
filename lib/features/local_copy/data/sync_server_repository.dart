@@ -97,26 +97,36 @@ class HttpSyncServerRepository implements SyncServerRepository {
   }) async {
     final upload = entry.upload;
     final Object? data;
-    if (upload != null) {
-      final fields = entry.body;
-      data =
-          FormData.fromMap({
-              if (fields is Map)
-                for (final e in fields.entries)
-                  if (e.value != null) '${e.key}': _field(e.value),
-            })
-            ..files.add(
-              MapEntry(
-                'File',
-                MultipartFile.fromBytes(
-                  base64Decode(upload.content),
-                  filename: upload.fileName,
-                  contentType: DioMediaType.parse(upload.contentType),
+    try {
+      if (upload != null) {
+        final fields = entry.body;
+        // Multipart has no null: a null field is left out.
+        data =
+            FormData.fromMap({
+                if (fields is Map)
+                  for (final e in fields.entries)
+                    if (e.value != null) '${e.key}': _field(e.value),
+              })
+              ..files.add(
+                MapEntry(
+                  'File',
+                  MultipartFile.fromBytes(
+                    base64Decode(upload.content),
+                    filename: upload.fileName,
+                    contentType: DioMediaType.parse(upload.contentType),
+                  ),
                 ),
-              ),
-            );
-    } else {
-      data = entry.body == null ? null : jsonEncode(entry.body);
+              );
+      } else {
+        data = entry.body == null ? null : jsonEncode(entry.body);
+      }
+    } on Object {
+      // A file that cannot be rebuilt would never send: refuse it, so it
+      // shows as a conflict and the queue moves on.
+      return const SendRefused(
+        status: 400,
+        message: 'The file of this change could not be read.',
+      );
     }
 
     final match = baseVersion ?? entry.ifMatch;
@@ -138,7 +148,7 @@ class HttpSyncServerRepository implements SyncServerRepository {
           headers: {
             'Fortuna-Replay-Id': replayId ?? entry.replayId,
             if (entry.assignedIds.isNotEmpty)
-              'Fortuna-Assigned-Ids': jsonEncode(entry.assignedIds),
+              'Fortuna-Assigned-Ids': _asciiJson(entry.assignedIds),
             if (entry.ifMatch != null && match != null) 'If-Match': '"$match"',
           },
         ),
@@ -149,6 +159,21 @@ class HttpSyncServerRepository implements SyncServerRepository {
     }
   }
 
+  /// JSON with every UTF-16 code unit above 0x7F as `\uXXXX`: a header
+  /// carries Latin-1 at most, and role names hold accented characters.
+  static String _asciiJson(Object? value) {
+    final text = jsonEncode(value);
+    final out = StringBuffer();
+    for (final unit in text.codeUnits) {
+      if (unit > 0x7f) {
+        out.write('\\u${unit.toRadixString(16).padLeft(4, '0')}');
+      } else {
+        out.writeCharCode(unit);
+      }
+    }
+    return out.toString();
+  }
+
   static String _field(Object? value) =>
       value is Map || value is List ? jsonEncode(value) : '$value';
 
@@ -157,15 +182,15 @@ class HttpSyncServerRepository implements SyncServerRepository {
     if (status < 200 || status >= 300) {
       return SendStopped(SyncStop.unreachable, 'The server answered $status.');
     }
-    // No Fortuna-Versions on a 2xx: the server has sync off. Settling with
-    // empty lists would drop the entry's created records (contract 4).
-    if (response.headers.value('fortuna-versions') == null) {
-      return const SendStopped(
-        SyncStop.unreachable,
-        'The server does not keep local copies.',
-      );
-    }
     try {
+      // No Fortuna-Versions on a 2xx: the server has sync off. Settling with
+      // empty lists would drop the entry's created records (contract 4).
+      if (response.headers.value('fortuna-versions') == null) {
+        return const SendStopped(
+          SyncStop.unreachable,
+          'The server does not keep local copies.',
+        );
+      }
       return SendSettled(
         SettleHeaders.fromResponseHeaders(response.headers),
         replayed:
@@ -265,6 +290,12 @@ class HttpSyncServerRepository implements SyncServerRepository {
           if (records is! List) {
             return failureFromUnreadableAnswer<List<Map<String, Object?>>>(
               const FormatException('The server answered without records.'),
+              StackTrace.current,
+            );
+          }
+          if (records.any((r) => r is! Map)) {
+            return failureFromUnreadableAnswer<List<Map<String, Object?>>>(
+              const FormatException('The server answered a malformed record.'),
               StackTrace.current,
             );
           }

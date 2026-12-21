@@ -47,6 +47,38 @@ const _versions = {
       '{"versions":{"abc":43,"n1":2},"purged":["p1"],"observed":["o1"]}',
 };
 
+/// A stub that also keeps the bytes the request put on the wire.
+class _WireStub extends ApiStub {
+  _WireStub(super.answer);
+
+  final wire = <int>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (requestStream != null) {
+      await for (final chunk in requestStream) {
+        wire.addAll(chunk);
+      }
+    }
+    return super.fetch(options, requestStream, cancelFuture);
+  }
+}
+
+bool _contains(List<int> haystack, List<int> needle) {
+  for (var i = 0; i + needle.length <= haystack.length; i++) {
+    var match = true;
+    for (var j = 0; j < needle.length && match; j++) {
+      match = haystack[i + j] == needle[j];
+    }
+    if (match) return true;
+  }
+  return false;
+}
+
 SyncServerRepository _repo(ApiStub stub) => HttpSyncServerRepository(stub.dio);
 
 Future<SendOutcome> _send(
@@ -132,6 +164,85 @@ void main() {
       expect(file.contentType.toString(), 'image/png');
       expect(file.length, 3);
     });
+
+    test('GivenUploadEntry_WhenSent_ThenFileBytesReachTheWire', () async {
+      final stub = _WireStub((_) => _ok(_versions));
+      await _send(
+        stub,
+        _entry(
+          method: 'POST',
+          route: '/api/transactions/abc/attachments',
+          upload: OutboxUpload(
+            fileName: 'a.bin',
+            contentType: 'application/octet-stream',
+            content: base64Encode([0xff, 0xfe, 0x01, 0x80]),
+          ),
+        ),
+      );
+      expect(_contains(stub.wire, [0xff, 0xfe, 0x01, 0x80]), isTrue);
+    });
+
+    test(
+      'GivenAccentedRoleName_WhenSent_ThenAssignedIdsHeaderIsAsciiJson',
+      () async {
+        final assigned = {
+          'id': 'abc',
+          'counterparty:PÃO DE AÇÚCAR': 'g1',
+          'tag:\u{1F600}x': 'g2',
+          'tag:日本': 'g3',
+        };
+        final stub = ApiStub((_) => _ok(_versions));
+        await _send(stub, _entry(assigned: assigned));
+        final header = stub.request.headers['Fortuna-Assigned-Ids']! as String;
+        expect(header.codeUnits.every((c) => c < 0x80), isTrue);
+        expect(jsonDecode(header), assigned);
+        expect(header, contains(r'\ud83d\ude00'));
+      },
+    );
+
+    test(
+      'GivenMultiValuedVersionsHeader_WhenSent_ThenStoppedUnreachable',
+      () async {
+        final stub = ApiStub(
+          (_) => ResponseBody.fromString(
+            jsonEncode(envelope(null)),
+            200,
+            headers: {
+              Headers.contentTypeHeader: [Headers.jsonContentType],
+              'fortuna-versions': ['{"versions":{}}', '{"versions":{}}'],
+            },
+          ),
+        );
+        final out = await _send(stub, _entry());
+        expect((out as SendStopped).reason, SyncStop.unreachable);
+      },
+    );
+
+    test(
+      'GivenBadUpload_WhenSent_ThenRefused400WithMessageAndNoRequest',
+      () async {
+        for (final upload in [
+          const OutboxUpload(
+            fileName: 'a',
+            contentType: 'image/png',
+            content: '!!not base64!!',
+          ),
+          OutboxUpload(
+            fileName: 'a',
+            contentType: 'not a media type',
+            content: base64Encode([1]),
+          ),
+        ]) {
+          final stub = ApiStub((_) => _ok(_versions));
+          final out = await _send(stub, _entry(method: 'POST', upload: upload));
+          final refused = out as SendRefused;
+          expect(refused.status, 400);
+          expect(refused.code, isNull);
+          expect(refused.message.trim(), isNotEmpty);
+          expect(stub.requests, isEmpty);
+        }
+      },
+    );
 
     test('GivenOkWithHeaders_WhenSent_ThenSettledWithVersionsPurgedObservedSuperseded', () async {
       final stub = ApiStub(
@@ -298,6 +409,17 @@ void main() {
         expect(stub.requests.first.path, '/api/sync/records');
         final records = (result as Success<List<Map<String, Object?>>>).value;
         expect([for (final r in records) r['id']], ids);
+      },
+    );
+
+    test(
+      'GivenMalformedRecord_WhenRecordsRead_ThenUnreadableFailure',
+      () async {
+        final stub = ApiStub.data({
+          'records': ['not an object'],
+        });
+        final result = await _repo(stub).records(['a']);
+        expect(result, isA<Failure<List<Map<String, Object?>>>>());
       },
     );
 
