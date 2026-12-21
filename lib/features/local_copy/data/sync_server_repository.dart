@@ -28,7 +28,19 @@ enum SyncStop {
   /// header or feed that can't be read, a server error). Its message is
   /// shown, not "Offline".
   serverProblem,
+
+  /// FR-SY-18: the copy's cursor names an account that was erased (409
+  /// `copy-account-erased`). Never a conflict: the change is the copy's
+  /// to keep, and the copy can't sync any more.
+  accountErased,
 }
+
+/// The header that carries the copy's feed cursor with every outbox write
+/// and Redo (FR-SY-18).
+const copyCursorHeader = 'Fortuna-Copy-Cursor';
+
+/// The 409's code for a copy whose account was erased (FR-SY-18).
+const copyAccountErasedCode = 'copy-account-erased';
 
 /// The statuses that refuse a change (FR-SY-10).
 const refusedStatuses = {400, 403, 404, 409, 412, 413, 422};
@@ -70,8 +82,11 @@ final class SendStopped extends SendOutcome {
 }
 
 abstract interface class SyncServerRepository {
+  /// Sends [entry] with [copyCursor], the copy's current feed cursor, in
+  /// `Fortuna-Copy-Cursor` (FR-SY-18).
   Future<SendOutcome> send(
     OutboxEntry entry, {
+    required String copyCursor,
     String? replayId,
     int? baseVersion,
   });
@@ -102,6 +117,7 @@ class HttpSyncServerRepository implements SyncServerRepository {
   @override
   Future<SendOutcome> send(
     OutboxEntry entry, {
+    required String copyCursor,
     String? replayId,
     int? baseVersion,
   }) async {
@@ -157,6 +173,7 @@ class HttpSyncServerRepository implements SyncServerRepository {
               : Headers.jsonContentType,
           headers: {
             'Fortuna-Replay-Id': replayId ?? entry.replayId,
+            copyCursorHeader: copyCursor,
             if (entry.assignedIds.isNotEmpty)
               'Fortuna-Assigned-Ids': _asciiJson(entry.assignedIds),
             if (entry.ifMatch != null && match != null) 'If-Match': '"$match"',
@@ -222,6 +239,13 @@ class HttpSyncServerRepository implements SyncServerRepository {
     final failure = failureFromDioException<Object?>(exception);
     if (status == 401) return SendStopped(SyncStop.signIn, failure.message);
     if (status == 402) return SendStopped(SyncStop.payment, failure.message);
+    // FR-SY-18: before the refusals, since it is never a conflict.
+    if (status == 409 && failure.code == copyAccountErasedCode) {
+      return SendStopped(
+        SyncStop.accountErased,
+        _firstError(exception.response?.data) ?? failure.message,
+      );
+    }
     if (status != null && refusedStatuses.contains(status)) {
       final first = _firstError(exception.response?.data);
       return SendRefused(

@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/app/routes.dart';
 import 'package:fortuna_ui/core/bindings/core_library.dart';
@@ -7,6 +8,8 @@ import 'package:fortuna_ui/core/network/local_copy_access.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/features/local_copy/domain/sync_status.dart';
+import 'package:fortuna_ui/features/local_copy/state/copy_sign_out.dart';
+import 'package:fortuna_ui/features/local_copy/state/keep_copy_controller.dart';
 import 'package:fortuna_ui/features/local_copy/state/sync_controller.dart';
 import 'package:fortuna_ui/features/local_copy/ui/local_copy_texts.dart';
 import 'package:fortuna_ui/features/local_copy/ui/sync_status_line.dart';
@@ -64,10 +67,12 @@ Future<_Line> _pump(
   InstanceConfig? instance,
   bool elsewhere = false,
   SyncStatus status = const SyncStatus(SyncPhase.synced),
+  List<Override> extra = const [],
 }) async {
   final sync = FakeSync(status);
   final container = ProviderContainer(
     overrides: [
+      ...extra,
       sessionProvider.overrideWith(() => FixedSession(session)),
       instanceConfigProvider.overrideWith(
         instance != null
@@ -162,6 +167,97 @@ void main() {
 
       expect(_line, findsOneWidget);
       expect(_text(tester), copyKeyLostText);
+    });
+
+    testWidgets('GivenAccountErased_WhenShown_ThenItsTextKeepAndSignOut '
+        '(FR-SY-18)', (tester) async {
+      await _pump(
+        tester,
+        status: const SyncStatus(
+          SyncPhase.accountErased,
+          pending: 2,
+          conflicts: 1,
+        ),
+      );
+
+      expect(_text(tester), copyAccountErasedText);
+      expect(
+        _text(tester),
+        "This device's copy belongs to an account that was erased.",
+      );
+      expect(find.text('1 conflict'), findsOneWidget);
+      final keep = find.byKey(const Key('localCopy.accountErased.keep'));
+      final signOut = find.byKey(const Key('localCopy.accountErased.signOut'));
+      expect(
+        find.descendant(
+          of: keep,
+          matching: find.text(keepThisDevicesCopyLabel),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: signOut, matching: find.text('Sign out')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('localCopy.signIn')), findsNothing);
+    });
+
+    testWidgets('GivenAccountErased_WhenKeepTapped_ThenKeepingTheCopyBegins '
+        '(FR-SY-18, UC-61)', (tester) async {
+      final keep = FakeKeepCopy();
+      await _pump(
+        tester,
+        status: const SyncStatus(SyncPhase.accountErased, pending: 1),
+        extra: [keepCopyControllerProvider.overrideWith(() => keep)],
+      );
+
+      await tester.tap(find.byKey(const Key('localCopy.accountErased.keep')));
+      await tester.pump();
+
+      expect(keep.calls, ['begin']);
+    });
+
+    testWidgets('GivenAccountErased_WhenSignOutTapped_ThenTheCopysSignOut'
+        'Asks (FR-SY-18, UC-60)', (tester) async {
+      final signOut = FakeCopySignOut()
+        ..onBegin = (c) => c.become(
+          const CopySignOutAsk(
+            unsent: 2,
+            canSend: false,
+            forAnotherSubject: false,
+          ),
+        );
+      await _pump(
+        tester,
+        status: const SyncStatus(SyncPhase.accountErased, pending: 2),
+        extra: [copySignOutControllerProvider.overrideWith(() => signOut)],
+      );
+
+      await tester.tap(
+        find.byKey(const Key('localCopy.accountErased.signOut')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(signOut.calls, ['begin']);
+      expect(
+        find.text("2 changes haven't reached the server."),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('GivenAnotherPhase_WhenShown_ThenNoKeepOrSignOut (FR-SY-18)', (
+      tester,
+    ) async {
+      await _pump(tester, status: const SyncStatus(SyncPhase.pausedSignIn));
+
+      expect(
+        find.byKey(const Key('localCopy.accountErased.keep')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const Key('localCopy.accountErased.signOut')),
+        findsNothing,
+      );
     });
 
     testWidgets('GivenEachPhase_WhenShown_ThenItsFixedText (FR-SY-11)', (

@@ -715,6 +715,9 @@ class FakeSyncServer implements SyncServerRepository {
   /// Each send's replay id, in order.
   final List<String> sentReplayIds = [];
 
+  /// Each send's `Fortuna-Copy-Cursor`, in order.
+  final List<String> sentCursors = [];
+
   /// Each entry sent, as it was handed over.
   final List<OutboxEntry> sentEntries = [];
 
@@ -747,11 +750,13 @@ class FakeSyncServer implements SyncServerRepository {
   @override
   Future<SendOutcome> send(
     OutboxEntry entry, {
+    required String copyCursor,
     String? replayId,
     int? baseVersion,
   }) async {
     onSend?.call();
     final id = replayId ?? entry.replayId;
+    sentCursors.add(copyCursor);
     // As the real client: If-Match only when the entry has one.
     final match = entry.ifMatch == null ? null : baseVersion ?? entry.ifMatch;
     log.add('send ${entry.sequence}');

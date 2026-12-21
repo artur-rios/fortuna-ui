@@ -415,6 +415,7 @@ stays the real one: a change the server refuses goes to a conflict list, and not
 | FR-SY-15 | The system shall, on the web, open the local copy and sync it only in the tab that holds the core; another tab of the same application shall work server only, online, and its changes reach the first tab through the feed. |
 | FR-SY-16 | The system shall, when the user signs out of a device holding a local copy with changes that have not reached the server, say how many, conflicts included, and let the user send them (online), save the whole copy as a personal-data archive where they choose and sign out, or cancel. Signing out shall erase the copy and its device key; the device keeps its choice, and the next sign-in on it downloads the copy again. |
 | FR-SY-17 | The system shall, once the subscription no longer admits the server, keep a device's local copy as its free local data: the changes not sent stay applied on the device, the outbox and the conflict list are dropped after the system says how many changes will not reach the server, and the user sets a local-account password (UC-06) to go on in local mode. |
+| FR-SY-18 | The app shall send the copy's feed cursor with every change it sends from the outbox and every Redo, and when the server answers that the copy belongs to an account that was erased (409 `copy-account-erased`) it shall stop syncing that copy, keep its pending changes and conflicts, never take it fresh, and offer to keep the copy as local data or to sign out. |
 
 ---
 
@@ -720,7 +721,7 @@ that the audit trail survives without identifying the user.
 | Privacy and data rights | `PR` | FR-PR-01 … FR-PR-12 |
 | Administration | `AD` | FR-AD-01 … FR-AD-07 |
 | Plans and billing | `BL` | FR-BL-01 … FR-BL-18 |
-| Local copy and sync | `SY` | FR-SY-01 … FR-SY-17 |
+| Local copy and sync | `SY` | FR-SY-01 … FR-SY-18 |
 
 ### 9.2 Feature to requirements
 
@@ -745,7 +746,7 @@ that the audit trail survives without identifying the user.
 | F-17 Administration | FR-AD-01 through FR-AD-07 |
 | F-18 Presentation | FR-PS-01 through FR-PS-13 |
 | F-19 Plans and billing | FR-BL-01 through FR-BL-18 |
-| F-20 Local copy synced with the server | FR-SY-01 through FR-SY-17, FR-SE-36 |
+| F-20 Local copy synced with the server | FR-SY-01 through FR-SY-18, FR-SE-36 |
 
 The `DA` area realizes no single feature: it is the layer every feature is built on, and it is
 traced by business rule below and exercised by the use cases that cross it.
@@ -801,6 +802,6 @@ traced by business rule below and exercised by the use cases that cross it.
 | BR-45 Prices are Moneta's | FR-BL-01, FR-BL-03, FR-BL-09 |
 | BR-46 Data moves whole, and the side replaced is saved first | FR-BL-14 … FR-BL-17 |
 | BR-47 The server's copy is the real one | FR-SY-05, FR-SY-10, FR-SY-13 |
-| BR-48 Nothing made on the device is dropped silently | FR-SY-03, FR-SY-09, FR-SY-10, FR-SY-12, FR-SY-13, FR-SY-14, FR-SY-16, FR-SY-17 |
+| BR-48 Nothing made on the device is dropped silently | FR-SY-03, FR-SY-09, FR-SY-10, FR-SY-12, FR-SY-13, FR-SY-14, FR-SY-16, FR-SY-17, FR-SY-18 |
 | BR-49 Changes are sent only under their own subject | FR-SE-36, FR-SY-06, FR-SY-07, FR-SY-10 |
 | BR-50 Signing out takes the copy away | FR-SY-04, FR-SY-16, FR-SE-21 |

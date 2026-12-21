@@ -218,6 +218,7 @@ class CopySignOutController extends Notifier<CopySignOutState> {
       SyncPhase.pausedPayment => pausedPaymentText,
       SyncPhase.failed => copyCouldNotBeOpened,
       SyncPhase.elsewhere => copyHeldElsewhere,
+      SyncPhase.accountErased => copyAccountErasedText,
       _ => null,
     };
     final left = sent.pending + sent.conflicts;
@@ -499,7 +500,8 @@ class CopySignOutController extends Notifier<CopySignOutState> {
   }
 
   /// Sending needs the copy's own account verified by the server (FR-SE-36,
-  /// BR-49), and sync neither offline nor paused.
+  /// BR-49), and sync neither offline, nor paused, nor stopped for an
+  /// erased account (FR-SY-18).
   bool _canSend() {
     final marker = ref.read(instanceConfigProvider).localCopy;
     final session = ref.read(sessionProvider);
@@ -512,7 +514,8 @@ class CopySignOutController extends Notifier<CopySignOutState> {
     return switch (ref.read(syncControllerProvider).phase) {
       SyncPhase.offline ||
       SyncPhase.pausedPayment ||
-      SyncPhase.pausedSignIn => false,
+      SyncPhase.pausedSignIn ||
+      SyncPhase.accountErased => false,
       _ => true,
     };
   }

@@ -465,6 +465,24 @@ void main() {
       await rig.expectCopyKept();
     });
 
+    test('GivenCopyAccountErasedWhileSending_WhenServerOnlyChosen_ThenSaid'
+        'AndCopyKept (FR-SY-18)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.cycle.outcomes.add(
+        const CycleStopped(
+          SyncStop.accountErased,
+          'This copy belongs to an account that was erased.',
+          pending: 2,
+        ),
+      );
+
+      await rig.controller.turnOff();
+
+      expect((rig.state as TurnOffStopped).reason, copyAccountErasedText);
+      await rig.expectCopyKept();
+    });
+
     test('GivenServerUnreachableWhileSending_WhenServerOnlyChosen_ThenSending'
         'NeedsAConnectionAndCopyKept (UC-56 AF-01, AF-03)', () async {
       final rig = _Rig();

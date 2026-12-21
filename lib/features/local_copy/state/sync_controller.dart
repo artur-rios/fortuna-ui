@@ -125,6 +125,11 @@ class SyncController extends Notifier<SyncStatus> {
   /// subject is verified again.
   bool _pausedForSignIn = false;
 
+  /// FR-SY-18: the server said the copy belongs to an account that was
+  /// erased. No cycle runs, and the copy is never taken fresh, until the
+  /// copy ends (kept as local data, or erased by a sign-out).
+  bool _accountErased = false;
+
   /// The cycle itself is asking the server about the session.
   bool _reverifying = false;
 
@@ -155,7 +160,7 @@ class SyncController extends Notifier<SyncStatus> {
       if (elsewhere) {
         _toElsewhere();
       } else if (state.phase == SyncPhase.elsewhere) {
-        _idle();
+        _accountErased ? _paused(SyncPhase.accountErased) : _idle();
       }
     });
     ref.listen(sessionProvider, _sessionChanged);
@@ -198,6 +203,14 @@ class SyncController extends Notifier<SyncStatus> {
 
   /// The app came back to the foreground.
   void resumed() => unawaited(requestCycle());
+
+  /// FR-SY-18: a send outside the cycle (a Redo) was told the copy belongs
+  /// to an account that was erased. Sync stops as a cycle's would.
+  void stopForErasedAccount() {
+    if (!ref.mounted || _marker() == null) return;
+    _accountErased = true;
+    _paused(SyncPhase.accountErased);
+  }
 
   /// Runs [work] alone: after the cycle running, if any, and with none
   /// started while it runs. Afterwards no cycle starts until the copy is
@@ -315,6 +328,11 @@ class SyncController extends Notifier<SyncStatus> {
       _idle();
       return _Then.nothing;
     }
+    // FR-SY-18: nothing is sent or pulled until the copy ends.
+    if (_accountErased) {
+      _paused(SyncPhase.accountErased);
+      return _Then.nothing;
+    }
     if (_heldElsewhere) {
       _toElsewhere();
       return _Then.nothing;
@@ -424,6 +442,13 @@ class SyncController extends Notifier<SyncStatus> {
             // The next five-minute trigger tries again.
             _paused(
               SyncPhase.pausedPayment,
+              pending: pending,
+              conflicts: conflicts,
+            );
+          case SyncStop.accountErased:
+            _accountErased = true;
+            _paused(
+              SyncPhase.accountErased,
               pending: pending,
               conflicts: conflicts,
             );
@@ -576,10 +601,11 @@ class SyncController extends Notifier<SyncStatus> {
     if (next is CopyAccessNone && _marker() == null) _forgetCopy();
   }
 
-  /// No copy any more: its pause for a sign-in, its backoff, its last
-  /// refresh and its counts go with it.
+  /// No copy any more: its pause for a sign-in, its erased account, its
+  /// backoff, its last refresh and its counts go with it.
   void _forgetCopy() {
     _pausedForSignIn = false;
+    _accountErased = false;
     _nextBackoff = firstBackoff;
     _refreshedSinceDone = false;
     _idle();

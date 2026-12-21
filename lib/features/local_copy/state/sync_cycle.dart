@@ -43,7 +43,8 @@ final class CycleDone extends CycleOutcome {
   final int conflicts;
 }
 
-/// The cycle stopped for the connection, the sign-in or the payment.
+/// The cycle stopped for the connection, the sign-in, the payment, a
+/// server it can't go on with, or a copy whose account was erased.
 final class CycleStopped extends CycleOutcome {
   const CycleStopped(
     this.reason,
@@ -230,6 +231,9 @@ class SyncCycle {
   /// the server's in their route, body and base. An entry read before that
   /// would be sent stale, a false 412 or 404. Each refusal also takes its
   /// dependants out. The read is a local call.
+  ///
+  /// Each entry carries the copy's cursor as the core holds it when the
+  /// entry is sent (FR-SY-18), read the same way.
   Future<CycleOutcome?> _sendAll() async {
     while (true) {
       final read = await _replica.outbox(limit: 1);
@@ -242,8 +246,15 @@ class SyncCycle {
         case Success<List<OutboxEntry>>(:final value):
           entry = value.first;
       }
+      final String cursor;
+      switch (await _replica.state()) {
+        case Failure<ReplicaState>(:final message):
+          return CycleFailed(message);
+        case Success<ReplicaState>(:final value):
+          cursor = value.cursor;
+      }
 
-      final outcome = await _server.send(entry);
+      final outcome = await _server.send(entry, copyCursor: cursor);
       switch (outcome) {
         case SendStopped(:final reason, :final message):
           return _stopped(reason, message);

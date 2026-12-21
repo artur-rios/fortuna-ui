@@ -1489,6 +1489,79 @@ void main() {
     });
   });
 
+  group('a copy of an erased account (FR-SY-18)', () {
+    test('GivenCopyAccountErased_WhenStopped_ThenAccountErasedWithTheCounts'
+        'AndNoCycleOnAnyTrigger', () async {
+      final rig = await _held();
+      rig.cycle.outcomes.add(
+        const CycleStopped(
+          SyncStop.accountErased,
+          'This copy belongs to an account that was erased.',
+          pending: 2,
+          conflicts: 1,
+        ),
+      );
+
+      await rig.controller.requestCycle();
+      expect(
+        rig.status,
+        const SyncStatus(SyncPhase.accountErased, pending: 2, conflicts: 1),
+      );
+      expect(rig.timers.pendingAfters, isEmpty, reason: 'no backoff');
+
+      await rig.elapse(syncInterval);
+      rig.controller.resumed();
+      await pumpEventQueue();
+      rig.controller.localWrite();
+      await rig.elapse(syncDebounce);
+      await rig.signIn(_session());
+      await pumpEventQueue();
+
+      expect(rig.cycle.runs, hasLength(1), reason: 'no cycle after the stop');
+      expect(rig.start.refreshes, 0, reason: 'never taken fresh');
+      expect(
+        rig.status,
+        const SyncStatus(SyncPhase.accountErased, pending: 2, conflicts: 1),
+      );
+    });
+
+    test('GivenAccountErased_WhenTheCopyEnds_ThenIdleAndANextCopySyncs '
+        '(kept or signed out)', () async {
+      final rig = await _held();
+      rig.cycle.outcomes.add(
+        const CycleStopped(SyncStop.accountErased, 'erased', pending: 1),
+      );
+      await rig.controller.requestCycle();
+      expect(rig.status.phase, SyncPhase.accountErased);
+
+      // Kept as local data, or erased by the sign-out: the marker goes.
+      await rig.container
+          .read(instanceConfigProvider.notifier)
+          .leaveLocalCopy();
+      rig.access.reset();
+      expect(rig.status, const SyncStatus(SyncPhase.idle));
+
+      await rig.holdCopy();
+      await rig.controller.requestCycle();
+
+      expect(rig.cycle.runs, hasLength(2));
+      expect(rig.status.phase, SyncPhase.synced);
+    });
+
+    test('GivenARedoAnsweredAccountErased_WhenReported_ThenAccountErasedAnd'
+        'NoCycle', () async {
+      final rig = await _held();
+      await rig.controller.requestCycle();
+      expect(rig.status.phase, SyncPhase.synced);
+
+      rig.controller.stopForErasedAccount();
+      await rig.controller.requestCycle();
+
+      expect(rig.status.phase, SyncPhase.accountErased);
+      expect(rig.cycle.runs, hasLength(1));
+    });
+  });
+
   group('a copy erased, another taken (UC-60 AF-04, AF-05)', () {
     test('GivenPausedForSignIn_WhenCopyErasedAndAnotherSubjectTakesACopy_'
         'ThenItSyncs (UC-60 AF-04, AF-05)', () async {

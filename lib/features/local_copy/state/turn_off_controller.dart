@@ -190,6 +190,7 @@ class TurnOffController extends Notifier<TurnOffState> {
       SyncPhase.pausedPayment => pausedPaymentText,
       SyncPhase.failed => copyCouldNotBeOpened,
       SyncPhase.elsewhere => copyHeldElsewhere,
+      SyncPhase.accountErased => copyAccountErasedText,
       _ when sent.pending > 0 => changesWaitingText(sent.pending),
       _ => null,
     };
