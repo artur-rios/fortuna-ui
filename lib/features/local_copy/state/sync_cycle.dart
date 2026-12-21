@@ -325,9 +325,11 @@ class SyncCycle {
   }
 
   /// The core refused the settlement (A38): once with the safe settlement,
-  /// unless it was the one refused, then with nothing, which drops the
-  /// records the entry created for the feed to bring back. Only when that is
-  /// refused too does the cycle fail.
+  /// unless it was the one refused, then with nothing but the server's
+  /// `Fortuna-Superseded`, which drops the records the entry created for the
+  /// feed to bring back while every device id the server replaced still
+  /// takes the server's id, in the copy and in later entries. Only when that
+  /// is refused too does the cycle fail.
   Future<CycleOutcome?> _settleRefused(
     OutboxEntry entry,
     SettleHeaders headers,
@@ -358,12 +360,12 @@ class SyncCycle {
     }
     _log(
       'The copy refused the safe settle of entry ${entry.sequence} '
-      '(${_described(last)}): settling it with nothing; the records it '
-      'created are dropped for the feed to bring back.',
+      '(${_described(last)}): settling it with only the superseded ids; '
+      'the records it created are dropped for the feed to bring back.',
     );
     final settled = await _replica.settle(
       entry.sequence,
-      const SettleHeaders(),
+      SettleHeaders(superseded: headers.superseded),
     );
     return switch (settled) {
       Success<void>() => null,
