@@ -1548,6 +1548,46 @@ void main() {
       expect(rig.status.phase, SyncPhase.synced);
     });
 
+    test('GivenAccountErasedWithStaleCounts_WhenAnotherCycleIsAsked_Then'
+        'TheCountsAreTheCopysNow', () async {
+      final replica = ReplicaRig().replica;
+      final entry = replica.write();
+      replica.pending.remove(entry);
+      replica.conflictList.add(
+        FakeConflict(
+          entry: entry,
+          status: 412,
+          code: 'changed-since',
+          message: 'This record changed since.',
+          dependsOn: null,
+        ),
+      );
+      final rig = await _held(
+        extra: [replicaRepositoryProvider.overrideWithValue(replica)],
+      );
+      rig.cycle.outcomes.add(
+        const CycleStopped(
+          SyncStop.accountErased,
+          'erased',
+          pending: 2,
+          conflicts: 3,
+        ),
+      );
+      await rig.controller.requestCycle();
+      expect(rig.status.conflicts, 3);
+
+      // A discard and a local write later, the copy says otherwise.
+      replica.conflictList.clear();
+      replica.write();
+      await rig.controller.requestCycle();
+
+      expect(
+        rig.status,
+        const SyncStatus(SyncPhase.accountErased, pending: 1, conflicts: 0),
+      );
+      expect(rig.cycle.runs, hasLength(1), reason: 'still nothing sent');
+    });
+
     test('GivenARedoAnsweredAccountErased_WhenReported_ThenAccountErasedAnd'
         'NoCycle', () async {
       final rig = await _held();

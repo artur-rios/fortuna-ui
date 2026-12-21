@@ -22,7 +22,9 @@ import '../../../core/storage/device_key_store.dart';
 import '../../billing/data/data_import_repository.dart'
     show importOutcomeUnknownCode;
 import '../../session/state/session_restore_controller.dart';
+import '../data/replica_providers.dart';
 import '../data/sync_server_repository.dart';
+import '../domain/replica.dart';
 import '../domain/sync_status.dart';
 import '../ui/local_copy_texts.dart';
 import 'device_mode.dart';
@@ -329,8 +331,18 @@ class SyncController extends Notifier<SyncStatus> {
       return _Then.nothing;
     }
     // FR-SY-18: nothing is sent or pulled until the copy ends.
+    // The counts are the copy's now: discards and local writes go on.
     if (_accountErased) {
-      _paused(SyncPhase.accountErased);
+      switch (await ref.read(replicaRepositoryProvider).state()) {
+        case Success<ReplicaState>(:final value):
+          _paused(
+            SyncPhase.accountErased,
+            pending: value.pending,
+            conflicts: value.conflicts,
+          );
+        case Failure<ReplicaState>():
+          _paused(SyncPhase.accountErased);
+      }
       return _Then.nothing;
     }
     if (_heldElsewhere) {

@@ -2035,7 +2035,7 @@ offered, and is cleared with the other fields when the screen is left (`FR-SE-17
 | **Description** | Send the changes made on the device to the server, take in the changes made elsewhere, and say where things stand. A mechanism rather than a screen, like UC-02 |
 | **Preconditions** | The device holds a local copy, and the application is open |
 | **Postconditions** | The outbox is empty or waiting for a reason the status line states; the copy holds the server's changes up to the cursor |
-| **Requirements** | FR-SY-08, FR-SY-09, FR-SY-10, FR-SY-11, FR-SY-14, FR-SE-36 |
+| **Requirements** | FR-SY-08, FR-SY-09, FR-SY-10, FR-SY-11, FR-SY-14, FR-SY-18, FR-SE-36 |
 
 **Main Flow**
 
@@ -2054,10 +2054,11 @@ offered, and is cleared with the other fields when the screen is left (`FR-SE-17
 | AF-01 | The server cannot be reached, times out or answers 5xx | The cycle stops and retries with backoff from 5 seconds, doubling to 5 minutes; the status line says *Offline*, or the number of changes waiting |
 | AF-02 | The server answers 401 | Sync stops until the same subject signs in again (FR-SE-36); the status line says *Paused — sign in* |
 | AF-03 | The server answers 402 | Sync stops and the billing notice shows (UC-52); the status line says *Paused — payment* |
-| AF-04 | The server answers 400, 403, 404, 409, 412, 413 or 422 | The change moves to the conflict list with the server's message, with every later pending change that names a record it touched or created (unsent, "depends on a refused change"); the device takes the server's current state of those records, and the next change is sent; the status line shows the number of conflicts (UC-59) |
+| AF-04 | The server answers 400, 403, 404, 409, 412, 413 or 422, except a 400 `invalid-cursor` (the cycle stops and retries with backoff, FR-SY-10) and a 409 `copy-account-erased` (AF-08) | The change moves to the conflict list with the server's message, with every later pending change that names a record it touched or created (unsent, "depends on a refused change"); the device takes the server's current state of those records, and the next change is sent; the status line shows the number of conflicts (UC-59) |
 | AF-05 | The server no longer serves the device's cursor | The system sends the outbox, then takes a fresh copy |
 | AF-06 | A file not yet downloaded is opened | Online, it downloads; offline, the system says it opens online only |
 | AF-07 | A file is attached offline | It goes through the outbox with its bytes; a refusal over the storage allowance becomes a conflict |
+| AF-08 | The server answers 409 `copy-account-erased` to a change or a Redo (FR-SY-18) | The change is not a conflict: sync stops, nothing more is sent or pulled, and the pending changes and conflicts stay; the status line says the copy belongs to an account that was erased, and offers to keep the copy as local data or to sign out |
 
 ### UC-59: Resolve a Conflict
 
