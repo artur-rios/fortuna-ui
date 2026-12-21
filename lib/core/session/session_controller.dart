@@ -80,9 +80,11 @@ class SessionController extends Notifier<SessionState> {
   /// without a password for an account that no longer exists.
   ///
   /// Where the copy is gone (discarded, its key lost), a session the server
-  /// verified is still one (A74). One it didn't has no copy to stay open on:
-  /// it ends as a refused token's does, with a reason, unless it already
-  /// ended.
+  /// verified is still one (A74). One it didn't has no copy to stay open on,
+  /// and ends, unless it already ended: as a refused token's does, with a
+  /// reason, where the server refused it ([ServerSession.ended]); signed out
+  /// with no reason and the token kept where the server was never reached
+  /// ([ServerSession.unverified]), since it may still accept that token.
   Future<void> openCopySession(
     SignedIn session, {
     bool clearToken = false,
@@ -94,7 +96,12 @@ class SessionController extends Notifier<SessionState> {
       return;
     }
     if (!copy.holdsLocalCopy && session.server != ServerSession.verified) {
-      if (state is! SignedOut) await rejectedByApi();
+      if (state is SignedOut) return;
+      if (session.server == ServerSession.unverified) {
+        await _endKeepingToken();
+      } else {
+        await rejectedByApi();
+      }
       return;
     }
     state = session;
@@ -187,7 +194,11 @@ class SessionController extends Notifier<SessionState> {
   /// session signed out with [reason], and the stored token is left alone.
   /// Shared by the tabs, it is the other tab's now, whose session still
   /// needs it.
-  Future<void> endTabSession({String? reason}) async {
+  Future<void> endTabSession({String? reason}) => _endKeepingToken(reason);
+
+  /// Tears everything down and signs out with [reason], leaving the stored
+  /// token as it is.
+  Future<void> _endKeepingToken([String? reason]) async {
     await ref.read(sessionTeardownProvider).runAll();
     _aside = null;
     state = SignedOut(reason: reason);

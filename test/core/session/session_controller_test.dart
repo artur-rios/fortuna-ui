@@ -309,6 +309,41 @@ void main() {
       expect(container.read(sessionProvider), isA<SignedOut>());
     });
 
+    test('GivenTheCopyGoneBeforeAnUnverifiedSessionOpens_WhenOpened_Then'
+        'SignedOutWithNoReasonAndTheTokenKept (A74)', () async {
+      final store = InMemoryTokenStore();
+      await store.write('a-token');
+      final teardown = SessionTeardown();
+      var tornDown = false;
+      teardown.register('accounts', () async => tornDown = true);
+      final container = ProviderContainer(
+        overrides: [
+          instanceConfigProvider.overrideWith(CopyInstance.new),
+          preferencesStoreProvider.overrideWithValue(
+            InMemoryPreferencesStore(),
+          ),
+          tokenStoreProvider.overrideWithValue(store),
+          sessionTeardownProvider.overrideWithValue(teardown),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container
+          .read(sessionProvider.notifier)
+          .grant(token: 'a-token', session: _session);
+      // Discarded (its key lost) after the restore read the marker.
+      await container.read(instanceConfigProvider.notifier).leaveLocalCopy();
+
+      await container
+          .read(sessionProvider.notifier)
+          .openCopySession(_session.copyWith(server: ServerSession.unverified));
+
+      final session = container.read(sessionProvider);
+      expect(session, isA<SignedOut>());
+      expect((session as SignedOut).reason, isNull, reason: 'never refused');
+      expect(await store.read(), 'a-token', reason: 'the server may take it');
+      expect(tornDown, isTrue);
+    });
+
     test('GivenCopyHeldElsewhere_When401_ThenSessionEndedWithTeardown '
         '(I3, A72)', () async {
       final (container, store, teardown) = await open();
