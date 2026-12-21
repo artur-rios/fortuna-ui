@@ -764,6 +764,36 @@ void main() {
         expect(logs.any((l) => l.contains('{')), isFalse);
       });
 
+      test('the safe settlement refused too: the last one keeps '
+          'Fortuna-Superseded', () async {
+        final s = _id(2);
+        final rig = ReplicaRig();
+        rig.replica
+          ..records[a] = upsert(a, 0)
+          ..write(assignedIds: {'id': a});
+        rig.server.answers[1] = [
+          SendSettled(SettleHeaders(versions: {s: 7}, superseded: {a: s})),
+        ];
+        rig.server.bodies[s] = upsert(s, 7);
+        rig.replica.settleFailures.addAll([
+          failure(FailureKind.invalidInput, message: 'Refused 1.'),
+          failure(FailureKind.invalidInput, message: 'Refused 2.'),
+        ]);
+
+        final outcome = await _cycle(rig).run();
+
+        expect(outcome, _done());
+        expect(rig.replica.settledWith[1], {
+          'versions': <String, int>{},
+          'purged': <String>[],
+          'superseded': {a: s},
+          'records': <Map<String, Object?>>[],
+        });
+        // The device's id still takes the server's, as the feed will.
+        expect(rig.replica.records.containsKey(a), isFalse);
+        expect(rig.replica.records.containsKey(s), isTrue);
+      });
+
       test('every settlement refused: the cycle fails', () async {
         final rig = refusingRig(3);
         final logs = <String>[];
