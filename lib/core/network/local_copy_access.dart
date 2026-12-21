@@ -105,6 +105,13 @@ abstract interface class CoreTokenSource {
   ///
   /// [failed] is the token the caller saw refused.
   Future<String?> renew({String? failed});
+
+  /// A request that passed the refresh gate is on its way to the core: the
+  /// refresh waits for it ([LocalCopyAccess.drained]).
+  void gatedRequestStarted();
+
+  /// A request [gatedRequestStarted] announced has finished, however.
+  void gatedRequestEnded();
 }
 
 final localCopyAccessProvider =
@@ -120,6 +127,10 @@ class LocalCopyAccess extends Notifier<CopyAccessState>
 
   /// The token the caller of [renew] saw refused, while its open runs.
   String? _rejected;
+
+  /// Gated core requests past the gate and not yet finished.
+  int _inFlight = 0;
+  Completer<void>? _drained;
 
   @override
   CopyAccessState build() => const CopyAccessNone();
@@ -297,6 +308,28 @@ class LocalCopyAccess extends Notifier<CopyAccessState>
       CopyAccessRefreshing(:final token) => token,
       _ => null,
     };
+  }
+
+  @override
+  void gatedRequestStarted() => _inFlight++;
+
+  @override
+  void gatedRequestEnded() {
+    if (_inFlight > 0) _inFlight--;
+    if (_inFlight == 0) {
+      final waiting = _drained;
+      _drained = null;
+      waiting?.complete();
+    }
+  }
+
+  /// Completes once no gated request is on its way to the core. The gate is
+  /// checked as a request starts, not as it reaches the core: after
+  /// [beginRefresh], a request already past it (waiting for its token, or
+  /// streaming a file) may still land, and the refresh waits for it here.
+  Future<void> drained() {
+    if (_inFlight == 0) return Future.value();
+    return (_drained ??= Completer<void>()).future;
   }
 
   /// The copy is about to be taken fresh: the open session moves into

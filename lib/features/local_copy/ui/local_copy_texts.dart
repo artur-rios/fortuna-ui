@@ -37,3 +37,8 @@ const freshCopyNeedsSignIn =
 const copyStartNotFinished =
     "This device's copy is still being made, or its making was interrupted. "
     'Fortuna does not know yet whether it finished; try again in a moment.';
+
+/// A copy that cannot catch up while conflicts wait for Redo or Discard
+/// (contract section 4: a fresh copy would delete them).
+const resolveConflictsToCatchUp =
+    'Resolve the conflicts to catch up with the server.';

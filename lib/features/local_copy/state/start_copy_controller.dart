@@ -136,6 +136,12 @@ const _outboxNotEmpty = Failure<void>(
   code: 'outbox-not-empty',
 );
 
+const _conflictsUnresolved = Failure<void>(
+  message: resolveConflictsToCatchUp,
+  kind: FailureKind.conflict,
+  code: 'conflicts-unresolved',
+);
+
 const _needsSignIn = Failure<void>(
   message: freshCopyNeedsSignIn,
   kind: FailureKind.unauthenticated,
@@ -347,8 +353,9 @@ class StartCopyController extends Notifier<StartCopyState> {
   }
 
   /// Takes a fresh copy, for a cursor the server no longer serves (contract
-  /// section 4). Only with an empty outbox: otherwise it answers
-  /// `outbox-not-empty` and touches nothing.
+  /// section 4). Only with an empty outbox and no conflicts: otherwise it
+  /// answers `outbox-not-empty` or `conflicts-unresolved` and touches
+  /// nothing.
   ///
   /// After the copy is ended, a fresh start that fails leaves the device
   /// without a copy: the marker keeps `ending: refresh`, and the answer says
@@ -545,6 +552,10 @@ class StartCopyController extends Notifier<StartCopyState> {
         return _widened(before);
       case Success(:final value) when value.pending != 0:
         return _outboxNotEmpty;
+      // A44: conflicts are the device's writes held for Redo; `end` would
+      // delete them.
+      case Success(:final value) when value.conflicts != 0:
+        return _conflictsUnresolved;
       case Success():
     }
 
@@ -560,11 +571,14 @@ class StartCopyController extends Notifier<StartCopyState> {
     }
     if (!_copyAccountVerified(marker)) return _needsSignIn;
 
-    // 3. Marked, then closed to writes (beginRefresh), and only then checked
-    // again: a write the core took before the gate closed is seen here, and
-    // none can reach it after. `end` itself does not look at the outbox.
+    // 3. Marked, then closed to writes (beginRefresh), then drained of the
+    // gated requests already past the gate, and only then checked again: a
+    // write that reached the core is seen here. `end` itself does not look
+    // at the outbox. The refresh's own calls go through the ungated
+    // replicaDio, so they are not counted and are not held.
     await markers.markLocalCopyEnding(LocalCopyEnding.refresh);
     access.beginRefresh();
+    await access.drained();
     Future<Result<void>> keep(Failure<void> why) async {
       await access.endRefresh();
       await _clearEnding(markers, marker);
@@ -577,8 +591,11 @@ class StartCopyController extends Notifier<StartCopyState> {
         return keep(_widened(again));
       case Success(:final value) when value.pending != 0:
         return keep(_outboxNotEmpty);
+      case Success(:final value) when value.conflicts != 0:
+        return keep(_conflictsUnresolved);
       case Success():
     }
+    if (!_copyAccountVerified(marker)) return keep(_needsSignIn);
 
     // 4. Ended: one transaction in the core, so a refusal leaves the copy as
     // it was.

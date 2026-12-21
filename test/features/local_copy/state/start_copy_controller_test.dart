@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/bindings/core_dispatcher.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/network/api_client.dart';
+import 'package:fortuna_ui/core/network/copy_transport.dart';
 import 'package:fortuna_ui/core/network/local_copy_access.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session.dart';
@@ -192,6 +195,43 @@ class _Server {
   }
 }
 
+/// The core behind a gated [CopyCoreAdapter]: holds each request until the
+/// test releases it, then lands it (or fails it).
+class _HeldCore implements HttpClientAdapter {
+  _HeldCore({this.onLanded, this.fails = false});
+
+  final void Function()? onLanded;
+  final bool fails;
+  final _release = Completer<void>();
+  bool entered = false;
+
+  void release() => _release.complete();
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    entered = true;
+    await _release.future;
+    if (fails) throw StateError('the core went away');
+    onLanded?.call();
+    return json(201, envelope({'id': 't9'}));
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+/// A `dio` whose requests reach [inner] through the copy's gate.
+Dio _gatedDio(_Rig rig, HttpClientAdapter inner) =>
+    Dio(BaseOptions(baseUrl: 'core://fortuna/'))
+      ..httpClientAdapter = CopyCoreAdapter(
+        inner,
+        rig.container.read(localCopyAccessProvider.notifier),
+      );
+
 class _Rig {
   _Rig({
     bool realCoreSession = false,
@@ -286,6 +326,21 @@ _Rig _refreshRig() {
     overrides: [replicaRepositoryProvider.overrideWith((ref) => rig.replica)],
   );
   return rig;
+}
+
+/// A write of the device's held as a conflict, for Redo.
+void _conflict(FakeReplica replica) {
+  final entry = replica.write();
+  replica.pending.remove(entry);
+  replica.conflictList.add(
+    FakeConflict(
+      entry: entry,
+      status: 409,
+      code: null,
+      message: 'Refused.',
+      dependsOn: null,
+    ),
+  );
 }
 
 Map<String, Object?> _startBody(_Core core) =>
@@ -768,6 +823,26 @@ void main() {
       },
     );
 
+    test('GivenWebSaveAwaitingConfirmation_WhenSessionChanges_ThenNothing'
+        'ChangedAndCoreLetGo', () async {
+      final rig = _rig(saveUnconfirmed: true);
+      await rig.controller.start();
+      final submitted = rig.controller.submitPassword(
+        name: 'Ana',
+        password: 'correct horse',
+      );
+      await rig.data.until((_) => rig.state is StartConfirmSave);
+
+      rig.data.becomeSession(const SignedOut());
+      await submitted;
+
+      expect(rig.state, isA<StartNothingChanged>());
+      expect(rig.events, isNot(contains('core.erase')));
+      expect(rig.keys.value, isNull);
+      expect(await rig.data.settled, isEmpty);
+      expect(rig.data.core.openSessions, 0);
+    });
+
     test('GivenNeedsPassword_WhenCancelled_ThenIdleAndSessionClosed', () async {
       final rig = _rig();
       await rig.controller.start();
@@ -945,6 +1020,118 @@ void main() {
       expect(rig.access, isA<CopyAccessOpen>(), reason: 'reopened');
       expect(rig.instance.localCopy, _copyMarker, reason: 'ending cleared');
     });
+
+    test('GivenGatedWriteInFlight_WhenRefreshed_ThenWaitsForItThenOutboxNot'
+        'Empty (A43a)', () async {
+      final rig = _refreshRig();
+      await rig.holdCopy();
+      final core = _HeldCore(onLanded: () => rig.replica.write());
+      final write = _gatedDio(
+        rig,
+        core,
+      ).post<Object?>('/api/transactions', data: {'amount': '1.00'});
+      await pumpEventQueue();
+      expect(core.entered, isTrue, reason: 'past the gate, in flight');
+
+      final refreshing = rig.controller.refresh();
+      await pumpEventQueue();
+      expect(
+        rig.container.read(localCopyAccessProvider.notifier).refreshing,
+        isTrue,
+      );
+      expect(
+        rig.events.where((e) => e == 'state'),
+        hasLength(1),
+        reason: 'the second check waits for the write in flight',
+      );
+
+      core.release();
+      final refreshed = await refreshing;
+      await write;
+
+      expect((refreshed as Failure<void>).code, 'outbox-not-empty');
+      expect(rig.replica.ends, isEmpty, reason: 'nothing erased');
+      expect(rig.replica.pending, hasLength(1));
+      expect(rig.access, isA<CopyAccessOpen>());
+      expect(rig.instance.localCopy, _copyMarker);
+    });
+
+    test(
+      'GivenGatedRequestsFinished_WhenRefreshed_ThenNothingToWaitFor (A43a)',
+      () async {
+        final rig = _refreshRig();
+        await rig.holdCopy();
+        final done = _HeldCore()..release();
+        await _gatedDio(rig, done).get<Object?>('/api/tags');
+        final failing = _HeldCore(fails: true)..release();
+        await expectLater(
+          _gatedDio(rig, failing).get<Object?>('/api/tags'),
+          throwsA(isA<DioException>()),
+        );
+
+        final refreshed = await rig.controller.refresh();
+
+        expect(refreshed, isA<Success<void>>());
+        expect(rig.replica.ends, [false]);
+      },
+    );
+
+    test('GivenConflicts_WhenRefreshed_ThenConflictsUnresolvedAndNothing'
+        'Touched (A44)', () async {
+      final rig = _refreshRig();
+      await rig.holdCopy();
+      _conflict(rig.replica);
+
+      final refreshed = await rig.controller.refresh();
+
+      expect((refreshed as Failure<void>).code, 'conflicts-unresolved');
+      expect(refreshed.message, resolveConflictsToCatchUp);
+      expect(rig.events, ['state']);
+      expect(rig.replica.ends, isEmpty);
+      expect(rig.replica.conflictList, hasLength(1));
+    });
+
+    test(
+      'GivenConflictDuringDownload_WhenRefreshed_ThenNothingEnded (A44)',
+      () async {
+        final rig = _refreshRig();
+        await rig.holdCopy();
+        rig.server.onDownload = () => _conflict(rig.replica);
+
+        final refreshed = await rig.controller.refresh();
+
+        expect((refreshed as Failure<void>).code, 'conflicts-unresolved');
+        expect(rig.replica.ends, isEmpty);
+        expect(rig.replica.conflictList, hasLength(1));
+        expect(rig.access, isA<CopyAccessOpen>());
+        expect(rig.instance.localCopy, _copyMarker);
+      },
+    );
+
+    test(
+      'GivenSessionEndsAfterTheLastCheck_WhenRefreshed_ThenNothingEnded',
+      () async {
+        final rig = _refreshRig();
+        await rig.holdCopy();
+        rig.container.listen(
+          instanceConfigProvider.select((i) => i.localCopy?.ending),
+          (_, ending) {
+            if (ending == LocalCopyEnding.refresh) {
+              rig.data.becomeSession(
+                serverSession.copyWith(server: ServerSession.ended),
+              );
+            }
+          },
+        );
+
+        final refreshed = await rig.controller.refresh();
+
+        expect((refreshed as Failure<void>).message, freshCopyNeedsSignIn);
+        expect(rig.replica.ends, isEmpty);
+        expect(rig.access, isA<CopyAccessOpen>());
+        expect(rig.instance.localCopy, _copyMarker);
+      },
+    );
 
     test(
       'GivenEndFails_WhenRefreshed_ThenCopyReopenedAndEndingCleared',

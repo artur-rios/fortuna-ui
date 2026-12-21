@@ -128,6 +128,22 @@ class CopyCoreAdapter implements HttpClientAdapter {
     if (gateRefresh && tokens.refreshing) {
       return coreRefusal(503, freshCopyMessage);
     }
+    if (!gateRefresh) return _fetch(options, requestStream, cancelFuture);
+    // Past the gate: counted until it is done, so a refresh that begins
+    // meanwhile waits for it before it checks the outbox.
+    tokens.gatedRequestStarted();
+    try {
+      return await _fetch(options, requestStream, cancelFuture);
+    } finally {
+      tokens.gatedRequestEnded();
+    }
+  }
+
+  Future<ResponseBody> _fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
     var token = await tokens.token();
     if (token == null) {
       if (gateRefresh && tokens.refreshing) {
