@@ -17,6 +17,7 @@ import '../../../shared/widgets/money_text.dart';
 import '../../billing/data/billing_repository.dart';
 import '../../billing/state/plans_controller.dart';
 import '../../local_copy/state/eligibility.dart';
+import '../../local_copy/ui/local_copy_texts.dart';
 import '../../session/ui/sign_out_action.dart';
 import '../state/currency_providers.dart';
 import '../state/preferences_controller.dart';
@@ -225,7 +226,7 @@ class SettingsScreen extends ConsumerWidget {
             ListTile(
               key: const Key('settings.device'),
               leading: const Icon(Icons.devices_outlined),
-              title: const Text('This device'),
+              title: const Text(thisDeviceTitle),
               subtitle: const Text(
                 'Server only, or a copy of your data kept on this device',
               ),

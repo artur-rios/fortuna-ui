@@ -54,20 +54,26 @@ class _Subscriptions extends Fake implements BillingRepository {
 }
 
 class _Admission extends Fake implements BillingRepository {
-  _Admission({required this.admits});
+  _Admission({required this.admits, this.readable = true});
 
   final bool admits;
+  final bool readable;
 
   @override
-  Future<Result<SubscriptionStatus>> subscription() async => Success(
-    SubscriptionStatus(
-      admitsServer: admits,
-      holdsData: true,
-      cancelsAtPeriodEnd: false,
-      connections: 0,
-      attachmentBytes: 0,
-    ),
-  );
+  Future<Result<SubscriptionStatus>> subscription() async => !readable
+      ? const Failure(
+          message: 'The server could not be reached.',
+          kind: FailureKind.unreachable,
+        )
+      : Success(
+          SubscriptionStatus(
+            admitsServer: admits,
+            holdsData: true,
+            cancelsAtPeriodEnd: false,
+            connections: 0,
+            attachmentBytes: 0,
+          ),
+        );
 }
 
 class _Instance extends InstanceConfigController {
@@ -375,6 +381,18 @@ void main() {
           overrides: [
             billingRepositoryProvider.overrideWithValue(
               _Admission(admits: false),
+            ),
+          ],
+        ),
+        'subscription unreadable': () => pumpSettings(
+          tester,
+          paymentsEnabled: true,
+          signedInThroughHeimdall: true,
+          localCopies: true,
+          instance: _withCore,
+          overrides: [
+            billingRepositoryProvider.overrideWithValue(
+              _Admission(admits: true, readable: false),
             ),
           ],
         ),

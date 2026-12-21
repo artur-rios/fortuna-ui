@@ -561,9 +561,8 @@ void main() {
   });
 
   group('Settings → This device and the status line (UC-55, FR-SY-11)', () {
-    testWidgets('GivenOwner_WhenThisDeviceOpened_ThenItsScreenInTheShell', (
-      tester,
-    ) async {
+    testWidgets('GivenOwner_WhenThisDeviceOpened_ThenItsScreenInTheShell '
+        '(UC-55)', (tester) async {
       final (_, router) = await pumpApp(
         tester,
         session: _owner,

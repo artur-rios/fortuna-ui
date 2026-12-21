@@ -87,7 +87,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     final offered = holds || starting || eligibility.value == true;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('This device')),
+      appBar: AppBar(title: const Text(thisDeviceTitle)),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -102,6 +102,16 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
           else if (eligibility.isLoading)
             const Center(
               child: CircularProgressIndicator(key: Key('localCopy.loading')),
+            )
+          else if (eligibility.hasError)
+            // Not known is not a refusal: the offer or the subscription could
+            // not be read, so it is read again on request.
+            _Unchecked(
+              onRetry: () {
+                ref
+                  ..invalidate(offerProvider)
+                  ..invalidate(localCopyEligibilityProvider);
+              },
             )
           else
             Text(_whyNotOffered(ref), key: const Key('localCopy.notOffered')),
@@ -212,6 +222,26 @@ String _whyNotOffered(WidgetRef ref) {
   final offer = ref.watch(offerProvider).value;
   if (offer == null || !offer.localCopies) return notOfferedByServer;
   return notOfferedWithoutAdmission;
+}
+
+class _Unchecked extends StatelessWidget {
+  const _Unchecked({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Text(notOfferedUnchecked, key: Key('localCopy.notOffered')),
+      const SizedBox(height: 8),
+      TextButton(
+        key: const Key('localCopy.recheck'),
+        onPressed: onRetry,
+        child: const Text(tryAgainLabel),
+      ),
+    ],
+  );
 }
 
 class _ModeChoice extends StatelessWidget {

@@ -37,6 +37,15 @@ class _NoCopy extends InstanceConfigController {
   );
 }
 
+class _Fixed extends InstanceConfigController {
+  _Fixed(this.config);
+
+  final InstanceConfig config;
+
+  @override
+  InstanceConfig build() => config;
+}
+
 class _Line {
   _Line(this.container, this.router, this.sync);
 
@@ -51,6 +60,7 @@ Future<_Line> _pump(
   WidgetTester tester, {
   SessionState session = _owner,
   bool holdsCopy = true,
+  InstanceConfig? instance,
   bool elsewhere = false,
   SyncStatus status = const SyncStatus(SyncPhase.synced),
 }) async {
@@ -59,7 +69,11 @@ Future<_Line> _pump(
     overrides: [
       sessionProvider.overrideWith(() => FixedSession(session)),
       instanceConfigProvider.overrideWith(
-        holdsCopy ? CopyInstance.new : _NoCopy.new,
+        instance != null
+            ? () => _Fixed(instance)
+            : holdsCopy
+            ? CopyInstance.new
+            : _NoCopy.new,
       ),
       syncControllerProvider.overrideWith(() => sync),
     ],
@@ -195,7 +209,7 @@ void main() {
       expect(find.text('the sign-in'), findsOneWidget);
     });
 
-    testWidgets('GivenNotPausedForSignIn_WhenShown_ThenNoSignIn', (
+    testWidgets('GivenNotPausedForSignIn_WhenShown_ThenNoSignIn (FR-SY-07)', (
       tester,
     ) async {
       await _pump(tester, status: const SyncStatus(SyncPhase.offline));
@@ -228,6 +242,37 @@ void main() {
       );
     });
 
+    testWidgets('GivenSignedOut_WhenShown_ThenNoStatusLine (FR-SY-11)', (
+      tester,
+    ) async {
+      await _pump(tester, session: const SignedOut());
+
+      expect(_line, findsNothing);
+      expect(find.text('the screen'), findsOneWidget);
+    });
+
+    testWidgets('GivenLocalMode_WhenShown_ThenNoStatusLine (FR-SY-11)', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        session: const SignedIn(
+          role: Role.accountOwner,
+          mode: AppMode.local,
+          subjectReference: 'local',
+        ),
+        instance: const InstanceConfig(
+          address: '',
+          mode: AppMode.local,
+          coreLibrary: CoreLibraryAvailability.available,
+          localCopy: LocalCopyMarker(address: '', subject: 'local'),
+        ),
+      );
+
+      expect(_line, findsNothing);
+      expect(find.text('the screen'), findsOneWidget);
+    });
+
     testWidgets('GivenAdministratorOnCopyDevice_WhenShown_ThenNoStatusLine', (
       tester,
     ) async {
@@ -237,7 +282,7 @@ void main() {
       expect(find.text('the screen'), findsOneWidget);
     });
 
-    testWidgets('GivenCopyNotYetOpened_WhenShown_ThenNoTextYet', (
+    testWidgets('GivenCopyNotYetOpened_WhenShown_ThenNoTextYet (FR-SY-11)', (
       tester,
     ) async {
       final line = await _pump(

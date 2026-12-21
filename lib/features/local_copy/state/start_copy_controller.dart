@@ -46,11 +46,11 @@ import 'sync_timers.dart';
 
 /// Where a start has got to, for its progress.
 enum StartStep {
-  checking("Checking this device's data…"),
-  savingDeviceData("Saving this device's data…"),
-  makingServerCopy('The server is making a copy of your data…'),
-  downloading('Downloading your data…'),
-  puttingOnDevice('Putting your data on this device…');
+  checking(stepCheckingText),
+  savingDeviceData(stepSavingDeviceDataText),
+  makingServerCopy(stepMakingServerCopyText),
+  downloading(stepDownloadingText),
+  puttingOnDevice(stepPuttingOnDeviceText);
 
   const StartStep(this.label);
 
@@ -177,6 +177,10 @@ class StartCopyController extends Notifier<StartCopyState> {
 
   _Origin? _origin;
 
+  /// The account and instance the start shown began under, and so the one
+  /// its outcome is for (A52).
+  _Origin? _startedFor;
+
   /// What the start waits on: a web save confirmed.
   Completer<bool>? _answer;
 
@@ -201,6 +205,12 @@ class StartCopyController extends Notifier<StartCopyState> {
       final origin = _origin;
       final waiting = state is StartNeedsPassword || state is StartConfirmSave;
       if (waiting && origin != null && _currentOrigin() != origin) cancel();
+      // A52: one account's outcome is never shown to another, nor left to
+      // hold back the start on its sign-in.
+      if (_outcomeShown && _currentOrigin() != _startedFor) {
+        _origin = null;
+        _set(const StartIdle());
+      }
     });
     return const StartIdle();
   }
@@ -216,6 +226,7 @@ class StartCopyController extends Notifier<StartCopyState> {
         : null;
     _busy = true;
     _storagePersistent = null;
+    _startedFor = _currentOrigin();
     try {
       _working(StartStep.checking);
       if (storage != null) unawaited(storage.then(_storageAnswered));
@@ -338,7 +349,8 @@ class StartCopyController extends Notifier<StartCopyState> {
   }
 
   Future<void> _startIfChosen() async {
-    if (_busy || state is! StartIdle) return;
+    // A52: an outcome nobody dismissed gives way to the next attempt.
+    if (_busy || !(state is StartIdle || _outcomeShown)) return;
     final session = ref.read(sessionProvider);
     if (session is! SignedIn || session.mode == AppMode.local) return;
     if (await ref.read(deviceModeProvider.future) != DeviceMode.keepCopy) {
@@ -365,7 +377,7 @@ class StartCopyController extends Notifier<StartCopyState> {
       await core.close();
     }
     if (exists case Success(value: false)) {
-      if (ref.mounted && state is StartIdle) await start();
+      if (ref.mounted && (state is StartIdle || _outcomeShown)) await start();
     }
   }
 
@@ -793,8 +805,24 @@ class StartCopyController extends Notifier<StartCopyState> {
   }
 
   void _set(StartCopyState next) {
-    if (ref.mounted) state = next;
+    if (!ref.mounted) return;
+    // A52: an outcome reached after the session changed is the earlier
+    // account's, not the one signed in now.
+    if (_isOutcome(next) && _currentOrigin() != _startedFor) {
+      _origin = null;
+      state = const StartIdle();
+      return;
+    }
+    state = next;
   }
+
+  /// What a start came to is shown, until dismissed.
+  bool get _outcomeShown => _isOutcome(state);
+
+  static bool _isOutcome(StartCopyState state) =>
+      state is StartDone ||
+      state is StartNothingChanged ||
+      state is StartFailed;
 
   static Failure<T> _widened<T>(Failure<Object?> failure) => Failure<T>(
     message: failure.message,

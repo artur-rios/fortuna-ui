@@ -9,6 +9,15 @@ import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
 import '../../billing/data/billing_repository.dart';
 
+/// What [localCopyEligibilityProvider] fails with when the offer or the
+/// subscription could not be read: not known, rather than not eligible.
+class LocalCopyEligibilityUnknown implements Exception {
+  const LocalCopyEligibilityUnknown();
+
+  @override
+  String toString() => 'LocalCopyEligibilityUnknown';
+}
+
 /// Whether *Keep a copy on this device* is offered (FR-SY-01, UC-55 AF-03):
 ///
 /// - signed in to a server as an account owner, the session verified by it;
@@ -17,7 +26,9 @@ import '../../billing/data/billing_repository.dart';
 /// - admitted by the server: it takes no payments, or the subscription
 ///   admits the server.
 ///
-/// Anything that cannot be read is not eligible.
+/// What cannot be read (the offer, or the subscription) is not known: the
+/// provider fails with [LocalCopyEligibilityUnknown], which the start reads
+/// as not eligible and the screen tells apart from a refusal.
 final localCopyEligibilityProvider = FutureProvider<bool>((ref) async {
   final session = ref.watch(sessionProvider);
   if (session is! SignedIn ||
@@ -32,12 +43,14 @@ final localCopyEligibilityProvider = FutureProvider<bool>((ref) async {
   }
 
   final offer = await ref.watch(offerProvider.future);
-  if (offer == null || !offer.localCopies) return false;
+  // Connected, the offer is null only when it could not be read.
+  if (offer == null) throw const LocalCopyEligibilityUnknown();
+  if (!offer.localCopies) return false;
   if (!offer.paymentsEnabled) return true;
 
   final subscription = await ref.read(billingRepositoryProvider).subscription();
   return switch (subscription) {
     Success(:final value) => value.admitsServer,
-    Failure() => false,
+    Failure() => throw const LocalCopyEligibilityUnknown(),
   };
 }, retry: (_, _) => null);

@@ -85,6 +85,16 @@ const takingFreshCopy = 'Taking a fresh copy of your data…';
 // ---------------------------------------------------------------------------
 // Text the fixed copy has none for (Task 11), listed for the owner's review.
 
+/// The settings entry's and the screen's title (FR-SY-01).
+const thisDeviceTitle = 'This device';
+
+/// A start's steps (UC-55 step 4).
+const stepCheckingText = "Checking this device's data…";
+const stepSavingDeviceDataText = "Saving this device's data…";
+const stepMakingServerCopyText = 'The server is making a copy of your data…';
+const stepDownloadingText = 'Downloading your data…';
+const stepPuttingOnDeviceText = 'Putting your data on this device…';
+
 /// The status line's way to sign in again (FR-SY-07).
 const signInLabel = 'Sign in';
 
@@ -144,6 +154,14 @@ const notOfferedWithoutCore =
 
 const notOfferedByServer =
     'This server does not offer keeping a copy on a device.';
+
+/// Whether a copy may be kept could not be read (the offer or the
+/// subscription): not a refusal.
+const notOfferedUnchecked =
+    'Fortuna could not check whether this device can keep a copy. Try again '
+    'when the server can be reached.';
+
+const tryAgainLabel = 'Try again';
 
 const notOfferedWithoutAdmission =
     'Keeping a copy on this device needs your account admitted by the '

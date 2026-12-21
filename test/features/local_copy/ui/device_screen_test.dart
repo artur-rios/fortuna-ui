@@ -60,6 +60,7 @@ Future<_Screen> _pump(
   InstanceConfig instance = _connected,
   bool holdsCopy = false,
   bool eligible = true,
+  Future<bool> Function()? readEligibility,
   ServerOffer? offer = const ServerOffer(
     paymentsEnabled: true,
     plans: [],
@@ -83,7 +84,9 @@ Future<_Screen> _pump(
         holdsCopy ? CopyInstance.new : () => _Instance(instance),
       ),
       preferencesStoreProvider.overrideWithValue(store),
-      localCopyEligibilityProvider.overrideWith((ref) async => eligible),
+      localCopyEligibilityProvider.overrideWith(
+        (ref) => readEligibility?.call() ?? Future.value(eligible),
+      ),
       offerProvider.overrideWith((ref) async => offer),
       startCopyControllerProvider.overrideWith(() => start),
       syncControllerProvider.overrideWith(() => sync),
@@ -122,6 +125,7 @@ void main() {
       screen.start.onStart = (start) =>
           start.become(const StartWorking(StartStep.checking));
 
+      expect(find.text(thisDeviceTitle), findsOneWidget);
       expect(_key('mode'), findsOneWidget);
       expect(find.text('Server only'), findsOneWidget);
       expect(find.text('Keep a copy on this device'), findsOneWidget);
@@ -142,6 +146,17 @@ void main() {
       expect(find.text("Checking this device's data…"), findsNothing);
     });
 
+    test('GivenEachStep_WhenLabelled_ThenItsTextIsTheSharedOne (UC-55 '
+        'step 4)', () {
+      expect(StartStep.values.map((step) => step.label), [
+        stepCheckingText,
+        stepSavingDeviceDataText,
+        stepMakingServerCopyText,
+        stepDownloadingText,
+        stepPuttingOnDeviceText,
+      ]);
+    });
+
     testWidgets('GivenEachStep_WhenWorking_ThenItsOwnText (UC-55 step 4)', (
       tester,
     ) async {
@@ -159,7 +174,7 @@ void main() {
       }
     });
 
-    testWidgets('GivenStartUnderWay_WhenShown_ThenChoiceCannotChange', (
+    testWidgets('GivenStartUnderWay_WhenShown_ThenChoiceCannotChange (UC-55)', (
       tester,
     ) async {
       final screen = await _pump(
@@ -210,16 +225,17 @@ void main() {
       expect(tester.widget<Text>(_key('storage')).data, storageKeptText);
     });
 
-    testWidgets('GivenNoBrowserAnswer_WhenStarting_ThenNothingAboutStorage', (
-      tester,
-    ) async {
-      await _pump(
-        tester,
-        startState: const StartWorking(StartStep.downloading),
-      );
+    testWidgets(
+      'GivenNoBrowserAnswer_WhenStarting_ThenNothingAboutStorage (FR-SY-02)',
+      (tester) async {
+        await _pump(
+          tester,
+          startState: const StartWorking(StartStep.downloading),
+        );
 
-      expect(_key('storage'), findsNothing);
-    });
+        expect(_key('storage'), findsNothing);
+      },
+    );
 
     testWidgets('GivenCoreHoldsUnsettledData_WhenStarting_ThenPasswordForm'
         'SaysSavedFirst (UC-55 AF-01)', (tester) async {
@@ -247,21 +263,22 @@ void main() {
       expect(find.text(passwordErasesSettled), findsOneWidget);
     });
 
-    testWidgets('GivenPasswordForm_WhenSubmitted_ThenNameAndPasswordSent', (
-      tester,
-    ) async {
-      final screen = await _pump(
-        tester,
-        startState: const StartNeedsPassword(saveFirst: true),
-      );
+    testWidgets(
+      'GivenPasswordForm_WhenSubmitted_ThenNameAndPasswordSent (UC-55 AF-01)',
+      (tester) async {
+        final screen = await _pump(
+          tester,
+          startState: const StartNeedsPassword(saveFirst: true),
+        );
 
-      await tester.enterText(_key('name'), 'Ana');
-      await tester.enterText(_key('password'), 'correct horse');
-      await tester.tap(_key('submit'));
-      await tester.pump();
+        await tester.enterText(_key('name'), 'Ana');
+        await tester.enterText(_key('password'), 'correct horse');
+        await tester.tap(_key('submit'));
+        await tester.pump();
 
-      expect(screen.start.calls, ['submit:Ana:correct horse']);
-    });
+        expect(screen.start.calls, ['submit:Ana:correct horse']);
+      },
+    );
 
     testWidgets('GivenWrongPassword_WhenAnswered_ThenTheCoresWordsUnderThe'
         'Form', (tester) async {
@@ -280,20 +297,21 @@ void main() {
       expect(_key('passwordForm'), findsOneWidget);
     });
 
-    testWidgets('GivenPasswordForm_WhenCancelled_ThenStartCancelled', (
-      tester,
-    ) async {
-      final screen = await _pump(
-        tester,
-        startState: const StartNeedsPassword(saveFirst: false),
-      );
+    testWidgets(
+      'GivenPasswordForm_WhenCancelled_ThenStartCancelled (UC-55 AF-01)',
+      (tester) async {
+        final screen = await _pump(
+          tester,
+          startState: const StartNeedsPassword(saveFirst: false),
+        );
 
-      await tester.tap(_key('cancel'));
-      await tester.pump();
+        await tester.tap(_key('cancel'));
+        await tester.pump();
 
-      expect(screen.start.calls, ['cancel']);
-      expect(_key('passwordForm'), findsNothing);
-    });
+        expect(screen.start.calls, ['cancel']);
+        expect(_key('passwordForm'), findsNothing);
+      },
+    );
 
     testWidgets('GivenWebSaveUnconfirmed_WhenAsked_ThenTheSaveQuestionAnd'
         'ItsAnswers (UC-55 AF-01, FR-BL-15)', (tester) async {
@@ -472,6 +490,42 @@ void main() {
 
       expect(_key('status'), findsNothing);
       expect(_key('seeConflicts'), findsNothing);
+    });
+
+    testWidgets('GivenEligibilityUnchecked_WhenShown_ThenSaysItCouldNotCheck'
+        'AndTriesAgain (UC-55 AF-03)', (tester) async {
+      var reads = 0;
+      var reachable = false;
+      final screen = await _pump(
+        tester,
+        readEligibility: () async {
+          reads++;
+          if (!reachable) throw const LocalCopyEligibilityUnknown();
+          return true;
+        },
+      );
+
+      expect(tester.widget<Text>(_key('notOffered')).data, notOfferedUnchecked);
+      expect(_key('mode'), findsNothing);
+
+      reachable = true;
+      await tester.tap(_key('recheck'));
+      await tester.pump();
+      await tester.pump();
+
+      expect(reads, 2);
+      expect(_key('notOffered'), findsNothing);
+      expect(_key('mode'), findsOneWidget);
+      expect(screen.start.calls, isEmpty);
+    });
+
+    testWidgets('GivenNotEligible_WhenShown_ThenNoTryAgain (UC-55 AF-03)', (
+      tester,
+    ) async {
+      await _pump(tester, eligible: false);
+
+      expect(_key('notOffered'), findsOneWidget);
+      expect(_key('recheck'), findsNothing);
     });
 
     group('Not offered, and no copy (UC-55 AF-03)', () {

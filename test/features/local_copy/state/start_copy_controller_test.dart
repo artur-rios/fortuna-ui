@@ -828,7 +828,7 @@ void main() {
     );
 
     test('GivenWebSaveAwaitingConfirmation_WhenSessionChanges_ThenNothing'
-        'ChangedAndCoreLetGo', () async {
+        'ChangedNotShownToTheNewSessionAndCoreLetGo (A52)', () async {
       final rig = _rig(saveUnconfirmed: true);
       await rig.controller.start();
       final submitted = rig.controller.submitPassword(
@@ -840,7 +840,7 @@ void main() {
       rig.data.becomeSession(const SignedOut());
       await submitted;
 
-      expect(rig.state, isA<StartNothingChanged>());
+      expect(rig.state, isA<StartIdle>());
       expect(rig.events, isNot(contains('core.erase')));
       expect(rig.keys.value, isNull);
       expect(await rig.data.settled, isEmpty);
@@ -890,7 +890,25 @@ void main() {
       expect(rig.data.core.openSessions, 0);
     });
 
-    test('GivenOutcomeShown_WhenLeftWhileWaiting_ThenOutcomeKept', () async {
+    test(
+      'GivenOutcomeShown_WhenLeftWhileWaiting_ThenOutcomeKept (UC-55)',
+      () async {
+        final rig = _rig();
+        rig.data.core.openRefusal = const Failure(
+          message: 'Fortuna is open in another tab.',
+          kind: FailureKind.conflict,
+          code: openElsewhereCode,
+        );
+        await rig.controller.start();
+
+        rig.controller.leaveIfWaiting();
+        await pumpEventQueue();
+
+        expect(rig.state, isA<StartFailed>());
+      },
+    );
+
+    Future<_Rig> failedStart() async {
       final rig = _rig();
       rig.data.core.openRefusal = const Failure(
         message: 'Fortuna is open in another tab.',
@@ -898,12 +916,67 @@ void main() {
         code: openElsewhereCode,
       );
       await rig.controller.start();
+      expect(rig.state, isA<StartFailed>());
+      return rig;
+    }
 
-      rig.controller.leaveIfWaiting();
+    test('GivenOutcomeShown_WhenAnotherAccountSignsIn_ThenIdle (A52, UC-60 '
+        'AF-05)', () async {
+      final rig = await failedStart();
+
+      rig.data.becomeSession(
+        const SignedIn(
+          role: Role.accountOwner,
+          mode: AppMode.connected,
+          subjectReference: 'another-subject',
+        ),
+      );
       await pumpEventQueue();
 
-      expect(rig.state, isA<StartFailed>());
+      expect(rig.state, isA<StartIdle>());
     });
+
+    test('GivenOutcomeShown_WhenSignedOut_ThenIdle (A52)', () async {
+      final rig = await failedStart();
+
+      rig.data.becomeSession(const SignedOut());
+      await pumpEventQueue();
+
+      expect(rig.state, isA<StartIdle>());
+    });
+
+    test('GivenAnotherAccountSignsInDuringTheDownload_WhenTheStartStops_Then'
+        'ItsOutcomeIsNotShownToThem (A52)', () async {
+      final rig = _rig();
+      rig.data.core.accountExists = false;
+      rig.server.onDownload = () => rig.data.becomeSession(
+        const SignedIn(
+          role: Role.accountOwner,
+          mode: AppMode.connected,
+          subjectReference: 'another-subject',
+        ),
+      );
+
+      await rig.controller.start();
+
+      expect(rig.state, isA<StartIdle>());
+      expect(rig.keys.value, isNull);
+      expect(rig.instance.localCopy, isNull);
+    });
+
+    test(
+      'GivenOutcomeShown_WhenTheSameSessionStays_ThenOutcomeKept (A52)',
+      () async {
+        final rig = await failedStart();
+
+        rig.data.becomeSession(
+          serverSession.copyWith(server: ServerSession.unverified),
+        );
+        await pumpEventQueue();
+
+        expect(rig.state, isA<StartFailed>());
+      },
+    );
 
     test('GivenOutcomeShown_WhenCancelled_ThenDismissedToIdle', () async {
       final rig = _rig();
@@ -942,6 +1015,41 @@ void main() {
       );
 
       expect(await eligible(rig), isTrue);
+    });
+
+    test('GivenSubscriptionUnreadable_WhenRead_ThenUnknownNotIneligible '
+        '(UC-55 AF-03)', () async {
+      final rig = _rig();
+      rig.data.billing.status = const Failure(
+        message: 'The server could not be reached.',
+        kind: FailureKind.unreachable,
+      );
+
+      await expectLater(
+        eligible(rig),
+        throwsA(isA<LocalCopyEligibilityUnknown>()),
+      );
+    });
+
+    test('GivenOfferUnreadable_WhenRead_ThenUnknownNotIneligible (UC-55 '
+        'AF-03)', () async {
+      final rig = _rig()..offer = null;
+
+      await expectLater(
+        eligible(rig),
+        throwsA(isA<LocalCopyEligibilityUnknown>()),
+      );
+    });
+
+    test('GivenEligibilityUnknown_WhenStarted_ThenNotOfferedAndNothing'
+        'Touched (UC-55 AF-03)', () async {
+      final rig = _rig()..offer = null;
+
+      await rig.controller.start();
+
+      expect(rig.state, isA<StartNothingChanged>());
+      expect(rig.keys.value, isNull);
+      expect(rig.data.core.openSessions, 0);
     });
 
     test('GivenSubscriptionNotAdmitting_WhenRead_ThenNotEligible', () async {
@@ -1439,6 +1547,24 @@ void main() {
         expect(rig.instance.localCopy, _copyMarker);
       },
     );
+
+    test('GivenUnseenFailureOfTheAutomaticStart_WhenStartIfChosenAgain_Then'
+        'NextAttemptRuns (A52, UC-60 AF-05)', () async {
+      final rig = _rig();
+      rig.data.core.accountExists = false;
+      await rig.container
+          .read(deviceModeProvider.notifier)
+          .choose(DeviceMode.keepCopy);
+      rig.server.fails = true;
+      await rig.controller.startIfChosen();
+      expect(rig.state, isA<StartFailed>());
+
+      rig.server.fails = false;
+      await rig.controller.startIfChosen();
+
+      expect(rig.state, isA<StartDone>());
+      expect(rig.instance.localCopy, _copyMarker);
+    });
 
     test(
       'GivenKeepCopyAndCoreHoldsData_WhenSignedIn_ThenNotStarted (UC-60 AF-05)',
