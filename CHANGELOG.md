@@ -49,27 +49,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   one from the server, but only once every change has been sent or settled. A copy whose key is lost from the device
   can be discarded, so the device works on the server again, and the copy is erased from the device with it. So can a
   copy its stored key no longer opens, as after a restore that brought the copy back without its key; a key back on
-  the device before the discard opens the copy instead, a discard that fails says so and is offered again, and one
-  another tab stops says that tab keeps the copy. Once a
-  copy is discarded, a session the server hadn't confirmed yet goes on if the server accepts it when it next answers,
-  and ends with the reason if it refuses it. An account erased while its copy's key is lost has that copy discarded,
-  or, where that fails, erased the next time Fortuna starts. A change made in another tab while the sign-out question
-  is open is always noticed, and the question asked again. A change the server accepted is settled on the device even
-  when the server can no longer list everything it changed, or the device's copy can't take that list: the records
-  are read again from the server, and the sync goes on. A redone change shows on the device at once, and a change that
-  depended on it is redone with the server's ids; once the change another one depended on has left the conflict list,
-  that one says it can be redone. Keeping the copy as local data says how many changes stay on the device, and apart,
-  how many changes the server refused won't be kept. Before anything is downloaded, a copy's start asks what the
-  device already holds: data no account here can open, or a copy it has no key for, is said, with *Discard this
-  device's copy* (after its warning), and once discarded the start goes on; data an earlier copy kept as local data is
-  never offered for discarding: the start says to open it in local mode first and offers *Use this device only*, which
-  signs out and leads to the local sign-in, where the local account created adopts it. On the web, a tab whose account
-  no longer matches the copy another tab took signs out and says why, and an account erased from another tab has its
-  copy erased by the tab that keeps it. On Android, an error reading the device's secure storage doesn't erase the key
-  that opens the copy; the one exception is a storage that can't be opened at all, which is reset, and that drops the
-  key. A copy whose account was erased stops syncing, also after Fortuna starts again, keeps its changes and
-  conflicts, and offers to keep it as local data or to sign out; with nothing left to send and no conflict, *Server
-  only* erases it.
+  the device before the discard opens the copy instead, a discard that fails says so and is offered again, and a
+  discard another tab prevents says that tab keeps the copy. Once a copy is discarded, a session the server hadn't
+  confirmed yet goes on if the server accepts it when it next answers, and ends with the reason if it refuses it. An
+  account erased while its copy's key is lost has that copy discarded, or, where that fails, erased the next time
+  Fortuna starts. A change made in another tab while the sign-out question is open is always noticed, and the question
+  asked again. A change the server accepted is settled on the device even when the server can no longer list
+  everything it changed, or the device's copy can't take that list: the records are read again from the server, and
+  the sync goes on. A redone change shows on the device at once, and a change that depended on it is redone with the
+  server's ids; once the change another one depended on has left the conflict list, that one says it can be redone.
+  Keeping the copy as local data says how many changes stay on the device, and apart, how many changes the server
+  refused won't be kept. Before anything is downloaded, a copy's start asks what the device already holds: data no
+  account here can open, or a copy it has no key for, is said, with *Discard this device's copy* (after its warning),
+  and once discarded the start goes on; data an earlier copy kept as local data is never offered for discarding: the
+  start says to open it in local mode first and offers *Use this device only*, which signs out and leads to the local
+  sign-in, where the local account created adopts it. On the web, a tab whose account no longer matches the copy
+  another tab took signs out and says why, and an account erased from another tab has its copy erased by the tab that
+  keeps it. On Android, an error reading the device's secure storage doesn't erase the key that opens the copy; the
+  one exception is a storage that can't be opened at all, which is reset, and that drops the key. A copy whose account
+  was erased stops syncing, also after Fortuna starts again, keeps its changes and conflicts, and offers to keep it as
+  local data or to sign out; with nothing left to send and no conflict, *Server only* erases it.
 
 ### Fixed
 

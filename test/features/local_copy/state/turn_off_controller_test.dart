@@ -517,6 +517,32 @@ void main() {
       expect(rig.instance.localCopy, isNull);
     });
 
+    test(
+      'GivenTheStopKeptWithTheCopyAndAnotherTabHoldingIt_WhenServerOnly'
+      'Chosen_ThenHeldElsewhereSaidAndNothingWritten (FR-SY-15, FR-SY-18)',
+      () async {
+        final rig = _Rig();
+        await rig.container
+            .read(instanceConfigProvider.notifier)
+            .useLocalCopy(_erasedMarker);
+        await rig.container
+            .read(deviceModeProvider.notifier)
+            .choose(DeviceMode.keepCopy);
+        rig.container.read(copyHeldElsewhereProvider.notifier).report(true);
+        rig.access.set(const CopyAccessElsewhere());
+        final stored = await rig.preferences.read(PreferenceKey.localCopy);
+        rig.log.clear();
+
+        await rig.controller.turnOff();
+
+        expect((rig.state as TurnOffStopped).reason, copyHeldElsewhere);
+        expect(rig.cycle.runs, isEmpty);
+        expect(rig.log, isNot(contains(startsWith('marker:'))));
+        expect(await rig.preferences.read(PreferenceKey.localCopy), stored);
+        await rig.expectCopyKept(marker: _erasedMarker);
+      },
+    );
+
     test('GivenAccountErasedKeptAcrossARestartWithAChangePending_When'
         'ServerOnlyChosen_ThenRefusedAndCopyKept (FR-SY-18)', () async {
       final rig = _Rig();

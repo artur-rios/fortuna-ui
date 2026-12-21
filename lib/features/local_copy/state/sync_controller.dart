@@ -168,9 +168,16 @@ class SyncController extends Notifier<SyncStatus> {
     });
     ref.listen(sessionProvider, _sessionChanged);
     // A copy gone takes what sync knew of it: the next copy, maybe another
-    // account's, starts afresh (UC-60 AF-04, AF-05).
-    ref.listen(instanceConfigProvider.select((i) => i.localCopy), (_, next) {
-      if (next == null) _forgetCopy();
+    // account's, starts afresh (UC-60 AF-04, AF-05). So does one replaced by
+    // another account's with none in between, as another tab's (A74).
+    ref.listen(instanceConfigProvider.select((i) => i.localCopy), (
+      previous,
+      next,
+    ) {
+      if (next == null ||
+          (previous != null && next.subject != previous.subject)) {
+        _forgetCopy();
+      }
     });
     return const SyncStatus(SyncPhase.idle);
   }
@@ -208,11 +215,16 @@ class SyncController extends Notifier<SyncStatus> {
   void resumed() => unawaited(requestCycle());
 
   /// FR-SY-18: a send outside the cycle (a Redo) was told the copy belongs
-  /// to an account that was erased. Sync stops as a cycle's would, and the
-  /// stop is kept with the copy.
+  /// to an account that was erased. Sync stops at once, as a cycle's would;
+  /// the stop is kept with the copy under the lock (A15), after the work
+  /// running, so that an end or an ending being written is never undone.
+  ///
+  /// Never from work under the lock: it waits on the lock.
   Future<void> stopForErasedAccount() async {
     if (!ref.mounted) return;
-    await _stopForErasedAccount();
+    final subject = _stopForErasedAccount();
+    if (subject == null) return;
+    await serially(() => _keepErasedStop(subject));
   }
 
   /// Runs [work] alone: after the cycle running, if any, and with none
@@ -331,22 +343,6 @@ class SyncController extends Notifier<SyncStatus> {
       _idle();
       return _Then.nothing;
     }
-    // FR-SY-18: nothing is sent or pulled until the copy ends, across
-    // restarts. The counts are the copy's now: discards and local writes go
-    // on. Counts that can't be read are left as they were.
-    if (_erased) {
-      switch (await ref.read(replicaRepositoryProvider).state()) {
-        case Success<ReplicaState>(:final value):
-          _paused(
-            SyncPhase.accountErased,
-            pending: value.pending,
-            conflicts: value.conflicts,
-          );
-        case Failure<ReplicaState>():
-          _paused(SyncPhase.accountErased);
-      }
-      return _Then.nothing;
-    }
     if (_heldElsewhere) {
       _toElsewhere();
       return _Then.nothing;
@@ -380,6 +376,24 @@ class SyncController extends Notifier<SyncStatus> {
       default:
         _idle();
         return _Then.nothing;
+    }
+
+    // FR-SY-18: nothing is sent or pulled until the copy ends, across
+    // restarts. Only in the tab whose copy opens: another tab's hold and a
+    // lost key say so first. The counts are the copy's now: discards and
+    // local writes go on. Counts that can't be read are left as they were.
+    if (_erased) {
+      switch (await ref.read(replicaRepositoryProvider).state()) {
+        case Success<ReplicaState>(:final value):
+          _paused(
+            SyncPhase.accountErased,
+            pending: value.pending,
+            conflicts: value.conflicts,
+          );
+        case Failure<ReplicaState>():
+          _paused(SyncPhase.accountErased);
+      }
+      return _Then.nothing;
     }
 
     // The session: the copy's subject, verified (FR-SE-36, BR-49).
@@ -479,7 +493,12 @@ class SyncController extends Notifier<SyncStatus> {
               conflicts: conflicts,
             );
           case SyncStop.accountErased:
-            await _stopForErasedAccount(pending: pending, conflicts: conflicts);
+            final subject = _stopForErasedAccount(
+              pending: pending,
+              conflicts: conflicts,
+            );
+            // Already under the lock.
+            if (subject != null) await _keepErasedStop(subject);
         }
       // Only ever with an empty outbox. Conflicts wait for Redo or Discard:
       // a fresh copy would delete them (A44).
@@ -664,18 +683,30 @@ class SyncController extends Notifier<SyncStatus> {
     }
   }
 
-  /// FR-SY-18: stops sync for the copy held, and keeps the stop with it in
-  /// its marker. A marker that can't be written leaves the stop for as long
-  /// as the app runs.
-  Future<void> _stopForErasedAccount({int? pending, int? conflicts}) async {
+  /// FR-SY-18: stops sync for the copy held, at once. Answers the copy's
+  /// subject, for [_keepErasedStop], or `null` where no copy is held.
+  String? _stopForErasedAccount({int? pending, int? conflicts}) {
     final marker = _marker();
-    if (marker == null) return;
+    if (marker == null) return null;
     _accountErased = true;
     _paused(SyncPhase.accountErased, pending: pending, conflicts: conflicts);
+    return marker.subject;
+  }
+
+  /// FR-SY-18: keeps the stop in the marker of [subject]'s copy. Run under
+  /// the lock. The marker is read again first (another tab may have changed
+  /// it, A72), and nothing is written once the copy stopped has gone, or
+  /// another took its place: an end's removal is never undone, and the
+  /// marker written is the one stored, its ending included (A8a). A marker
+  /// that can't be written leaves the stop for as long as the app runs.
+  Future<void> _keepErasedStop(String subject) async {
     try {
-      await ref
-          .read(instanceConfigProvider.notifier)
-          .markLocalCopyAccountErased(marker.subject);
+      final instances = ref.read(instanceConfigProvider.notifier);
+      await instances.reloadLocalCopy();
+      if (!ref.mounted || !_accountErased || _marker()?.subject != subject) {
+        return;
+      }
+      await instances.markLocalCopyAccountErased(subject);
     } on Object catch (error, stack) {
       FlutterError.reportError(
         FlutterErrorDetails(

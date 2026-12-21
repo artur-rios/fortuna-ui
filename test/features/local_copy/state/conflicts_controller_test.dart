@@ -6,6 +6,7 @@ import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
+import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/features/local_copy/data/replica_providers.dart';
 import 'package:fortuna_ui/features/local_copy/data/sync_server_repository.dart';
 import 'package:fortuna_ui/features/local_copy/domain/replica.dart';
@@ -45,6 +46,8 @@ class _Rig {
       overrides: [
         sessionProvider.overrideWith(() => FixedSession(_session(server))),
         instanceConfigProvider.overrideWith(() => CopyInstance(_subject)),
+        // Where a stop for an erased account keeps itself (FR-SY-18).
+        preferencesStoreProvider.overrideWithValue(InMemoryPreferencesStore()),
         replicaRepositoryProvider.overrideWithValue(replica),
         syncServerRepositoryProvider.overrideWithValue(serverRepo),
         syncControllerProvider.overrideWith(() => sync),
@@ -305,6 +308,11 @@ void main() {
       expect(
         rig.container.read(syncControllerProvider),
         const SyncStatus(SyncPhase.accountErased, conflicts: 1),
+      );
+      expect(
+        rig.container.read(instanceConfigProvider).localCopy?.accountErased,
+        isTrue,
+        reason: 'the stop is kept with the copy',
       );
     });
 

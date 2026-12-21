@@ -164,6 +164,31 @@ class _Resolver extends CopyEndingResolver {
   Future<void> resolve() async => resolves++;
 }
 
+/// Preferences whose next write or remove of the marker is done at once
+/// and answers only once [holdAck] completes: a write still in flight.
+class _AckHeldStore extends InMemoryPreferencesStore {
+  Completer<void>? holdAck;
+
+  Future<void> _answer(PreferenceKey key) async {
+    final held = holdAck;
+    if (key != PreferenceKey.localCopy || held == null) return;
+    holdAck = null;
+    await held.future;
+  }
+
+  @override
+  Future<void> write(PreferenceKey key, String value) async {
+    await super.write(key, value);
+    await _answer(key);
+  }
+
+  @override
+  Future<void> remove(PreferenceKey key) async {
+    await super.remove(key);
+    await _answer(key);
+  }
+}
+
 /// A device key store that must never be read.
 class _UntouchableKeys implements DeviceKeyStore {
   int reads = 0;
@@ -1711,6 +1736,113 @@ void main() {
       expect(after.status.phase, SyncPhase.synced);
     });
 
+    test('GivenAnEndRemovingTheMarker_WhenARedoStopsForTheErasedAccount_'
+        'ThenNoMarkerIsWrittenBackForTheEndedCopy (FR-SY-18)', () async {
+      final preferences = _AckHeldStore();
+      final rig = _Rig(preferences: preferences);
+      await rig.holdCopy();
+      final instances = rig.container.read(instanceConfigProvider.notifier);
+      final ack = preferences.holdAck = Completer<void>();
+      final ending = rig.controller.exclusive(() async {
+        await instances.leaveLocalCopy();
+        rig.access.reset();
+      });
+      await pumpEventQueue();
+      expect(
+        await preferences.read(PreferenceKey.localCopy),
+        isNull,
+        reason: 'removed, and its answer not in yet',
+      );
+
+      final stopping = rig.controller.stopForErasedAccount();
+      ack.complete();
+      await ending;
+      await stopping;
+
+      expect(await preferences.read(PreferenceKey.localCopy), isNull);
+      expect(rig.container.read(instanceConfigProvider).localCopy, isNull);
+      expect(rig.status, const SyncStatus(SyncPhase.idle));
+    });
+
+    test('GivenAnEndingBeingMarked_WhenARedoStopsForTheErasedAccount_Then'
+        'TheEndingIsKeptWithTheStop (FR-SY-18, A8a)', () async {
+      final preferences = _AckHeldStore();
+      final rig = _Rig(preferences: preferences);
+      await rig.holdCopy();
+      final instances = rig.container.read(instanceConfigProvider.notifier);
+      final ack = preferences.holdAck = Completer<void>();
+      final ending = rig.controller.exclusive(
+        () => instances.markLocalCopyEnding(LocalCopyEnding.erase),
+      );
+      await pumpEventQueue();
+
+      final stopping = rig.controller.stopForErasedAccount();
+      expect(rig.status.phase, SyncPhase.accountErased, reason: 'at once');
+      ack.complete();
+      await ending;
+      await stopping;
+
+      expect(_stored(await preferences.read(PreferenceKey.localCopy)), {
+        'address': _address,
+        'subject': _subject,
+        'ending': 'erase',
+        'accountErased': true,
+      });
+      final marker = rig.container.read(instanceConfigProvider).localCopy;
+      expect(marker?.ending, LocalCopyEnding.erase);
+      expect(marker?.accountErased, isTrue);
+    });
+
+    test('GivenTheStopKeptWithTheCopyAndAnotherTabHoldingIt_WhenACycleIs'
+        'Asked_ThenElsewhere (FR-SY-15, FR-SY-18)', () async {
+      final rig = _Rig();
+      await rig.container
+          .read(instanceConfigProvider.notifier)
+          .useLocalCopy(_marker.withAccountErased());
+      rig.access.opensTo = const CopyAccessElsewhere();
+      await rig.access.open();
+      await rig.signIn(_session());
+
+      await rig.controller.requestCycle();
+
+      expect(rig.status.phase, SyncPhase.elsewhere);
+      expect(rig.cycle.runs, isEmpty);
+    });
+
+    test('GivenTheStopKeptWithACopyWhoseKeyIsLost_WhenACycleIsAsked_Then'
+        'KeyLost (A69, FR-SY-18)', () async {
+      final rig = _Rig();
+      await rig.container
+          .read(instanceConfigProvider.notifier)
+          .useLocalCopy(_marker.withAccountErased());
+      rig.access.opensTo = const CopyAccessKeyLost();
+      await rig.signIn(_session());
+
+      await rig.controller.requestCycle();
+
+      expect(rig.status.phase, SyncPhase.keyLost);
+      expect(rig.cycle.runs, isEmpty);
+    });
+
+    test('GivenTheStopSet_WhenAnotherAccountsCopyReplacesTheMarker_ThenThe'
+        'StopDoesNotCarryOver (A74)', () async {
+      final rig = await _held();
+      await rig.controller.stopForErasedAccount();
+      expect(rig.status.phase, SyncPhase.accountErased);
+
+      // Another tab took a copy of another account's data, read back here
+      // with no copy in between.
+      const other = LocalCopyMarker(address: _address, subject: 'other');
+      await rig.container
+          .read(instanceConfigProvider.notifier)
+          .useLocalCopy(other);
+      await rig.signIn(_session(subject: 'other'));
+      await rig.controller.requestCycle();
+
+      expect(rig.cycle.runs, isNotEmpty, reason: "the other copy's sent");
+      expect(rig.status.phase, SyncPhase.synced);
+    });
+
     test('GivenACycleRunning_WhenARedoStopsForTheErasedAccountAndTheCycle'
         'EndsDone_ThenStillAccountErased', () async {
       final rig = await _held();
@@ -1719,9 +1851,12 @@ void main() {
       final cycling = rig.controller.requestCycle();
       await pumpEventQueue();
 
-      await rig.controller.stopForErasedAccount();
+      // Kept with the copy once the cycle lets go of the lock.
+      final stopping = rig.controller.stopForErasedAccount();
+      expect(rig.status.phase, SyncPhase.accountErased, reason: 'at once');
       held.complete();
       await cycling;
+      await stopping;
 
       expect(
         rig.status,
@@ -1738,9 +1873,12 @@ void main() {
       final cycling = rig.controller.requestCycle();
       await pumpEventQueue();
 
-      await rig.controller.stopForErasedAccount();
+      // Kept with the copy once the cycle lets go of the lock.
+      final stopping = rig.controller.stopForErasedAccount();
+      expect(rig.status.phase, SyncPhase.accountErased, reason: 'at once');
       held.complete();
       await cycling;
+      await stopping;
       await pumpEventQueue();
 
       expect(rig.status.phase, SyncPhase.accountErased);

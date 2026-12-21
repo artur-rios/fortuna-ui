@@ -1991,7 +1991,7 @@ offered, and is cleared with the other fields when the screen is left (`FR-SE-17
 
 | ID | Condition | Outcome |
 | --- | --- | --- |
-| AF-01 | The device is offline | The system says that sending the changes needs a connection, and the copy stays |
+| AF-01 | The device is offline | The system says that sending the changes needs a connection, and the copy stays. A copy of an account that was erased (FR-SY-18) sends nothing: with nothing pending and no conflict it is erased without a connection, as the copy's own account signed in |
 | AF-02 | Conflicts remain after sending | The system lists them (UC-59): the user redoes or discards each, or keeps the copy |
 | AF-03 | Sending stops (a 401, a 402, the server unreachable) | The reason and the status line's state; the copy stays |
 
