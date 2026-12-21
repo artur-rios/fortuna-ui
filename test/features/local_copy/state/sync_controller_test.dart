@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -23,6 +24,7 @@ import 'package:fortuna_ui/features/local_copy/data/replica_providers.dart';
 import 'package:fortuna_ui/features/local_copy/data/sync_server_repository.dart';
 import 'package:fortuna_ui/features/local_copy/domain/sync_status.dart';
 import 'package:fortuna_ui/features/local_copy/state/conflicts_controller.dart';
+import 'package:fortuna_ui/features/local_copy/state/copy_ending_resolver.dart';
 import 'package:fortuna_ui/features/local_copy/state/device_mode.dart';
 import 'package:fortuna_ui/features/local_copy/state/start_copy_controller.dart';
 import 'package:fortuna_ui/features/local_copy/state/sync_controller.dart';
@@ -146,6 +148,16 @@ class _Restore extends SessionRestoreController {
           .openCopySession(session.copyWith(server: ServerSession.verified));
     }
   }
+}
+
+/// The resolver of a copy's ending, counted: nothing is resolved.
+class _Resolver extends CopyEndingResolver {
+  _Resolver(super.ref);
+
+  int resolves = 0;
+
+  @override
+  Future<void> resolve() async => resolves++;
 }
 
 /// A device key store that must never be read.
@@ -414,6 +426,122 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(rig.container.read(instanceConfigProvider).localCopy, isNull);
+    });
+
+    testWidgets('GivenAnotherTabKeepsAnotherAccountsCopy_WhenThisTabIs'
+        'Focused_ThenItsSessionEndsWithTheReasonAndTheTokenStays (A74)', (
+      tester,
+    ) async {
+      final preferences = InMemoryPreferencesStore();
+      final tokens = InMemoryTokenStore();
+      final rig = _Rig(
+        preferences: preferences,
+        extra: [tokenStoreProvider.overrideWithValue(tokens)],
+      );
+      await tester.runAsync(
+        () => rig.signIn(_session(subject: 'this-tab-subject')),
+      );
+      // The tabs share the stored token: the other tab's, once it signed in.
+      await tester.runAsync(() => tokens.write('other-tab-token'));
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: rig.container,
+          child: const LocalCopyHost(child: SizedBox()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(rig.container.read(sessionProvider), isA<SignedIn>());
+      // Another tab took a copy of another account's data.
+      await tester.runAsync(
+        () => preferences.write(
+          PreferenceKey.localCopy,
+          jsonEncode(_marker.toJson()),
+        ),
+      );
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+
+      expect(rig.container.read(instanceConfigProvider).localCopy, _marker);
+      final session = rig.container.read(sessionProvider);
+      expect(session, isA<SignedOut>());
+      expect((session as SignedOut).reason, signInHeldByCopy);
+      expect(
+        await tester.runAsync(tokens.read),
+        'other-tab-token',
+        reason: "the other tab's session still needs it",
+      );
+    });
+
+    testWidgets('GivenAnotherTabKeepsThisAccountsCopy_WhenThisTabIsFocused_'
+        'ThenTheSessionStays (A74)', (tester) async {
+      final preferences = InMemoryPreferencesStore();
+      final rig = _Rig(preferences: preferences);
+      await tester.runAsync(() => rig.signIn(_session()));
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: rig.container,
+          child: const LocalCopyHost(child: SizedBox()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.runAsync(
+        () => preferences.write(
+          PreferenceKey.localCopy,
+          jsonEncode(_marker.toJson()),
+        ),
+      );
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+
+      expect(rig.container.read(instanceConfigProvider).localCopy, _marker);
+      expect(rig.container.read(sessionProvider), isA<SignedIn>());
+    });
+
+    testWidgets('GivenAnotherTabMarkedTheAccountErased_WhenTheTabHoldingThe'
+        'CopyIsFocused_ThenTheEndingIsResolved (A74)', (tester) async {
+      final preferences = InMemoryPreferencesStore();
+      late final _Resolver resolver;
+      final rig = _Rig(
+        preferences: preferences,
+        extra: [
+          copyEndingResolverProvider.overrideWith(
+            (ref) => resolver = _Resolver(ref),
+          ),
+        ],
+      );
+      await tester.runAsync(rig.holdCopy);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: rig.container,
+          child: const LocalCopyHost(child: SizedBox()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final atStart = resolver.resolves;
+      // The other tab erased the account: it marks the copy, which only
+      // this tab can erase.
+      await tester.runAsync(
+        () => preferences.write(
+          PreferenceKey.localCopy,
+          jsonEncode(_marker.withEnding(LocalCopyEnding.eraseAccount).toJson()),
+        ),
+      );
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+
+      expect(resolver.resolves, atStart + 1);
+
+      // Focused again with nothing new: not resolved again.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(resolver.resolves, atStart + 1);
     });
 
     test('GivenResume_WhenResumed_ThenCycle', () async {

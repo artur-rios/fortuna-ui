@@ -128,8 +128,12 @@ class _KeepCopyScreenState extends ConsumerState<KeepCopyScreen> {
     });
 
     final Widget body = switch (state) {
-      KeepCopyTold(:final unsent, :final reason) => _Form(
-        lead: [if (unsent > 0) keepCopyUnsentText(unsent), keepCopyExplained],
+      KeepCopyTold(:final unsent, :final conflicts, :final reason) => _Form(
+        lead: [
+          if (unsent > 0) keepCopyUnsentText(unsent),
+          if (conflicts > 0) keepCopyConflictsDroppedText(conflicts),
+          keepCopyExplained,
+        ],
         name: _name,
         secret: _secret,
         reason: reason,
@@ -141,6 +145,8 @@ class _KeepCopyScreenState extends ConsumerState<KeepCopyScreen> {
         lead: [
           keepCopyNeedsAccountText,
           if (controller.unsent > 0) keepCopyUnsentText(controller.unsent),
+          if (controller.conflicts > 0)
+            keepCopyConflictsDroppedText(controller.conflicts),
         ],
         name: _name,
         secret: _secret,

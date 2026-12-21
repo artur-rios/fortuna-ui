@@ -55,7 +55,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   can no longer list everything it changed, or the device's copy can't take that list, instead of stopping the sync:
   the records are read again from the server. A redone change shows on the device at once, and a change that depended
   on it is redone with the server's ids; once the change another one depended on has left the conflict list, that one
-  says it can be redone.
+  says it can be redone. *Settings → This device* says so when discarding a copy whose key is lost fails. Keeping the
+  copy as local data says how many changes stay on the device, and apart, how many changes the server refused won't be
+  kept, instead of counting those among the ones that stay. A copy that can't be started because the device already
+  holds one it can't open says so before anything is downloaded. On the web, a tab whose account no longer matches the
+  copy another tab took signs out and says why, and an account erased from another tab has its copy erased by the tab
+  that keeps it.
 
 ### Fixed
 

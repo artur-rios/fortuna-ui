@@ -131,6 +131,14 @@ const _anotherAccountsCopy = Failure<Object?>(
   kind: FailureKind.conflict,
 );
 
+/// A74: the core holds a copy this device has no key for, so a start would
+/// be refused (`core-not-empty`): said before anything is downloaded.
+const _coreHoldsACopy = Failure<Object?>(
+  message: _alreadyKept,
+  kind: FailureKind.conflict,
+  code: coreNotEmptyCode,
+);
+
 const _outboxNotEmpty = Failure<void>(
   message: "This device's changes have not all reached the server yet.",
   kind: FailureKind.conflict,
@@ -437,6 +445,8 @@ class StartCopyController extends Notifier<StartCopyState> {
     // core tells which.
     final keys = ref.read(deviceKeyStoreProvider);
     final leftover = await keys.read();
+    // Whether the core said it holds no copy (`not-a-replica`).
+    var noCopy = false;
     if (leftover != null && leftover.isNotEmpty) {
       switch (await session.openReplica(leftover)) {
         case Success(:final value):
@@ -463,6 +473,7 @@ class StartCopyController extends Notifier<StartCopyState> {
           await _finish(origin);
           return;
         case Failure(code: notAReplicaCode):
+          noCopy = true;
           await keys.clear();
         case final Failure<Object?> failure:
           _set(StartFailed(failure));
@@ -484,6 +495,18 @@ class StartCopyController extends Notifier<StartCopyState> {
         _set(StartNeedsPassword(saveFirst: !settled.contains(origin.subject)));
         return;
       case Success():
+        // A74: a core that holds a copy refuses the start (`core-not-empty`)
+        // only once the server's archive is downloaded. Asked first, with a
+        // key that is never stored: a copy this device has no key for
+        // answers 401, and nothing is downloaded.
+        if (!noCopy) {
+          final probed = await session.openReplica(newDeviceKey());
+          if (!ref.mounted) return;
+          if (probed case Failure(kind: FailureKind.unauthenticated)) {
+            _set(const StartFailed(_coreHoldsACopy));
+            return;
+          }
+        }
         await _take(session, origin);
     }
   }

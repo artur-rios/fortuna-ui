@@ -280,6 +280,33 @@ void main() {
     expect(rig.container.read(copyHeldElsewhereProvider), isTrue);
   });
 
+  test('GivenHeldElsewhere_WhenRetriedAndTheOpenFails_ThenFlagStaysUp '
+      '(A74)', () async {
+    await start();
+    rig.core.throwing = const CoreUnavailable(
+      'Open in another tab.',
+      kind: CoreUnavailableKind.openElsewhere,
+    );
+    await rig.access.open();
+    final flags = <bool>[];
+    rig.container.listen(
+      copyHeldElsewhereProvider,
+      (_, next) => flags.add(next),
+    );
+
+    rig.core.throwing = StateError('the core went away');
+    await rig.access.retryElsewhere();
+
+    expect(rig.container.read(copyHeldElsewhereProvider), isTrue);
+    expect(rig.state, isA<CopyAccessElsewhere>(), reason: 'as before');
+    expect(rig.container.read(coreDispatcherProvider), isNull);
+    expect(
+      flags.lastOrNull ?? true,
+      isTrue,
+      reason: 'never left down after a failed open',
+    );
+  });
+
   test('GivenTokenNearExpiry_WhenTokenAsked_ThenReopenedWithKey', () async {
     await start();
     rig.core.answers

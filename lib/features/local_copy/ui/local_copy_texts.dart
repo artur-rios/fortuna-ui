@@ -109,13 +109,22 @@ const saveCopyAndSignOutLabel = 'Save a copy and sign out';
 
 const cancelLabel = 'Cancel';
 
-/// UC-61 step 1: what keeping the copy leaves off the server. The fixed copy
-/// gives the plural; the singular is listed for the owner's review.
+/// UC-61 step 1: what keeping the copy leaves off the server, the changes
+/// waiting to be sent only (never the conflicts, which aren't kept). The
+/// fixed copy gives the plural; the singular is listed for the owner's
+/// review.
 String keepCopyUnsentText(int count) => count == 1
     ? "1 change made on this device won't reach the server. It stays on "
           'this device.'
     : "$count changes made on this device won't reach the server. They stay "
           'on this device.';
+
+/// UC-61 step 1 (fortuna-docs #24 Q7): the conflicts, told apart from the
+/// changes that stay. Keeping the copy ends it with `keep: true`, which
+/// drops them, so they don't stay on this device.
+String keepCopyConflictsDroppedText(int count) => count == 1
+    ? "1 change the server refused won't be kept."
+    : "$count changes the server refused won't be kept.";
 
 const keepThisDevicesCopyLabel = "Keep this device's copy";
 

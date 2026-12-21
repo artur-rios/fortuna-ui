@@ -397,14 +397,25 @@ class LocalCopyAccess extends Notifier<CopyAccessState>
   /// A72: asked as this tab comes back into focus, while another tab held
   /// the copy. The core is asked again: once that tab let it go, the open
   /// succeeds and the flag clears; while it holds it, the flag is set again.
+  ///
+  /// The flag stays down only once the core has answered (A74): an open
+  /// that never reached it ([CopyAccessFailed]) puts the flag back up, so
+  /// the tab goes on working on the server as before the retry, and the
+  /// next focus asks again.
   Future<void> retryElsewhere() async {
     if (!ref.read(copyHeldElsewhereProvider)) return;
     _generation++;
     _opening = null;
     state = const CopyAccessNone();
     // The core this tab would open is built only while the flag is down.
-    ref.read(copyHeldElsewhereProvider.notifier).report(false);
+    final flag = ref.read(copyHeldElsewhereProvider.notifier)..report(false);
+    final generation = _generation;
     await open();
+    if (!ref.mounted || generation != _generation) return;
+    if (state is CopyAccessFailed) {
+      flag.report(true);
+      state = const CopyAccessElsewhere();
+    }
   }
 
   /// Forgets everything, as when the copy ended, and opens the gate.

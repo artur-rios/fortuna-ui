@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/bindings/core_library.dart';
@@ -236,6 +238,39 @@ void main() {
 
     expect(log, ['end keep:false']);
     expect(container.read(sessionProvider), isA<SignedOut>());
+  });
+
+  test('GivenSyncLockHeld_WhenAccountErased_ThenTheCopyIsMarkedOnlyOnceIt'
+      'IsFree (A74)', () async {
+    final keys = InMemoryDeviceKeyStore();
+    final container = await erasedInCopy(FakeReplica([]), keys);
+    final sync = container.read(syncControllerProvider.notifier);
+    final release = Completer<void>();
+    // A cycle or an ending holds the lock: it may rewrite the marker.
+    final held = sync.exclusive(() => release.future);
+
+    final erasing = container
+        .read(erasureControllerProvider.notifier)
+        .erase('ERASE');
+    for (var i = 0; i < 20; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(
+      container.read(instanceConfigProvider).localCopy?.ending,
+      isNull,
+      reason: 'not marked while the lock is held',
+    );
+    expect(container.read(erasureControllerProvider), isA<ErasureWorking>());
+
+    release.complete();
+    await held;
+    await erasing;
+
+    expect(
+      container.read(instanceConfigProvider).localCopy?.ending,
+      LocalCopyEnding.eraseAccount,
+    );
+    expect(container.read(erasureControllerProvider), isA<ErasureDone>());
   });
 
   test(

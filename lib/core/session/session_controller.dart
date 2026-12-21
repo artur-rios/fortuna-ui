@@ -182,6 +182,17 @@ class SessionController extends Notifier<SessionState> {
     state = SignedOut(reason: reason);
   }
 
+  /// Ends this tab's session where another tab of this browser took a copy
+  /// of another account's data (A74): everything is torn down and the
+  /// session signed out with [reason], and the stored token is left alone.
+  /// Shared by the tabs, it is the other tab's now, whose session still
+  /// needs it.
+  Future<void> endTabSession({String? reason}) async {
+    await ref.read(sessionTeardownProvider).runAll();
+    _aside = null;
+    state = SignedOut(reason: reason);
+  }
+
   /// Signs out deliberately (`UC-12` main flow).
   ///
   /// Clears the token first and only then the caches and view state, so that a

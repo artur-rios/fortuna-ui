@@ -47,6 +47,10 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   /// The status text shown last, kept while a cycle runs.
   String? _status;
 
+  /// A74: the last discard of a copy whose key is lost failed, so it is
+  /// said beside the button offering it again.
+  bool _discardFailed = false;
+
   @override
   void initState() {
     super.initState();
@@ -144,17 +148,38 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
             _statusSection(elsewhere: elsewhere),
             // Offered here unless turning off offers it already.
             if (keyLost && turnOff is! TurnOffKeyLost) ...[
+              if (_discardFailed) ...[
+                const SizedBox(height: 16),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    copyNotDiscarded,
+                    key: const Key('localCopy.discardLost.failed'),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 16),
-              _DiscardLost(
-                onDiscard: () async {
-                  await ref.read(lostCopyProvider).discard();
-                },
-              ),
+              _DiscardLost(onDiscard: _discardLost),
             ],
           ],
         ],
       ),
     );
+  }
+
+  /// A69: the copy whose key is lost is discarded. One that is still lost
+  /// afterwards was not dropped (A74): that is said, not left silent. A key
+  /// back meanwhile opens the copy, and nothing is said.
+  Future<void> _discardLost() async {
+    if (_discardFailed) setState(() => _discardFailed = false);
+    final lost = ref.read(lostCopyProvider);
+    final discarded = await lost.discard();
+    if (!mounted) return;
+    final failed = !discarded && lost.keyLost;
+    if (failed != _discardFailed) setState(() => _discardFailed = failed);
   }
 
   void _choose(

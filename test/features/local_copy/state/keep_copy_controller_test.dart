@@ -605,11 +605,11 @@ void main() {
       await rig.controller.begin();
 
       expect(rig.state, isA<KeepCopyTold>());
-      expect(
-        (rig.state as KeepCopyTold).unsent,
-        3,
-        reason: 'pending and conflicts alike never reach the server',
-      );
+      final told = rig.state as KeepCopyTold;
+      // fortuna-docs #24 Q7: the pending changes stay in this device's
+      // data; end(keep: true) drops the conflicts, so they are told apart.
+      expect(told.unsent, 2, reason: 'the pending changes only');
+      expect(told.conflicts, 1, reason: 'the conflicts, told on their own');
       expect(rig.log, ['state'], reason: 'only counted: nothing dropped');
       expect(rig.replica.ends, isEmpty);
       expect(rig.instance.localCopy, _marker, reason: 'no ending marked yet');
@@ -722,6 +722,30 @@ void main() {
 
       expect(rig.controller.unsent, 2, reason: 'recounted right before end');
       expect(rig.replica.ends, [true]);
+    });
+
+    test('GivenConflictAfterTold_WhenKept_ThenConflictsToldUpdated '
+        '(A15, fortuna-docs #24 Q7)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.replica.write();
+      await rig.controller.begin();
+      expect((rig.state as KeepCopyTold).conflicts, 0);
+
+      rig.replica.conflictList.add(
+        FakeConflict(
+          entry: rig.replica.write(),
+          status: 409,
+          code: 'x',
+          message: 'refused',
+          dependsOn: null,
+        ),
+      );
+      rig.replica.pending.removeLast();
+      await rig.controller.keep(name: 'Ana', secret: 's3cret');
+
+      expect(rig.controller.unsent, 1, reason: 'the pending change only');
+      expect(rig.controller.conflicts, 1, reason: 'recounted right before end');
     });
 
     test('GivenEndRefused_WhenKept_ThenFailedAndCopyAsItWas (UC-61)', () async {

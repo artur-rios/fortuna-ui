@@ -62,6 +62,35 @@ void main() {
       expect(_key('localCopy.keep.cancel'), findsOneWidget);
     });
 
+    testWidgets('GivenConflicts_WhenTold_ThenSaidApartAsNotKept (fortuna-docs '
+        '#24 Q7)', (tester) async {
+      await _pump(tester, const KeepCopyTold(2, conflicts: 1));
+
+      expect(
+        find.text(
+          "2 changes made on this device won't reach the server. They stay "
+          'on this device.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text("1 change the server refused won't be kept."),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('GivenOnlyConflicts_WhenTold_ThenNothingSaidToStay '
+        '(fortuna-docs #24 Q7)', (tester) async {
+      await _pump(tester, const KeepCopyTold(0, conflicts: 3));
+
+      expect(find.textContaining('stay'), findsNothing);
+      expect(
+        find.text("3 changes the server refused won't be kept."),
+        findsOneWidget,
+      );
+      expect(find.text(keepCopyExplained), findsOneWidget);
+    });
+
     testWidgets('GivenNothingUnsent_WhenTold_ThenNoUnsentText (UC-61 step 1)', (
       tester,
     ) async {
