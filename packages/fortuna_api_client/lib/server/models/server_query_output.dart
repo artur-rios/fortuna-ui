@@ -12,10 +12,13 @@ part 'server_query_output.g.dart';
   disallowUnrecognizedKeys: true,
 )
 class ServerQueryOutput {
-  const ServerQueryOutput({this.paymentsEnabled, this.plans});
+  const ServerQueryOutput({this.localCopies, this.paymentsEnabled, this.plans});
 
   factory ServerQueryOutput.fromJson(Map<String, Object?> json) =>
       _$ServerQueryOutputFromJson(json);
+
+  @JsonKey(disallowNullValue: true, includeIfNull: false)
+  final bool? localCopies;
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final bool? paymentsEnabled;

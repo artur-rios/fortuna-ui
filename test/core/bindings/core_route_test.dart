@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/bindings/core_route.dart';
 import 'package:fortuna_ui/core/bindings/fortuna_routes.dart';
+import 'package:fortuna_ui/core/bindings/replica_routes.dart';
 
 void main() {
   group('resolveCoreRoute', () {
@@ -173,6 +174,70 @@ void main() {
       for (final route in coreRoutes) {
         final key = '${route.method} ${route.template}';
         expect(seen.add(key), isTrue, reason: '$key appears twice');
+      }
+    });
+  });
+
+  group('replica routes', () {
+    test('GivenReplicaStart_WhenResolved_ThenReplicaStartSymbol', () {
+      final resolved = resolveCoreRoute(
+        'POST',
+        '/api/replica/start',
+        routes: allCoreRoutes,
+      );
+
+      expect(resolved!.symbol, 'fortuna_replica_start');
+    });
+
+    test('GivenConflictPath_WhenDiscardResolved_ThenIdCaptured', () {
+      final resolved = resolveCoreRoute(
+        'DELETE',
+        '/api/replica/conflicts/c1',
+        routes: allCoreRoutes,
+      );
+
+      expect(resolved!.symbol, 'fortuna_replica_discard');
+      expect(resolved.values, {'id': 'c1'});
+    });
+
+    test('GivenConflictPath_WhenPutResolved_ThenConflictRefusedSymbol', () {
+      final resolved = resolveCoreRoute(
+        'PUT',
+        '/api/replica/conflicts/c1',
+        routes: allCoreRoutes,
+      );
+
+      expect(resolved!.symbol, 'fortuna_replica_conflict_refused');
+    });
+
+    test('GivenMissingAttachments_WhenResolved_ThenMissingSymbol', () {
+      final resolved = resolveCoreRoute(
+        'GET',
+        '/api/replica/attachments/missing?limit=20',
+        routes: allCoreRoutes,
+      );
+
+      expect(resolved!.symbol, 'fortuna_replica_attachments_missing');
+    });
+
+    test('GivenNoRoutesArgument_WhenReplicaResolved_ThenAllRoutesAreUsed', () {
+      expect(
+        resolveCoreRoute('POST', '/api/replica/end')?.symbol,
+        'fortuna_replica_end',
+      );
+    });
+
+    test('GivenVendoredHeader_WhenReplicaRoutesRead_'
+        'ThenFourteenSymbolsDeclaredAndNoneGenerated', () {
+      final header = File('native/include/fortuna_core.h').readAsStringSync();
+      final symbols = replicaRoutes.map((route) => route.symbol).toList();
+
+      expect(symbols, hasLength(14));
+      expect(symbols.toSet(), hasLength(14));
+      final generated = coreRoutes.map((route) => route.symbol).toSet();
+      for (final symbol in symbols) {
+        expect(header, contains(RegExp('int $symbol\\(')), reason: symbol);
+        expect(generated, isNot(contains(symbol)));
       }
     });
   });

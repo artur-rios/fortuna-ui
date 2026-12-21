@@ -35,6 +35,7 @@ import 'exports.dart'
         ServerClient,
         StatementsClient,
         SubscriptionClient,
+        SyncClient,
         TagsClient,
         TransactionsClient,
         TransfersClient,
@@ -117,6 +118,7 @@ final class Api {
   );
   late final clients.SubscriptionClient subscription =
       clients.SubscriptionClient(_client);
+  late final clients.SyncClient sync2 = clients.SyncClient(_client);
   late final clients.TagsClient tags = clients.TagsClient(_client);
   late final clients.TransactionsClient transactions =
       clients.TransactionsClient(_client);
