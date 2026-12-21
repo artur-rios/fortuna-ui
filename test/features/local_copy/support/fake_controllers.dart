@@ -18,6 +18,18 @@ class FakeSync extends SyncController {
   SyncStatus build() => initial;
 
   void become(SyncStatus next) => state = next;
+
+  /// The cycles requested, counted; none runs.
+  int cycles = 0;
+
+  /// Runs when a cycle is requested.
+  void Function()? onCycle;
+
+  @override
+  Future<void> requestCycle() async {
+    cycles++;
+    onCycle?.call();
+  }
 }
 
 /// A start the test drives: each call is recorded, and [onStart] says what

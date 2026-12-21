@@ -53,6 +53,7 @@ import '../features/insight/ui/insight_screen.dart';
 import '../features/insight/ui/projections_screen.dart';
 import '../features/labels/ui/labels_screen.dart';
 import '../features/lifecycle/ui/deleted_records_screen.dart';
+import '../features/local_copy/ui/conflicts_screen.dart';
 import '../features/local_copy/ui/device_screen.dart';
 import '../features/local_copy/ui/sync_status_line.dart';
 import '../features/planning/ui/budgets_screen.dart';
@@ -396,11 +397,15 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: Routes.settingsBilling,
             builder: (context, state) => const BillingSettingsScreen(),
           ),
-          // This device (UC-55). Its conflict list, at
-          // Routes.settingsDeviceConflicts, is registered with its screen.
+          // This device (UC-55), and its conflict list (UC-59). Owners only,
+          // by the guard: settings is shared only by exact match.
           GoRoute(
             path: Routes.settingsDevice,
             builder: (context, state) => const DeviceScreen(),
+          ),
+          GoRoute(
+            path: Routes.settingsDeviceConflicts,
+            builder: (context, state) => const ConflictsScreen(),
           ),
           GoRoute(
             path: Routes.adminUsers,

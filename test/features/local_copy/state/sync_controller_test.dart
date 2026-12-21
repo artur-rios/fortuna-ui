@@ -15,8 +15,10 @@ import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/core/storage/device_key_store.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
+import 'package:fortuna_ui/features/local_copy/data/replica_providers.dart';
 import 'package:fortuna_ui/features/local_copy/data/sync_server_repository.dart';
 import 'package:fortuna_ui/features/local_copy/domain/sync_status.dart';
+import 'package:fortuna_ui/features/local_copy/state/conflicts_controller.dart';
 import 'package:fortuna_ui/features/local_copy/state/start_copy_controller.dart';
 import 'package:fortuna_ui/features/local_copy/state/sync_controller.dart';
 import 'package:fortuna_ui/features/local_copy/state/sync_cycle.dart';
@@ -25,6 +27,7 @@ import 'package:fortuna_ui/features/local_copy/ui/local_copy_texts.dart';
 import 'package:fortuna_ui/features/session/state/session_restore_controller.dart';
 
 import '../support/fake_sync_timers.dart';
+import '../support/replica_rig.dart';
 
 const _address = 'https://fortuna.example';
 const _subject = 'copy-subject';
@@ -175,9 +178,12 @@ List<Override> _overrides(
 ];
 
 class _Rig {
-  _Rig() {
+  _Rig({List<Override> extra = const []}) {
     container = ProviderContainer(
-      overrides: _overrides(timers, cycle, start, access, restore),
+      overrides: [
+        ..._overrides(timers, cycle, start, access, restore),
+        ...extra,
+      ],
     );
     addTearDown(container.dispose);
     // Built now, so the test can drive the notifiers it holds.
@@ -228,8 +234,8 @@ class _Rig {
   }
 }
 
-Future<_Rig> _held({SignedIn? session}) async {
-  final rig = _Rig();
+Future<_Rig> _held({SignedIn? session, List<Override> extra = const []}) async {
+  final rig = _Rig(extra: extra);
   await rig.holdCopy(session: session);
   return rig;
 }
@@ -635,6 +641,40 @@ void main() {
         const SyncStatus(SyncPhase.freshCopyNeeded, conflicts: 2),
       );
       expect(rig.timers.pendingAfters, isEmpty);
+    });
+
+    test('GivenFreshCopyNeededWithOneConflict_WhenItIsDiscarded_ThenFresh'
+        'CopyTakenThenCycle (UC-59 AF-03, A44)', () async {
+      final replica = ReplicaRig().replica;
+      final entry = replica.write();
+      replica.pending.remove(entry);
+      final conflict = FakeConflict(
+        entry: entry,
+        status: 412,
+        code: 'changed-since',
+        message: 'This record changed since.',
+        dependsOn: null,
+      );
+      replica.conflictList.add(conflict);
+      final rig = await _held(
+        extra: [replicaRepositoryProvider.overrideWithValue(replica)],
+      );
+      rig.cycle.outcomes.add(const CycleNeedsFreshCopy(conflicts: 1));
+      await rig.controller.requestCycle();
+      expect(rig.status.phase, SyncPhase.freshCopyNeeded);
+      await rig.container.read(conflictsProvider.future);
+
+      // The last conflict gone: the cursor is still lost, with none left.
+      rig.cycle.outcomes.add(const CycleNeedsFreshCopy());
+      final message = await rig.container
+          .read(conflictsProvider.notifier)
+          .discard(conflict.id);
+      await pumpEventQueue();
+
+      expect(message, isNull);
+      expect(rig.start.refreshes, 1);
+      expect(rig.cycle.runs, [false, false, false]);
+      expect(rig.status.phase, SyncPhase.synced);
     });
 
     test('GivenRefreshAnswersOutboxNotEmpty_WhenCycleEnds_ThenCyclesAgain'

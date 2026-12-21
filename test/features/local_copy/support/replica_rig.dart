@@ -115,13 +115,17 @@ class FakeConflict {
     required this.code,
     required this.message,
     required this.dependsOn,
-  });
+    String? id,
+    this.refusedAt = '2026-12-21T10:00:00Z',
+  }) : id = id ?? 'conflict-${entry.sequence}';
 
   OutboxEntry entry;
-  final int status;
-  final String? code;
-  final String message;
-  final int? dependsOn;
+  final String id;
+  int status;
+  String? code;
+  String message;
+  int? dependsOn;
+  String refusedAt;
 }
 
 class FakeReplica implements ReplicaRepository {
@@ -497,30 +501,63 @@ class FakeReplica implements ReplicaRepository {
     return const Success(null);
   }
 
-  @override
-  Future<Result<List<ReplicaConflict>>> conflicts() async => Success([
-    for (final (i, c) in conflictList.indexed)
-      ReplicaConflict(
-        entry: c.entry,
-        id: 'conflict-$i',
-        refusedAt: '2026-12-21T10:00:00Z',
-        status: c.status,
-        code: c.code,
-        message: c.message,
-        dependsOn: c.dependsOn,
-      ),
-  ]);
+  /// Each `conflicts` read, counted.
+  int conflictReads = 0;
 
   @override
-  Future<Result<void>> discard(String conflictId) async => const Success(null);
+  Future<Result<List<ReplicaConflict>>> conflicts() async {
+    if (!reachable) return _unreachable();
+    conflictReads++;
+    return Success([
+      for (final c in conflictList)
+        ReplicaConflict(
+          entry: c.entry,
+          id: c.id,
+          refusedAt: c.refusedAt,
+          status: c.status,
+          code: c.code,
+          message: c.message,
+          dependsOn: c.dependsOn,
+        ),
+    ]);
+  }
 
+  /// The core's `discard_conflict`: removes the conflict, and nothing else.
+  @override
+  Future<Result<void>> discard(String conflictId) async {
+    if (!reachable) return _unreachable();
+    final before = conflictList.length;
+    conflictList.removeWhere((c) => c.id == conflictId);
+    if (conflictList.length == before) {
+      return failure(FailureKind.notFound, message: 'No such conflict.');
+    }
+    log.add('discard $conflictId');
+    return const Success(null);
+  }
+
+  /// The core's `refuse_conflict_again`: the new reason, depending on
+  /// nothing, in the same place.
   @override
   Future<Result<void>> refusedAgain(
     String conflictId, {
     required int status,
     String? code,
     required String message,
-  }) async => const Success(null);
+  }) async {
+    if (!reachable) return _unreachable();
+    final conflict = conflictList.where((c) => c.id == conflictId).firstOrNull;
+    if (conflict == null) {
+      return failure(FailureKind.notFound, message: 'No such conflict.');
+    }
+    log.add('refusedAgain $conflictId $status');
+    conflict
+      ..status = status
+      ..code = code
+      ..message = message
+      ..dependsOn = null
+      ..refusedAt = '2026-12-21T11:00:00Z';
+    return const Success(null);
+  }
 
   @override
   Future<Result<List<String>>> missingAttachments({int limit = 20}) async {
@@ -585,6 +622,12 @@ class FakeSyncServer implements SyncServerRepository {
   /// Each send's replay id, in order.
   final List<String> sentReplayIds = [];
 
+  /// Each entry sent, as it was handed over.
+  final List<OutboxEntry> sentEntries = [];
+
+  /// Runs as each send starts.
+  void Function()? onSend;
+
   /// The server's records, for `/api/sync/records`.
   final Map<String, Map<String, Object?>> bodies = {};
 
@@ -614,11 +657,13 @@ class FakeSyncServer implements SyncServerRepository {
     String? replayId,
     int? baseVersion,
   }) async {
+    onSend?.call();
     final id = replayId ?? entry.replayId;
     // As the real client: If-Match only when the entry has one.
     final match = entry.ifMatch == null ? null : baseVersion ?? entry.ifMatch;
     log.add('send ${entry.sequence}');
     sentReplayIds.add(id);
+    sentEntries.add(entry);
     sent.add((sequence: entry.sequence, route: entry.route, ifMatch: match));
     final receipt = receipts[id];
     if (receipt != null) return SendSettled(receipt, replayed: true);

@@ -82,6 +82,17 @@ const copyHeldElsewhere =
 
 const takingFreshCopy = 'Taking a fresh copy of your data…';
 
+/// A conflict's actions (UC-59).
+const redoLabel = 'Redo';
+
+const discardLabel = 'Discard';
+
+/// Redo offline, or without the server's confirmation of the copy's
+/// account (UC-59 AF-02).
+const redoNeedsConnection = 'Redo needs a connection.';
+
+const cancelLabel = 'Cancel';
+
 // ---------------------------------------------------------------------------
 // Text the fixed copy has none for (Task 11), listed for the owner's review.
 
@@ -166,3 +177,22 @@ const tryAgainLabel = 'Try again';
 const notOfferedWithoutAdmission =
     'Keeping a copy on this device needs your account admitted by the '
     'server: a subscription, or a grant.';
+
+// ---------------------------------------------------------------------------
+// Text the fixed copy has none for (Task 12), listed for the owner's review.
+
+/// The conflict list's title (UC-59).
+const conflictsTitle = 'Conflicts';
+
+/// The conflict list with nothing in it.
+const noConflictsText = 'No conflicts.';
+
+/// When a refused change was made on the device.
+String conflictMadeText(String date) => 'Made $date';
+
+/// Discard's question (UC-59 AF-03).
+const discardQuestionTitle = 'Discard this change?';
+
+const discardQuestionText =
+    'It will not reach the server. This device already shows the '
+    "server's data for what it changed.";

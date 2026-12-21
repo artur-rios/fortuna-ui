@@ -41,8 +41,10 @@ import 'package:fortuna_ui/features/billing/domain/subscription.dart';
 import 'package:fortuna_ui/features/billing/state/data_move_controller.dart';
 import 'package:fortuna_ui/features/billing/ui/plans_screen.dart';
 import 'package:fortuna_ui/features/insight/ui/projections_screen.dart';
+import 'package:fortuna_ui/features/local_copy/data/replica_providers.dart';
 import 'package:fortuna_ui/features/local_copy/domain/sync_status.dart';
 import 'package:fortuna_ui/features/local_copy/state/sync_controller.dart';
+import 'package:fortuna_ui/features/local_copy/ui/conflicts_screen.dart';
 import 'package:fortuna_ui/features/local_copy/ui/device_screen.dart';
 import 'package:fortuna_ui/features/preferences/data/currency_repository.dart';
 import 'package:fortuna_ui/features/preferences/ui/settings_screen.dart';
@@ -62,6 +64,8 @@ import '../features/auth/two_factor_test.dart' show FakeTwoFactor;
 import '../features/billing/support/data_move_rig.dart'
     show FakeBilling, FakeCore, FakeServerImports, serverSubject;
 import '../features/local_copy/support/fake_controllers.dart' show FakeSync;
+import '../features/local_copy/support/replica_rig.dart'
+    show FakeConflict, ReplicaRig;
 import '../support/copy_instance.dart';
 import '../support/fake_document_navigator.dart';
 
@@ -584,6 +588,59 @@ void main() {
 
       expect(locationOf(router), Routes.admin);
       expect(find.byType(DeviceScreen), findsNothing);
+    });
+
+    testWidgets('GivenConflicts_WhenCountTapped_ThenConflictsOpened (UC-59, '
+        'FR-SY-11)', (tester) async {
+      final replica = ReplicaRig().replica;
+      final entry = replica.write(route: '/api/goals');
+      replica.pending.remove(entry);
+      replica.conflictList.add(
+        FakeConflict(
+          entry: entry,
+          status: 422,
+          code: null,
+          message: 'A goal needs a name.',
+          dependsOn: null,
+        ),
+      );
+      final (_, router) = await pumpApp(
+        tester,
+        session: _owner,
+        at: Routes.settings,
+        extra: [
+          instanceConfigProvider.overrideWith(() => CopyInstance('owner')),
+          syncControllerProvider.overrideWith(
+            () => FakeSync(const SyncStatus(SyncPhase.synced, conflicts: 1)),
+          ),
+          replicaRepositoryProvider.overrideWithValue(replica),
+        ],
+      );
+
+      await tester.tap(find.byKey(const Key('localCopy.conflicts')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ConflictsScreen), findsOneWidget);
+      expect(
+        router.routerDelegate.currentConfiguration.last.matchedLocation,
+        Routes.settingsDeviceConflicts,
+      );
+      expect(find.text('Added a goal'), findsOneWidget);
+      // Inside the shell: the status line stays over it.
+      expect(find.byKey(const Key('localCopy.statusLine')), findsOneWidget);
+    });
+
+    testWidgets('GivenAdministrator_WhenConflictsOpened_ThenSentHome', (
+      tester,
+    ) async {
+      final (_, router) = await pumpApp(
+        tester,
+        session: _admin,
+        at: Routes.settingsDeviceConflicts,
+      );
+
+      expect(locationOf(router), Routes.admin);
+      expect(find.byType(ConflictsScreen), findsNothing);
     });
 
     testWidgets('GivenNoCopy_WhenShellShown_ThenNoStatusLine (FR-SY-11)', (
