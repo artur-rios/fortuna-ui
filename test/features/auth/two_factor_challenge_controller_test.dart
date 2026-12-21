@@ -254,57 +254,57 @@ void main() {
       expect(await container.read(tokenStoreProvider).read(), isNull);
     });
 
-    test('GivenCopyOfA_WhenAAnswersTheChallenge_ThenGrantedVerified', () async {
-      final fake = credentials()
-        ..verifyAnswer = () => Success(
-          SignInGranted(
-            token: tokenFor(subject: 'user-1'),
-            emailVerified: true,
-          ),
-        );
-      final container = challenged(fake, extra: [copyOfUser1]);
-
-      await controllerOf(container)
-          .submit('123456', answer: ChallengeAnswer.code);
-
-      final session = container.read(sessionProvider) as SignedIn;
-      expect(session.server, ServerSession.verified);
-    });
-
     test(
-      'GivenCopyEndedAndChallenge_WhenStartedOver_ThenCopySessionKept',
+      'GivenCopyOfA_WhenAAnswersTheChallenge_ThenGrantedVerified (FR-SE-36)',
       () async {
-        final container = containerWith(
-          credentials(),
-          clock: () => issued,
-          extra: [copyOfUser1],
-        );
-        final session = container.read(sessionProvider.notifier);
-        await session.grant(
-          token: 't',
-          session: const SignedIn(
-            role: Role.accountOwner,
-            mode: AppMode.connected,
-            subjectReference: 'user-1',
-            server: ServerSession.ended,
-          ),
-        );
-        session.beginAuthentication();
-        session.challenge(
-          ChallengePending(
-            challengeToken: 'challenge-token',
-            methods: const ['app'],
-            expiresAt: issued.add(const Duration(minutes: 5)),
-          ),
-        );
+        final fake = credentials()
+          ..verifyAnswer = () => Success(
+            SignInGranted(
+              token: tokenFor(subject: 'user-1'),
+              emailVerified: true,
+            ),
+          );
+        final container = challenged(fake, extra: [copyOfUser1]);
 
-        controllerOf(container).startOver();
+        await controllerOf(container)
+            .submit('123456', answer: ChallengeAnswer.code);
 
-        expect(
-          (container.read(sessionProvider) as SignedIn).server,
-          ServerSession.ended,
-        );
+        final session = container.read(sessionProvider) as SignedIn;
+        expect(session.server, ServerSession.verified);
       },
     );
+
+    test('GivenCopyEndedAndChallenge_WhenStartedOver_ThenCopySessionKept (FR-SY-06)', () async {
+      final container = containerWith(
+        credentials(),
+        clock: () => issued,
+        extra: [copyOfUser1],
+      );
+      final session = container.read(sessionProvider.notifier);
+      await session.grant(
+        token: 't',
+        session: const SignedIn(
+          role: Role.accountOwner,
+          mode: AppMode.connected,
+          subjectReference: 'user-1',
+          server: ServerSession.ended,
+        ),
+      );
+      session.beginAuthentication();
+      session.challenge(
+        ChallengePending(
+          challengeToken: 'challenge-token',
+          methods: const ['app'],
+          expiresAt: issued.add(const Duration(minutes: 5)),
+        ),
+      );
+
+      controllerOf(container).startOver();
+
+      expect(
+        (container.read(sessionProvider) as SignedIn).server,
+        ServerSession.ended,
+      );
+    });
   });
 }

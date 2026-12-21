@@ -136,15 +136,18 @@ void main() {
       return (shared, server);
     }
 
-    test('GivenCopy_WhenSessionVerified_ThenAskedOfTheServer', () async {
-      final (shared, server) = await verifyWith(copy: true);
+    test(
+      'GivenCopy_WhenSessionVerified_ThenAskedOfTheServer (FR-SY-06)',
+      () async {
+        final (shared, server) = await verifyWith(copy: true);
 
-      expect(server.request.path, '/api/me');
-      expect(shared.requests, isEmpty);
-    });
+        expect(server.request.path, '/api/me');
+        expect(shared.requests, isEmpty);
+      },
+    );
 
     test(
-      'GivenNoCopy_WhenSessionVerified_ThenAskedThroughTheSharedClient',
+      'GivenNoCopy_WhenSessionVerified_ThenAskedThroughTheSharedClient (UC-11)',
       () async {
         final (shared, server) = await verifyWith(copy: false);
 

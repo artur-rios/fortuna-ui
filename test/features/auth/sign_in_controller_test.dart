@@ -561,65 +561,74 @@ void main() {
       },
     );
 
-    test('GivenCopyEndedAndBSignsIn_WhenHeld_ThenCopySessionKept', () async {
-      final container = containerWith(
-        signingInAs('user-2'),
-        extra: [copyOfUser1],
-      );
-      await container
-          .read(sessionProvider.notifier)
-          .grant(
-            token: 't',
-            session: const SignedIn(
-              role: Role.accountOwner,
-              mode: AppMode.connected,
-              subjectReference: 'user-1',
-              server: ServerSession.ended,
+    test(
+      'GivenCopyEndedAndBSignsIn_WhenHeld_ThenCopySessionKept (UC-60 AF-04)',
+      () async {
+        final container = containerWith(
+          signingInAs('user-2'),
+          extra: [copyOfUser1],
+        );
+        await container
+            .read(sessionProvider.notifier)
+            .grant(
+              token: 't',
+              session: const SignedIn(
+                role: Role.accountOwner,
+                mode: AppMode.connected,
+                subjectReference: 'user-1',
+                server: ServerSession.ended,
+              ),
+            );
+        await container.read(tokenStoreProvider).clear();
+
+        await signInOf(container)
+            .submit(email: 'b@example.com', password: 'secret');
+
+        expect(
+          container.read(signInControllerProvider),
+          isA<SignInHeldByCopy>(),
+        );
+        final session = container.read(sessionProvider) as SignedIn;
+        expect(session.server, ServerSession.ended);
+        expect(session.subjectReference, 'user-1');
+      },
+    );
+
+    test(
+      'GivenCopyEnded_WhenSignInRefused_ThenCopySessionKept (FR-SY-06)',
+      () async {
+        final container = containerWith(
+          FakeCredentials(
+            (_, _) => const Failure(
+              message: 'Nope.',
+              kind: FailureKind.unauthenticated,
             ),
-          );
-      await container.read(tokenStoreProvider).clear();
-
-      await signInOf(container)
-          .submit(email: 'b@example.com', password: 'secret');
-
-      expect(container.read(signInControllerProvider), isA<SignInHeldByCopy>());
-      final session = container.read(sessionProvider) as SignedIn;
-      expect(session.server, ServerSession.ended);
-      expect(session.subjectReference, 'user-1');
-    });
-
-    test('GivenCopyEnded_WhenSignInRefused_ThenCopySessionKept', () async {
-      final container = containerWith(
-        FakeCredentials(
-          (_, _) => const Failure(
-            message: 'Nope.',
-            kind: FailureKind.unauthenticated,
           ),
-        ),
-        extra: [copyOfUser1],
-      );
-      await container
-          .read(sessionProvider.notifier)
-          .grant(
-            token: 't',
-            session: const SignedIn(
-              role: Role.accountOwner,
-              mode: AppMode.connected,
-              subjectReference: 'user-1',
-              server: ServerSession.ended,
-            ),
-          );
-      await container.read(tokenStoreProvider).clear();
+          extra: [copyOfUser1],
+        );
+        await container
+            .read(sessionProvider.notifier)
+            .grant(
+              token: 't',
+              session: const SignedIn(
+                role: Role.accountOwner,
+                mode: AppMode.connected,
+                subjectReference: 'user-1',
+                server: ServerSession.ended,
+              ),
+            );
+        await container.read(tokenStoreProvider).clear();
 
-      await signInOf(container)
-          .submit(email: 'a@example.com', password: 'wrong');
+        await signInOf(container)
+            .submit(email: 'a@example.com', password: 'wrong');
 
-      expect(container.read(signInControllerProvider), isA<SignInRefused>());
-      final session = container.read(sessionProvider) as SignedIn;
-      expect(session.server, ServerSession.ended);
-    });
+        expect(container.read(signInControllerProvider), isA<SignInRefused>());
+        final session = container.read(sessionProvider) as SignedIn;
+        expect(session.server, ServerSession.ended);
+      },
+    );
 
-    test('GivenHeldSignIn_WhenDropped_ThenForgotten', () async {
+    test('GivenHeldSignIn_WhenDropped_ThenForgotten (UC-60 AF-04)', () async {
       final container = containerWith(
         signingInAs('user-2'),
         extra: [copyOfUser1],
@@ -632,52 +641,52 @@ void main() {
       expect(container.read(heldSignInProvider), isNull);
     });
 
-    test(
-      'GivenHeldSignIn_WhenReleasedWithTheCopyStanding_ThenHeldAgain',
-      () async {
-        final container = containerWith(
-          signingInAs('user-2'),
-          extra: [copyOfUser1],
-        );
-        await signInOf(container)
-            .submit(email: 'b@example.com', password: 'secret');
-
-        expect(
-          await container.read(heldSignInProvider.notifier).release(),
-          isFalse,
-        );
-
-        expect(container.read(heldSignInProvider), isNotNull);
-        expect(container.read(sessionProvider), isA<SignedOut>());
-      },
-    );
-
-    test('GivenHeldSignIn_WhenReleasedWithTheCopyGone_ThenGranted', () async {
-      final container = containerWith(signingInAs('user-2'));
-      container
-          .read(heldSignInProvider.notifier)
-          .hold(
-            HeldSignIn(
-              token: tokenFor(subject: 'user-2'),
-              subject: 'user-2',
-            ),
-          );
+    test('GivenHeldSignIn_WhenReleasedWithTheCopyStanding_ThenHeldAgain (UC-60 AF-04)', () async {
+      final container = containerWith(
+        signingInAs('user-2'),
+        extra: [copyOfUser1],
+      );
+      await signInOf(container)
+          .submit(email: 'b@example.com', password: 'secret');
 
       expect(
         await container.read(heldSignInProvider.notifier).release(),
-        isTrue,
+        isFalse,
       );
 
-      expect(container.read(heldSignInProvider), isNull);
-      expect(
-        (container.read(sessionProvider) as SignedIn).subjectReference,
-        'user-2',
-      );
-      expect(
-        await container.read(tokenStoreProvider).read(),
-        tokenFor(subject: 'user-2'),
-      );
+      expect(container.read(heldSignInProvider), isNotNull);
+      expect(container.read(sessionProvider), isA<SignedOut>());
     });
+
+    test(
+      'GivenHeldSignIn_WhenReleasedWithTheCopyGone_ThenGranted (UC-60 AF-04)',
+      () async {
+        final container = containerWith(signingInAs('user-2'));
+        container
+            .read(heldSignInProvider.notifier)
+            .hold(
+              HeldSignIn(
+                token: tokenFor(subject: 'user-2'),
+                subject: 'user-2',
+              ),
+            );
+
+        expect(
+          await container.read(heldSignInProvider.notifier).release(),
+          isTrue,
+        );
+
+        expect(container.read(heldSignInProvider), isNull);
+        expect(
+          (container.read(sessionProvider) as SignedIn).subjectReference,
+          'user-2',
+        );
+        expect(
+          await container.read(tokenStoreProvider).read(),
+          tokenFor(subject: 'user-2'),
+        );
+      },
+    );
   });
 }
 

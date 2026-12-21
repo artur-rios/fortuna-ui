@@ -121,11 +121,16 @@ class SessionRestoreController extends Notifier<SessionRestoreState> {
 
     // A copy's device holds another account's token: the copy is what
     // there is to open, as if there were no token (FR-SY-06). Even a token
-    // the server accepts is not this copy's to use.
+    // the server accepts is not this copy's to use, and is dropped.
     if (marker != null && claims != null && claims.subject != marker.subject) {
       await ref
           .read(sessionProvider.notifier)
-          .openCopySession(_copySession(marker, ServerSession.ended));
+          .openCopySession(
+            _copySession(marker, ServerSession.ended),
+            // Left in the store the bearer interceptor would send it for
+            // the copy owner's server-bound requests, as someone else.
+            clearToken: true,
+          );
       state = const SessionRestoreComplete();
       return;
     }

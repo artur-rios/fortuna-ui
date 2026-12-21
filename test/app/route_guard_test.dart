@@ -785,7 +785,7 @@ void main() {
       expect(where(), Routes.signIn);
     });
 
-    test('GivenVerified_WhenSignInOpened_ThenSentHome', () {
+    test('GivenVerified_WhenSignInOpened_ThenSentHome (FR-SE-18/19)', () {
       expect(
         redirect(
           instance: _configured,
@@ -796,7 +796,7 @@ void main() {
       );
     });
 
-    test('GivenEndedServerSession_WhenAProtectedRouteOpened_ThenAdmitted', () {
+    test('GivenEndedServerSession_WhenAProtectedRouteOpened_ThenAdmitted (FR-SE-18/19)', () {
       expect(
         redirect(
           instance: _configured,

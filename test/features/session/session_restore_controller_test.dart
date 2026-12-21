@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/bindings/core_library.dart';
 import 'package:fortuna_ui/core/config/app_config.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
+import 'package:fortuna_ui/core/network/api_client.dart' show serverDioProvider;
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
@@ -12,6 +13,7 @@ import 'package:fortuna_ui/features/session/data/session_repository.dart';
 import 'package:fortuna_ui/features/session/state/session_restore_controller.dart';
 
 import '../../core/session/token_claims_test.dart' show tokenWith;
+import '../../support/api_stub.dart' show ApiStub;
 import '../../support/copy_instance.dart';
 import '../../support/core_session_token.dart';
 
@@ -429,7 +431,7 @@ void main() {
     });
 
     test(
-      'GivenCopyAndServerError_WhenRestored_ThenSignedInUnverified',
+      'GivenCopyAndServerError_WhenRestored_ThenSignedInUnverified (FR-SY-06)',
       () async {
         final (container, _, _) = await restored(
           const Failure(message: 'Oops', kind: FailureKind.serverError),
@@ -459,30 +461,42 @@ void main() {
           container.read(sessionRestoreProvider),
           isA<SessionRestoreComplete>(),
         );
-        // Not the copy's token to use, and not ours to destroy.
-        expect(await store.read(), isNotNull);
+        // Not the copy's token to use: left in the store it would carry
+        // the copy owner's server-bound requests as someone else.
+        expect(await store.read(), isNull);
       }
     });
 
-    test(
-      'GivenCopyAndNoToken_WhenRestored_ThenSignedInEndedAsCopySubject',
-      () async {
-        final (container, _, repository) = await restored(unreachable);
+    test('GivenCopyAndTokenOfAnotherSubject_WhenRestored_ThenServerRequest'
+        'CarriesNoAuthorization (FR-SY-06, UC-57 AF-01)', () async {
+      final (container, _, _) = await restored(
+        const Success(VerifiedProfile()),
+        token: tokenWith({'id': 'someone-else', 'role': 3}),
+      );
+      final stub = ApiStub.data({'id': 'x'});
+      container.read(serverDioProvider).httpClientAdapter = stub;
 
-        final session = container.read(sessionProvider) as SignedIn;
-        expect(session.server, ServerSession.ended);
-        expect(session.subjectReference, 'subject-1');
-        expect(session.role, Role.accountOwner);
-        expect(repository.calls, 0);
-        expect(
-          container.read(sessionRestoreProvider),
-          isA<SessionRestoreComplete>(),
-        );
-      },
-    );
+      await container.read(serverDioProvider).get<Object?>('/api/me');
+
+      expect(stub.request.headers['Authorization'], isNull);
+    });
+
+    test('GivenCopyAndNoToken_WhenRestored_ThenSignedInEndedAsCopySubject (FR-SY-06)', () async {
+      final (container, _, repository) = await restored(unreachable);
+
+      final session = container.read(sessionProvider) as SignedIn;
+      expect(session.server, ServerSession.ended);
+      expect(session.subjectReference, 'subject-1');
+      expect(session.role, Role.accountOwner);
+      expect(repository.calls, 0);
+      expect(
+        container.read(sessionRestoreProvider),
+        isA<SessionRestoreComplete>(),
+      );
+    });
 
     test(
-      'GivenCopyAndRejectedToken_WhenRestored_ThenEndedTokenCleared',
+      'GivenCopyAndRejectedToken_WhenRestored_ThenEndedTokenCleared (FR-SY-07)',
       () async {
         for (final kind in [
           FailureKind.unauthenticated,
@@ -500,17 +514,20 @@ void main() {
       },
     );
 
-    test('GivenCopyAndAcceptedToken_WhenRestored_ThenVerified', () async {
-      final (container, _, _) = await restored(
-        const Success(VerifiedProfile()),
-        token: tokenWith(_ownerToken),
-      );
+    test(
+      'GivenCopyAndAcceptedToken_WhenRestored_ThenVerified (FR-SY-06)',
+      () async {
+        final (container, _, _) = await restored(
+          const Success(VerifiedProfile()),
+          token: tokenWith(_ownerToken),
+        );
 
-      expect(
-        (container.read(sessionProvider) as SignedIn).server,
-        ServerSession.verified,
-      );
-    });
+        expect(
+          (container.read(sessionProvider) as SignedIn).server,
+          ServerSession.verified,
+        );
+      },
+    );
 
     Future<ProviderContainer> unverifiedWith(
       FakeSessionRepository repository,
@@ -571,42 +588,42 @@ void main() {
       },
     );
 
-    test(
-      'GivenUnverified_WhenReverifiedAndStillUnreachable_ThenUnverified',
-      () async {
-        final container = await unverifiedWith(
-          FakeSessionRepository(unreachable),
-        );
-
-        await container.read(sessionRestoreProvider.notifier).reverify();
-
-        expect(
-          (container.read(sessionProvider) as SignedIn).server,
-          ServerSession.unverified,
-        );
-      },
-    );
-
-    test('GivenVerified_WhenReverified_ThenTheServerIsNotAsked', () async {
-      final repository = FakeSessionRepository(
-        const Success(VerifiedProfile()),
+    test('GivenUnverified_WhenReverifiedAndStillUnreachable_ThenUnverified (FR-SY-06)', () async {
+      final container = await unverifiedWith(
+        FakeSessionRepository(unreachable),
       );
-      final container = await unverifiedWith(repository);
-      await container
-          .read(sessionProvider.notifier)
-          .grant(
-            token: 't',
-            session: const SignedIn(
-              role: Role.accountOwner,
-              mode: AppMode.connected,
-              subjectReference: 'subject-1',
-            ),
-          );
 
       await container.read(sessionRestoreProvider.notifier).reverify();
 
-      expect(repository.calls, 0);
+      expect(
+        (container.read(sessionProvider) as SignedIn).server,
+        ServerSession.unverified,
+      );
     });
+
+    test(
+      'GivenVerified_WhenReverified_ThenTheServerIsNotAsked (FR-SY-06)',
+      () async {
+        final repository = FakeSessionRepository(
+          const Success(VerifiedProfile()),
+        );
+        final container = await unverifiedWith(repository);
+        await container
+            .read(sessionProvider.notifier)
+            .grant(
+              token: 't',
+              session: const SignedIn(
+                role: Role.accountOwner,
+                mode: AppMode.connected,
+                subjectReference: 'subject-1',
+              ),
+            );
+
+        await container.read(sessionRestoreProvider.notifier).reverify();
+
+        expect(repository.calls, 0);
+      },
+    );
   });
 }
 

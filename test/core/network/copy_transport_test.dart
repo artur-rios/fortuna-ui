@@ -658,7 +658,7 @@ void main() {
       return c.read(serverSessionVerifiedProvider);
     }
 
-    test('GivenUnverifiedSession_WhenAsked_ThenNotVerified', () {
+    test('GivenUnverifiedSession_WhenAsked_ThenNotVerified (FR-SY-06)', () {
       expect(verifiedWith(signedIn(ServerSession.unverified)), isFalse);
       expect(verifiedWith(signedIn(ServerSession.ended)), isFalse);
       expect(verifiedWith(const SignedOut()), isFalse);
