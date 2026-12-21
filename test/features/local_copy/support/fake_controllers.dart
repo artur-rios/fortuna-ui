@@ -7,6 +7,7 @@ import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/features/local_copy/domain/sync_status.dart';
 import 'package:fortuna_ui/features/local_copy/state/start_copy_controller.dart';
 import 'package:fortuna_ui/features/local_copy/state/sync_controller.dart';
+import 'package:fortuna_ui/features/local_copy/state/turn_off_controller.dart';
 
 /// Sync's status, as the test sets it; no cycle, no timer.
 class FakeSync extends SyncController {
@@ -70,6 +71,35 @@ class FakeStart extends StartCopyController {
   void cancel() {
     calls.add('cancel');
     state = const StartIdle();
+  }
+}
+
+/// A return to server only the test drives: each call is recorded, and
+/// [onTurnOff] says what turning off does.
+class FakeTurnOff extends TurnOffController {
+  FakeTurnOff([this.initial = const TurnOffIdle()]);
+
+  final TurnOffState initial;
+  final calls = <String>[];
+
+  /// What [turnOff] does, after it is recorded.
+  void Function(FakeTurnOff turnOff)? onTurnOff;
+
+  @override
+  TurnOffState build() => initial;
+
+  void become(TurnOffState next) => state = next;
+
+  @override
+  Future<void> turnOff() async {
+    calls.add('turnOff');
+    onTurnOff?.call(this);
+  }
+
+  @override
+  void dismiss() {
+    calls.add('dismiss');
+    state = const TurnOffIdle();
   }
 }
 

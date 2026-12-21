@@ -14,6 +14,7 @@ import 'package:fortuna_ui/features/local_copy/state/device_mode.dart';
 import 'package:fortuna_ui/features/local_copy/state/eligibility.dart';
 import 'package:fortuna_ui/features/local_copy/state/start_copy_controller.dart';
 import 'package:fortuna_ui/features/local_copy/state/sync_controller.dart';
+import 'package:fortuna_ui/features/local_copy/state/turn_off_controller.dart';
 import 'package:fortuna_ui/features/local_copy/ui/device_screen.dart';
 import 'package:fortuna_ui/features/local_copy/ui/local_copy_texts.dart';
 import 'package:material_ui/material_ui.dart';
@@ -43,11 +44,18 @@ class _Instance extends InstanceConfigController {
 }
 
 class _Screen {
-  _Screen(this.container, this.start, this.sync, this.preferences);
+  _Screen(
+    this.container,
+    this.start,
+    this.sync,
+    this.preferences,
+    this.turnOff,
+  );
 
   final ProviderContainer container;
   final FakeStart start;
   final FakeSync sync;
+  final FakeTurnOff turnOff;
   final InMemoryPreferencesStore preferences;
 
   Future<DeviceMode> get deviceMode =>
@@ -69,6 +77,7 @@ Future<_Screen> _pump(
   StartCopyState startState = const StartIdle(),
   SyncStatus status = const SyncStatus(SyncPhase.synced),
   InMemoryPreferencesStore? preferences,
+  TurnOffState turnOffState = const TurnOffIdle(),
 }) async {
   tester.view.physicalSize = const Size(1200, 2400);
   tester.view.devicePixelRatio = 1.0;
@@ -76,6 +85,7 @@ Future<_Screen> _pump(
 
   final start = FakeStart(startState);
   final sync = FakeSync(status);
+  final turnOff = FakeTurnOff(turnOffState);
   final store = preferences ?? InMemoryPreferencesStore();
   final container = ProviderContainer(
     overrides: [
@@ -90,6 +100,7 @@ Future<_Screen> _pump(
       offerProvider.overrideWith((ref) async => offer),
       startCopyControllerProvider.overrideWith(() => start),
       syncControllerProvider.overrideWith(() => sync),
+      turnOffControllerProvider.overrideWith(() => turnOff),
     ],
   );
   addTearDown(container.dispose);
@@ -104,7 +115,7 @@ Future<_Screen> _pump(
   // frames take in the eligibility and the offer.
   await tester.pump();
   await tester.pump();
-  return _Screen(container, start, sync, store);
+  return _Screen(container, start, sync, store, turnOff);
 }
 
 Finder _key(String name) => find.byKey(Key('localCopy.$name'));
@@ -615,6 +626,154 @@ void main() {
           expect(find.text('Keep a copy on this device'), findsNothing);
         });
       }
+    });
+  });
+
+  group('Settings → This device: back to server only (UC-56, FR-SY-03)', () {
+    testWidgets('GivenCopyHeld_WhenServerOnlyChosen_ThenTurnedOffWhileThe'
+        'ChoiceWaits (UC-56 main flow)', (tester) async {
+      final screen = await _pump(tester, holdsCopy: true, eligible: false);
+      screen.turnOff.onTurnOff = (turnOff) =>
+          turnOff.become(const TurnOffSending());
+
+      await tester.tap(_key('mode.serverOnly'));
+      await tester.pump();
+
+      expect(screen.turnOff.calls, ['turnOff']);
+      expect(screen.start.calls, isEmpty);
+      expect(_key('turningOff'), findsOneWidget);
+      expect(_modes(tester).groupValue, DeviceMode.keepCopy);
+      expect(
+        tester
+            .widget<RadioListTile<DeviceMode>>(_key('mode.serverOnly'))
+            .enabled,
+        isFalse,
+      );
+    });
+
+    testWidgets('GivenTurnedOff_WhenShown_ThenSaidAndDismissed (UC-56)', (
+      tester,
+    ) async {
+      final screen = await _pump(tester, turnOffState: const TurnOffDone());
+
+      expect(
+        tester.widget<Text>(_key('turnOff.reason')).data,
+        "This device's copy was erased. It works on the server only.",
+      );
+      expect(_modes(tester).groupValue, DeviceMode.serverOnly);
+
+      await tester.tap(_key('turnOff.dismiss'));
+      await tester.pump();
+
+      expect(screen.turnOff.calls, ['dismiss']);
+      expect(_key('turnOff.reason'), findsNothing);
+    });
+
+    testWidgets('GivenOffline_WhenServerOnlyChosen_ThenSendingNeedsA'
+        'Connection (UC-56 AF-01)', (tester) async {
+      await _pump(
+        tester,
+        holdsCopy: true,
+        eligible: false,
+        turnOffState: const TurnOffNeedsConnection(),
+      );
+
+      expect(
+        tester.widget<Text>(_key('turnOff.reason')).data,
+        'Sending your changes needs a connection.',
+      );
+      expect(_modes(tester).groupValue, DeviceMode.keepCopy);
+    });
+
+    testWidgets('GivenSendingStopped_WhenShown_ThenTheReasonAndTheStatus '
+        '(UC-56 AF-03)', (tester) async {
+      await _pump(
+        tester,
+        holdsCopy: true,
+        eligible: false,
+        status: const SyncStatus(SyncPhase.pausedPayment, pending: 1),
+        turnOffState: const TurnOffStopped('Paused — payment'),
+      );
+
+      expect(
+        tester.widget<Text>(_key('turnOff.reason')).data,
+        'Paused — payment',
+      );
+      expect(tester.widget<Text>(_key('status')).data, 'Paused — payment');
+    });
+
+    testWidgets('GivenEndFailed_WhenShown_ThenTheReason (UC-56)', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        holdsCopy: true,
+        eligible: false,
+        turnOffState: const TurnOffFailed('The core could not end the copy.'),
+      );
+
+      expect(
+        tester.widget<Text>(_key('turnOff.reason')).data,
+        'The core could not end the copy.',
+      );
+    });
+
+    testWidgets('GivenConflictsRemain_WhenShown_ThenSeeConflictsOrKeepThe'
+        'Copy (UC-56 AF-02)', (tester) async {
+      final screen = await _pump(
+        tester,
+        holdsCopy: true,
+        eligible: false,
+        turnOffState: const TurnOffConflicts(2),
+      );
+
+      expect(
+        find.descendant(
+          of: _key('turnOff.conflicts'),
+          matching: find.text('2 conflicts'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text(turnOffResolveConflicts), findsOneWidget);
+      expect(_key('turnOff.seeConflicts'), findsOneWidget);
+      expect(find.text('Keep the copy'), findsOneWidget);
+
+      await tester.tap(_key('turnOff.keepCopy'));
+      await tester.pump();
+
+      expect(screen.turnOff.calls, ['dismiss']);
+      expect(_key('turnOff.conflicts'), findsNothing);
+      expect(_modes(tester).groupValue, DeviceMode.keepCopy);
+    });
+
+    testWidgets('GivenKeepCopyChosenAndNoCopy_WhenShown_ThenNextSignInSaid'
+        'AndStayServerOnlyClearsIt (UC-56, UC-60 AF-05)', (tester) async {
+      final preferences = InMemoryPreferencesStore();
+      await preferences.write(PreferenceKey.deviceMode, 'keepCopy');
+      final screen = await _pump(tester, preferences: preferences);
+
+      expect(_modes(tester).groupValue, DeviceMode.serverOnly);
+      expect(
+        find.text('This device will take a copy at the next sign-in.'),
+        findsOneWidget,
+      );
+
+      await tester.tap(_key('stayServerOnly'));
+      await tester.pump();
+      await tester.pump();
+
+      expect(await screen.deviceMode, DeviceMode.serverOnly);
+      expect(await preferences.read(PreferenceKey.deviceMode), isNull);
+      expect(_key('stayServerOnly'), findsNothing);
+      expect(screen.turnOff.calls, isEmpty, reason: 'no copy to turn off');
+    });
+
+    testWidgets('GivenServerOnlyChosen_WhenShown_ThenNoNextSignInLine', (
+      tester,
+    ) async {
+      await _pump(tester);
+
+      expect(_key('stayServerOnly'), findsNothing);
     });
   });
 }

@@ -44,6 +44,7 @@ import 'package:fortuna_ui/features/insight/ui/projections_screen.dart';
 import 'package:fortuna_ui/features/local_copy/data/replica_providers.dart';
 import 'package:fortuna_ui/features/local_copy/domain/sync_status.dart';
 import 'package:fortuna_ui/features/local_copy/state/sync_controller.dart';
+import 'package:fortuna_ui/features/local_copy/state/turn_off_controller.dart';
 import 'package:fortuna_ui/features/local_copy/ui/conflicts_screen.dart';
 import 'package:fortuna_ui/features/local_copy/ui/device_screen.dart';
 import 'package:fortuna_ui/features/preferences/data/currency_repository.dart';
@@ -63,7 +64,8 @@ import '../features/auth/sign_up_controller_test.dart' show inMode;
 import '../features/auth/two_factor_test.dart' show FakeTwoFactor;
 import '../features/billing/support/data_move_rig.dart'
     show FakeBilling, FakeCore, FakeServerImports, serverSubject;
-import '../features/local_copy/support/fake_controllers.dart' show FakeSync;
+import '../features/local_copy/support/fake_controllers.dart'
+    show FakeSync, FakeTurnOff;
 import '../features/local_copy/support/replica_rig.dart'
     show FakeConflict, ReplicaRig;
 import '../support/copy_instance.dart';
@@ -628,6 +630,34 @@ void main() {
       expect(find.text('Added a goal'), findsOneWidget);
       // Inside the shell: the status line stays over it.
       expect(find.byKey(const Key('localCopy.statusLine')), findsOneWidget);
+    });
+
+    testWidgets('GivenConflictsKeptTheCopy_WhenSeeConflictsTapped_Then'
+        'ConflictsOpened (UC-56 AF-02)', (tester) async {
+      final (_, router) = await pumpApp(
+        tester,
+        session: _owner,
+        at: Routes.settingsDevice,
+        extra: [
+          instanceConfigProvider.overrideWith(() => CopyInstance('owner')),
+          syncControllerProvider.overrideWith(
+            () => FakeSync(const SyncStatus(SyncPhase.synced, conflicts: 1)),
+          ),
+          replicaRepositoryProvider.overrideWithValue(ReplicaRig().replica),
+          turnOffControllerProvider.overrideWith(
+            () => FakeTurnOff(const TurnOffConflicts(1)),
+          ),
+        ],
+      );
+
+      await tester.tap(find.byKey(const Key('localCopy.turnOff.seeConflicts')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ConflictsScreen), findsOneWidget);
+      expect(
+        router.routerDelegate.currentConfiguration.last.matchedLocation,
+        Routes.settingsDeviceConflicts,
+      );
     });
 
     testWidgets('GivenAdministrator_WhenConflictsOpened_ThenSentHome', (

@@ -6,9 +6,13 @@ import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
+import 'package:fortuna_ui/core/storage/device_key_store.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
 import 'package:fortuna_ui/features/ingestion/data/connection_repository.dart';
+import 'package:fortuna_ui/features/local_copy/data/replica_providers.dart';
+import 'package:fortuna_ui/features/local_copy/state/sync_controller.dart';
+import 'package:fortuna_ui/features/local_copy/ui/local_copy_texts.dart';
 import 'package:fortuna_ui/features/privacy/data/consent_repository.dart';
 import 'package:fortuna_ui/features/privacy/data/erasure_repository.dart';
 import 'package:fortuna_ui/features/privacy/state/erasure_controller.dart';
@@ -16,6 +20,8 @@ import 'package:fortuna_ui/features/privacy/ui/privacy_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../support/copy_instance.dart';
+import '../local_copy/support/fake_sync_timers.dart';
+import '../local_copy/support/replica_rig.dart';
 import 'consent_test.dart' show FakeConnections, FakeConsents;
 
 class FakeErasure implements ErasureRepository {
@@ -41,10 +47,19 @@ ProviderContainer containerWith({
   required FakeErasure erasure,
   FakeConnections? connections,
   bool copy = false,
+  FakeReplica? replica,
+  DeviceKeyStore? keys,
 }) {
   final container = ProviderContainer(
     overrides: [
-      if (copy) instanceConfigProvider.overrideWith(CopyInstance.new),
+      if (copy) ...[
+        instanceConfigProvider.overrideWith(CopyInstance.new),
+        replicaRepositoryProvider.overrideWithValue(replica ?? FakeReplica([])),
+        deviceKeyStoreProvider.overrideWithValue(
+          keys ?? InMemoryDeviceKeyStore(),
+        ),
+        syncTimersProvider.overrideWithValue(FakeSyncTimers()),
+      ],
       appConfigProvider.overrideWithValue(
         const AppConfig(
           apiBaseUrl: 'https://fortuna.example',
@@ -111,8 +126,17 @@ Future<void> pumpPrivacy(
 }
 
 void main() {
-  test('GivenCopy_WhenAccountErased_ThenSignedOutWithReason (UC-44)', () async {
-    final container = containerWith(erasure: FakeErasure(), copy: true);
+  Future<ProviderContainer> erasedInCopy(
+    FakeReplica replica,
+    DeviceKeyStore keys,
+  ) async {
+    final container = containerWith(
+      erasure: FakeErasure(),
+      copy: true,
+      replica: replica,
+      keys: keys,
+    );
+    await keys.write('k1');
     await container
         .read(sessionProvider.notifier)
         .grant(
@@ -123,15 +147,56 @@ void main() {
             subjectReference: 'subject-1',
           ),
         );
+    return container;
+  }
+
+  test('GivenCopy_WhenAccountErased_ThenCopyErasedAndSignedOut (UC-44, '
+      'FR-SY-03, A16)', () async {
+    final log = <String>[];
+    final replica = FakeReplica(log);
+    final keys = InMemoryDeviceKeyStore();
+    final container = await erasedInCopy(replica, keys);
+    container.listen(
+      instanceConfigProvider.select((i) => i.localCopy),
+      (_, next) => log.add(
+        next == null ? 'marker:none' : 'marker:${next.ending?.name ?? 'set'}',
+      ),
+    );
 
     await container.read(erasureControllerProvider.notifier).finish();
 
+    expect(log, ['marker:erase', 'end keep:false', 'marker:none']);
+    expect(await keys.read(), isNull, reason: 'the device key is cleared');
+    expect(container.read(instanceConfigProvider).localCopy, isNull);
     final session = container.read(sessionProvider);
     expect(session, isA<SignedOut>());
     expect(
       (session as SignedOut).reason,
       'Your account was erased. Nothing of it remains here.',
     );
+  });
+
+  test('GivenCopyEndFails_WhenAccountErased_ThenSignedOutSaysSoAndErase'
+      'LeftForTheNextStart (UC-44, A16)', () async {
+    final replica = FakeReplica([])
+      ..endFailure = const Failure(
+        message: 'The core could not end the copy.',
+        kind: FailureKind.serverError,
+      );
+    final keys = InMemoryDeviceKeyStore();
+    final container = await erasedInCopy(replica, keys);
+
+    await container.read(erasureControllerProvider.notifier).finish();
+
+    final session = container.read(sessionProvider);
+    expect(session, isA<SignedOut>(), reason: 'the account is gone');
+    expect((session as SignedOut).reason, accountErasedCopyNotYet);
+    expect(
+      container.read(instanceConfigProvider).localCopy?.ending,
+      LocalCopyEnding.erase,
+      reason: 'the next start finishes the erase (A8a)',
+    );
+    expect(await keys.read(), 'k1', reason: 'the end still needs the key');
   });
 
   group('ErasureController.isConfirmed', () {

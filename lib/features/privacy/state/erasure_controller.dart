@@ -15,9 +15,13 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:meta/meta.dart';
 
+import '../../../core/config/instance_config.dart';
 import '../../../core/result/result.dart';
 import '../../../core/session/session_controller.dart';
 import '../../ingestion/data/connection_repository.dart';
+import '../../local_copy/state/local_copy_eraser.dart';
+import '../../local_copy/state/sync_controller.dart';
+import '../../local_copy/ui/local_copy_texts.dart';
 import '../data/erasure_repository.dart';
 
 @immutable
@@ -142,11 +146,29 @@ class ErasureController extends Notifier<ErasureState> {
   /// Separate from [erase] so the report can be read before the application
   /// returns to sign-in. The token is worthless now regardless, which is why
   /// this uses the path that ends a session even if the store misbehaves.
+  ///
+  /// A device keeping a copy erases it first, under sync's lock (A15, A16),
+  /// with nothing sent: the account is gone. If the copy can't be erased the
+  /// session still ends, since the account no longer exists, and the user
+  /// is told; the marker keeps `ending: erase`, so the next start finishes
+  /// the erase (A8a) rather than leaving the data on the device unsaid.
   Future<void> finish() async {
-    await ref
-        .read(sessionProvider.notifier)
-        .endSession(
-          reason: 'Your account was erased. Nothing of it remains here.',
-        );
+    var reason = 'Your account was erased. Nothing of it remains here.';
+    if (ref.read(instanceConfigProvider).holdsLocalCopy) {
+      final erased = await ref
+          .read(syncControllerProvider.notifier)
+          .exclusive(() => eraseLocalCopy(ref));
+      if (!ref.mounted) return;
+      if (erased is Failure<void>) {
+        if (ref.read(instanceConfigProvider).localCopy != null) {
+          await ref
+              .read(instanceConfigProvider.notifier)
+              .markLocalCopyEnding(LocalCopyEnding.erase);
+        }
+        reason = accountErasedCopyNotYet;
+      }
+    }
+    if (!ref.mounted) return;
+    await ref.read(sessionProvider.notifier).endSession(reason: reason);
   }
 }

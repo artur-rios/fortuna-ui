@@ -1,6 +1,6 @@
-/// Settings → This device (UC-55, FR-SY-01, FR-SY-02): *Server only* or
-/// *Keep a copy on this device*, a start's progress and questions, and the
-/// copy's sync status.
+/// Settings → This device (UC-55, UC-56, FR-SY-01 to FR-SY-03): *Server
+/// only* or *Keep a copy on this device*, a start's progress and questions,
+/// a return to server only and what it came to, and the copy's sync status.
 ///
 /// The choice is offered only where FR-SY-01 admits it; elsewhere, with no
 /// copy held, the screen says why and offers nothing. Leaving the screen
@@ -25,6 +25,7 @@ import '../state/device_mode.dart';
 import '../state/eligibility.dart';
 import '../state/start_copy_controller.dart';
 import '../state/sync_controller.dart';
+import '../state/turn_off_controller.dart';
 import 'local_copy_texts.dart';
 import 'sync_status_line.dart';
 
@@ -77,6 +78,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     });
 
     final start = ref.watch(startCopyControllerProvider);
+    final turnOff = ref.watch(turnOffControllerProvider);
     final holds = ref.watch(instanceConfigProvider).holdsLocalCopy;
     final elsewhere = ref.watch(copyHeldElsewhereProvider);
     final eligibility = ref.watch(localCopyEligibilityProvider);
@@ -85,6 +87,12 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
         start is StartNeedsPassword ||
         start is StartConfirmSave;
     final offered = holds || starting || eligibility.value == true;
+    // A choice to keep a copy that no copy carries out yet: the next sign-in
+    // takes one (UC-60 AF-05), though the choice shows *Server only*.
+    final copyAtNextSignIn =
+        !holds &&
+        !starting &&
+        ref.watch(deviceModeProvider).value == DeviceMode.keepCopy;
 
     return Scaffold(
       appBar: AppBar(title: const Text(thisDeviceTitle)),
@@ -96,8 +104,8 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
               selected: holds || starting
                   ? DeviceMode.keepCopy
                   : DeviceMode.serverOnly,
-              enabled: !starting,
-              onChosen: (mode) => _choose(mode, holds: holds),
+              enabled: !starting && turnOff is! TurnOffSending,
+              onChosen: (mode) => _choose(mode, holds: holds, start: start),
             )
           else if (eligibility.isLoading)
             const Center(
@@ -115,9 +123,15 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
             )
           else
             Text(_whyNotOffered(ref), key: const Key('localCopy.notOffered')),
+          if (offered && copyAtNextSignIn)
+            _CopyAtNextSignIn(onStay: _stayServerOnly),
           if (start is! StartIdle) ...[
             const SizedBox(height: 24),
             _startSection(start),
+          ],
+          if (turnOff is! TurnOffIdle) ...[
+            const SizedBox(height: 24),
+            _turnOffSection(turnOff),
           ],
           if (holds || elsewhere) ...[
             const Divider(height: 32),
@@ -128,10 +142,58 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     );
   }
 
-  void _choose(DeviceMode mode, {required bool holds}) {
-    // UC-56, returning a device that holds a copy to server only, is the
-    // turn-off's (Task 13): until then that choice changes nothing.
-    if (mode == DeviceMode.keepCopy && !holds) unawaited(_start.start());
+  void _choose(
+    DeviceMode mode, {
+    required bool holds,
+    required StartCopyState start,
+  }) {
+    switch (mode) {
+      case DeviceMode.keepCopy when !holds:
+        unawaited(_start.start());
+      case DeviceMode.keepCopy:
+        break;
+      // UC-56: the copy is sent, then erased. A start's outcome still shown
+      // would speak of the copy being ended.
+      case DeviceMode.serverOnly when holds:
+        if (start is StartDone ||
+            start is StartNothingChanged ||
+            start is StartFailed) {
+          _start.cancel();
+        }
+        unawaited(ref.read(turnOffControllerProvider.notifier).turnOff());
+      case DeviceMode.serverOnly:
+        _stayServerOnly();
+    }
+  }
+
+  /// No copy is held: only the stored choice is left to clear, so the next
+  /// sign-in takes none.
+  void _stayServerOnly() => unawaited(
+    ref.read(deviceModeProvider.notifier).choose(DeviceMode.serverOnly),
+  );
+
+  Widget _turnOffSection(TurnOffState turnOff) {
+    final controller = ref.read(turnOffControllerProvider.notifier);
+    Widget said(String text) => _Outcome(
+      text: Text(text, key: const Key('localCopy.turnOff.reason')),
+      onDismiss: controller.dismiss,
+      dismissKey: const Key('localCopy.turnOff.dismiss'),
+    );
+    return switch (turnOff) {
+      TurnOffIdle() => const SizedBox.shrink(),
+      TurnOffSending() => const Center(
+        child: CircularProgressIndicator(key: Key('localCopy.turningOff')),
+      ),
+      TurnOffNeedsConnection() => said(sendingNeedsConnection),
+      TurnOffStopped(:final reason) ||
+      TurnOffFailed(:final reason) => said(reason),
+      TurnOffDone() => said(turnedOffText),
+      TurnOffConflicts(:final count) => _TurnOffConflicts(
+        count: count,
+        onSee: () => context.push<void>(Routes.settingsDeviceConflicts),
+        onKeep: controller.dismiss,
+      ),
+    };
   }
 
   Widget _startSection(StartCopyState start) => switch (start) {
@@ -239,6 +301,65 @@ class _Unchecked extends StatelessWidget {
         key: const Key('localCopy.recheck'),
         onPressed: onRetry,
         child: const Text(tryAgainLabel),
+      ),
+    ],
+  );
+}
+
+/// A stored choice to keep a copy, with no copy held (UC-60 AF-05).
+class _CopyAtNextSignIn extends StatelessWidget {
+  const _CopyAtNextSignIn({required this.onStay});
+
+  final VoidCallback onStay;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const SizedBox(height: 8),
+      const Text(copyAtNextSignInText),
+      const SizedBox(height: 8),
+      TextButton(
+        key: const Key('localCopy.stayServerOnly'),
+        onPressed: onStay,
+        child: const Text(stayServerOnlyLabel),
+      ),
+    ],
+  );
+}
+
+/// UC-56 AF-02: conflicts kept the copy. They are resolved one by one, or
+/// the copy is kept.
+class _TurnOffConflicts extends StatelessWidget {
+  const _TurnOffConflicts({
+    required this.count,
+    required this.onSee,
+    required this.onKeep,
+  });
+
+  final int count;
+  final VoidCallback onSee;
+  final VoidCallback onKeep;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    key: const Key('localCopy.turnOff.conflicts'),
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Semantics(liveRegion: true, child: Text(conflictsText(count))),
+      const SizedBox(height: 8),
+      const Text(turnOffResolveConflicts),
+      const SizedBox(height: 16),
+      FilledButton(
+        key: const Key('localCopy.turnOff.seeConflicts'),
+        onPressed: onSee,
+        child: const Text(seeConflictsLabel),
+      ),
+      const SizedBox(height: 8),
+      OutlinedButton(
+        key: const Key('localCopy.turnOff.keepCopy'),
+        onPressed: onKeep,
+        child: const Text(keepTheCopyLabel),
       ),
     ],
   );
@@ -423,14 +544,21 @@ class _ConfirmSave extends StatelessWidget {
   );
 }
 
-/// What a start came to, until the user dismisses it: an outcome left
-/// shown holds back the start on a later sign-in (UC-60 AF-05).
+/// What a start or a return to server only came to, until the user
+/// dismisses it: a start's outcome left shown holds back the start on a
+/// later sign-in (UC-60 AF-05).
 class _Outcome extends StatelessWidget {
-  const _Outcome({required this.text, required this.onDismiss, this.more});
+  const _Outcome({
+    required this.text,
+    required this.onDismiss,
+    this.more,
+    this.dismissKey = const Key('localCopy.dismiss'),
+  });
 
   final Text text;
   final String? more;
   final VoidCallback onDismiss;
+  final Key dismissKey;
 
   @override
   Widget build(BuildContext context) {
@@ -444,7 +572,7 @@ class _Outcome extends StatelessWidget {
         Align(
           alignment: AlignmentDirectional.centerEnd,
           child: TextButton(
-            key: const Key('localCopy.dismiss'),
+            key: dismissKey,
             onPressed: onDismiss,
             child: const Text('OK'),
           ),

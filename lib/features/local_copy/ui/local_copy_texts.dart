@@ -91,6 +91,10 @@ const discardLabel = 'Discard';
 /// account (UC-59 AF-02).
 const redoNeedsConnection = 'Redo needs a connection.';
 
+/// UC-56 AF-01: sending the outbox before the copy is erased needs the
+/// server.
+const sendingNeedsConnection = 'Sending your changes needs a connection.';
+
 const cancelLabel = 'Cancel';
 
 // ---------------------------------------------------------------------------
@@ -196,3 +200,38 @@ const discardQuestionTitle = 'Discard this change?';
 const discardQuestionText =
     'It will not reach the server. This device already shows the '
     "server's data for what it changed.";
+
+// ---------------------------------------------------------------------------
+// Text the fixed copy has none for (Task 13), listed for the owner's review.
+
+/// UC-56 AF-03: nothing was sent, because work on the copy held it (A15).
+const turnOffNotSent =
+    "Your changes could not be sent: this device's copy is busy. Try again "
+    'in a moment.';
+
+/// UC-56 AF-02: conflicts left after sending.
+const turnOffResolveConflicts =
+    'Redo or discard each one before this device works on the server only.';
+
+/// UC-56 AF-02: the copy is kept as it was.
+const keepTheCopyLabel = 'Keep the copy';
+
+/// UC-56: the copy and its key are erased.
+const turnedOffText =
+    "This device's copy was erased. It works on the server only.";
+
+/// A device that chose to keep a copy, and holds none: the next sign-in
+/// takes one (UC-60 AF-05).
+const copyAtNextSignInText =
+    'This device will take a copy at the next sign-in.';
+
+const stayServerOnlyLabel = 'Stay on the server only';
+
+/// Erasing the copy failed for a reason of this app's own, not the core's.
+const copyNotErased = "This device's copy could not be erased.";
+
+/// The account was erased on the server, and this device's copy of it could
+/// not be: the marker keeps `ending: erase`, so the next start finishes it.
+const accountErasedCopyNotYet =
+    "Your account was erased. This device's copy of it could not be erased "
+    'yet: Fortuna erases it the next time it starts.';
