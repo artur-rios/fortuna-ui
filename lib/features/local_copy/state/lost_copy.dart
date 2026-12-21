@@ -57,7 +57,8 @@ class LostCopy {
   /// found lost opens it ([LostCopyDiscard.opened]), and nothing is dropped.
   /// A discard that fails leaves the copy as one whose key is lost, so the
   /// discard is offered again; one already done (by another discard, say)
-  /// counts as done.
+  /// counts as done. A copy another tab holds, or one being taken fresh, is
+  /// not touched: that discard fails.
   ///
   /// Run with [SyncController.serially], which holds nothing afterwards: the
   /// copy is either gone (and reset here), open, or lost again.
@@ -67,13 +68,24 @@ class LostCopy {
     final access = _ref.read(localCopyAccessProvider.notifier);
     return _ref.read(syncControllerProvider.notifier).serially(() async {
       var outcome = LostCopyDiscard.failed;
+      // Whether this discard opened the copy again, so a failure leaves it
+      // lost: a copy it never opened is left as it was.
+      var reopened = false;
       try {
         if (!_ref.read(instanceConfigProvider).holdsLocalCopy) {
           return outcome = LostCopyDiscard.discarded;
         }
-        if (_ref.read(localCopyAccessProvider) is! CopyAccessOpen) {
-          await access.open();
-          if (!_ref.mounted) return outcome;
+        switch (_ref.read(localCopyAccessProvider)) {
+          case CopyAccessOpen():
+            return outcome = LostCopyDiscard.opened;
+          // Another tab holds the copy (A61), or it is being taken fresh:
+          // not this discard's to touch.
+          case CopyAccessElsewhere() || CopyAccessRefreshing():
+            return outcome;
+          default:
+            reopened = true;
+            await access.open();
+            if (!_ref.mounted) return outcome;
         }
         switch (_ref.read(localCopyAccessProvider)) {
           // Still lost, or gone from the core: forgotten, as below.
@@ -112,9 +124,13 @@ class LostCopy {
               break;
             case LostCopyDiscard.discarded:
               access.reset();
-            // A failure leaves the copy lost, the discard offered again,
-            // unless its marker is gone meanwhile.
+            // A failure leaves the copy it opened lost, the discard offered
+            // again, unless another tab holds it now or its marker is gone.
             case LostCopyDiscard.failed:
+              if (!reopened ||
+                  _ref.read(localCopyAccessProvider) is CopyAccessElsewhere) {
+                break;
+              }
               if (_ref.read(instanceConfigProvider).holdsLocalCopy) {
                 access.markKeyLost();
               } else {

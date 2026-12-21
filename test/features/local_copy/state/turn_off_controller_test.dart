@@ -338,6 +338,34 @@ void main() {
       await rig.expectCopyKept();
     });
 
+    test('GivenAnotherTabTookTheCopyMeanwhile_WhenDiscarded_ThenNothing'
+        'TouchedAndNotDiscarded (A61, A69)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.access.set(const CopyAccessKeyLost());
+      await rig.controller.turnOff();
+      rig.access.set(const CopyAccessElsewhere());
+      rig.access.opens = 0;
+
+      await rig.controller.discardLostCopy();
+
+      expect(
+        rig.state,
+        isA<TurnOffFailed>().having(
+          (s) => s.reason,
+          'reason',
+          copyNotDiscarded,
+        ),
+      );
+      expect(rig.access.opens, 0, reason: "this tab can't open it");
+      expect(
+        rig.container.read(localCopyAccessProvider),
+        isA<CopyAccessElsewhere>(),
+      );
+      expect(rig.replica.forgets, 0);
+      await rig.expectCopyKept();
+    });
+
     test('GivenKeyLost_WhenTheDiscardFails_ThenNotDiscardedAndStillKeyLost '
         '(A69)', () async {
       final rig = _Rig();
