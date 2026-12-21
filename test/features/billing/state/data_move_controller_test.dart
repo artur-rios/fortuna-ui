@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/result/result.dart';
@@ -9,6 +10,7 @@ import 'package:fortuna_ui/features/billing/data/data_import_repository.dart';
 import 'package:fortuna_ui/features/billing/data/local_core_session.dart';
 import 'package:fortuna_ui/features/billing/domain/subscription.dart';
 import 'package:fortuna_ui/features/billing/state/data_move_controller.dart';
+import 'package:fortuna_ui/features/privacy/data/personal_export_repository.dart';
 
 import '../support/data_move_rig.dart';
 
@@ -1557,6 +1559,35 @@ void main() {
           LocalDataDecisionKind.join,
         );
         expect(rig.events, isNot(contains('core.open refused')));
+      },
+    );
+  });
+
+  group("The server's archive", () {
+    test(
+      'GivenExportsGiven_WhenServerArchiveDownloaded_ThenThoseExportsUsed',
+      () async {
+        final rig = _rig();
+        final elsewhere = FakeServerExports(<String>[]);
+        final reached = <String>[];
+        final download = FutureProvider<Result<PersonalArchive>>(
+          (ref) => downloadServerArchive(
+            ref,
+            exports: elsewhere,
+            onReady: () => reached.add('ready'),
+          ),
+        );
+
+        final archive = await rig.container.read(download.future);
+
+        expect((archive as Success<PersonalArchive>).value.bytes, serverBytes);
+        expect(elsewhere.events, ['server.export', 'server.download']);
+        expect(reached, ['ready'], reason: 'made, before it is downloaded');
+        expect(
+          rig.events,
+          isEmpty,
+          reason: "the app's own export repository is not asked",
+        );
       },
     );
   });

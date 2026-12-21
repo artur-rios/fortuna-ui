@@ -7,6 +7,7 @@ import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/features/billing/data/data_import_repository.dart';
 import 'package:fortuna_ui/features/billing/data/local_core_session.dart';
+import 'package:fortuna_ui/features/local_copy/domain/replica.dart';
 import 'package:fortuna_ui/features/privacy/data/personal_export_repository.dart';
 
 import '../support/data_move_rig.dart';
@@ -35,6 +36,12 @@ class _ScriptedCore implements CoreDispatcher, AbandonableCoreDispatcher {
 
   /// What a read of the import job answers, instead of completing.
   CoreResponse? importReadAnswer;
+
+  /// What `replica/start`, `replica/open` and the erasure answer, instead of
+  /// accepting.
+  CoreResponse? replicaStartAnswer;
+  CoreResponse? replicaOpenAnswer;
+  CoreResponse? erasureAnswer;
   int exportReads = 0;
   int importReads = 0;
   bool disposed = false;
@@ -98,6 +105,37 @@ class _ScriptedCore implements CoreDispatcher, AbandonableCoreDispatcher {
                 'status': 1,
               }),
             );
+      case 'fortuna_api_me_erasure_post':
+        return erasureAnswer ??
+            CoreResponse(status: 202, body: _envelope({'jobId': 'x1'}));
+      case 'fortuna_replica_start':
+        return replicaStartAnswer ??
+            CoreResponse(
+              status: 202,
+              body: _envelope({'jobId': 'r1', 'token': 'copy-token'}),
+            );
+      case 'fortuna_replica_open':
+        return replicaOpenAnswer ??
+            CoreResponse(
+              status: 200,
+              body: _envelope({
+                'token': 'open-token',
+                'expiresAt': '2026-12-20T11:00:00Z',
+              }),
+            );
+      case 'fortuna_replica_state':
+        return CoreResponse(
+          status: 200,
+          body: _envelope({
+            'serverAddress': instanceAddress,
+            'subject': serverSubject,
+            'cursor': 'c1',
+            'pending': 0,
+            'conflicts': 0,
+            'missingAttachments': 0,
+            'toRefresh': const <String>[],
+          }),
+        );
       case 'fortuna_api_me_data_import_by_job_id_get':
         importReads++;
         final answer = importReadAnswer;
@@ -139,6 +177,18 @@ Future<LocalCoreSession> _open(DataMoveRig rig) async {
   final opened = await rig.container.read(localCoreSessionOpenerProvider)();
   return (opened as Success<LocalCoreSession>).value;
 }
+
+Future<Result<ImportOutcome>> _startReplica(LocalCoreSession session) =>
+    session.startReplica(
+      serverAddress: instanceAddress,
+      subject: serverSubject,
+      deviceKey: 'a2V5',
+      archive: PersonalArchive(
+        bytes: serverBytes,
+        fileName: 'fortuna-personal-data.zip',
+        contentType: 'application/zip',
+      ),
+    );
 
 void main() {
   group('LocalCoreSession', () {
@@ -388,6 +438,175 @@ void main() {
         expect((imported as Failure).code, isNot(importOutcomeUnknownCode));
       },
     );
+
+    test(
+      'GivenUnlocked_WhenLocalAccountErased_ThenErasureConfirmedWithToken',
+      () async {
+        final (rig, core) = _rig();
+        final session = await _open(rig);
+        addTearDown(session.close);
+        await session.unlock(name: 'Ana', password: 'correct horse');
+
+        final erased = await session.eraseLocalAccount();
+
+        expect(erased, isA<Success<void>>());
+        final (symbol, request) = core.calls.last;
+        expect(symbol, 'fortuna_api_me_erasure_post');
+        expect(request['token'], 'tok');
+        expect(request['body'], {'confirmation': 'ERASE'});
+      },
+    );
+
+    test(
+      'GivenArchive_WhenReplicaStarted_ThenStartedAndPolledWithItsToken',
+      () async {
+        final (rig, core) = _rig();
+        final session = await _open(rig);
+        addTearDown(session.close);
+
+        final started = await session.startReplica(
+          serverAddress: instanceAddress,
+          subject: serverSubject,
+          deviceKey: 'a2V5',
+          archive: PersonalArchive(
+            bytes: serverBytes,
+            fileName: 'fortuna-personal-data.zip',
+            contentType: 'application/zip',
+          ),
+        );
+
+        expect(started, isA<Success<ImportOutcome>>());
+        final (_, start) = core.calls.firstWhere(
+          (call) => call.$1 == 'fortuna_replica_start',
+        );
+        expect(start['token'], '', reason: 'the start needs no session');
+        final body = start['body']! as Map;
+        expect(body['serverAddress'], instanceAddress);
+        expect(body['subject'], serverSubject);
+        expect(body['deviceKey'], 'a2V5');
+        final archive = body['archive']! as Map;
+        expect(archive['fileName'], 'fortuna-personal-data.zip');
+        expect(archive['contentType'], 'application/zip');
+        expect(base64Decode(archive['content']! as String), serverBytes);
+        final (poll, read) = core.calls.last;
+        expect(poll, 'fortuna_api_me_data_import_by_job_id_get');
+        expect((read['route']! as Map)['jobId'], 'r1');
+        expect(read['token'], 'copy-token');
+        expect(await rig.tokens.read(), isNull, reason: 'held in memory only');
+      },
+    );
+
+    test('GivenCoreNotEmpty_WhenReplicaStarted_ThenCoreWordsAndCode', () async {
+      final (rig, core) = _rig();
+      const words = 'This core already holds data.';
+      core.replicaStartAnswer = CoreResponse(
+        status: 409,
+        body: jsonEncode({
+          'success': false,
+          'data': {'code': 'core-not-empty'},
+          'messages': const <String>[],
+          'errors': [words],
+        }),
+      );
+      final session = await _open(rig);
+      addTearDown(session.close);
+
+      final started = await _startReplica(session);
+
+      expect((started as Failure<ImportOutcome>).code, 'core-not-empty');
+      expect(started.message, words);
+      expect(core.importReads, 0);
+    });
+
+    test(
+      'GivenStartUndone_WhenItsPollAnswers404_ThenImportFailed (A7)',
+      () async {
+        final (rig, core) = _rig();
+        core.importReadAnswer = CoreResponse(
+          status: 404,
+          body: _envelope(
+            null,
+            errors: ['The personal data archive import was not found.'],
+          ),
+        );
+        final session = await _open(rig);
+        addTearDown(session.close);
+
+        final started = await _startReplica(session);
+
+        expect((started as Failure<ImportOutcome>).code, importFailedCode);
+      },
+    );
+
+    test('GivenStartJobFails_WhenReplicaStarted_ThenImportFailed', () async {
+      final (rig, core) = _rig();
+      core.importReadAnswer = CoreResponse(
+        status: 200,
+        body: _envelope({'jobId': 'r1', 'status': 4, 'reason': 'Bad zip.'}),
+      );
+      final session = await _open(rig);
+      addTearDown(session.close);
+
+      final started = await _startReplica(session);
+
+      expect((started as Failure<ImportOutcome>).code, importFailedCode);
+      expect(started.message, 'Bad zip.');
+    });
+
+    test(
+      'GivenStartPollUnreadable_WhenReplicaStarted_ThenOutcomeUnknown',
+      () async {
+        final (rig, core) = _rig();
+        core.importReadAnswer = const CoreResponse(status: 200, body: '{nope');
+        final session = await _open(rig);
+        addTearDown(session.close);
+
+        final started = await _startReplica(session);
+
+        expect(
+          (started as Failure<ImportOutcome>).code,
+          importOutcomeUnknownCode,
+        );
+      },
+    );
+
+    test('GivenCopyInCore_WhenReplicaOpened_ThenItsServerAndSubject', () async {
+      final (rig, core) = _rig();
+      final session = await _open(rig);
+      addTearDown(session.close);
+
+      final opened = await session.openReplica('a2V5');
+
+      final copy = (opened as Success<ReplicaState>).value;
+      expect(copy.serverAddress, instanceAddress);
+      expect(copy.subject, serverSubject);
+      final (_, open) = core.calls.firstWhere(
+        (call) => call.$1 == 'fortuna_replica_open',
+      );
+      expect(open['body'], {'deviceKey': 'a2V5'});
+      final (state, read) = core.calls.last;
+      expect(state, 'fortuna_replica_state');
+      expect(read['token'], 'open-token');
+    });
+
+    test('GivenNoCopyInCore_WhenReplicaOpened_ThenNotAReplica', () async {
+      final (rig, core) = _rig();
+      core.replicaOpenAnswer = CoreResponse(
+        status: 409,
+        body: jsonEncode({
+          'success': false,
+          'data': {'code': 'not-a-replica'},
+          'messages': const <String>[],
+          'errors': ['This core holds no local copy.'],
+        }),
+      );
+      final session = await _open(rig);
+      addTearDown(session.close);
+
+      final opened = await session.openReplica('a2V5');
+
+      expect((opened as Failure).code, 'not-a-replica');
+    });
 
     test('GivenOpen_WhenClosed_ThenCoreShutDown', () async {
       final (rig, core) = _rig();

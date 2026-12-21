@@ -1002,6 +1002,51 @@ void main() {
       );
     });
 
+    test(
+      'GivenCopyHeld_WhenItsMarkerIsRewritten_ThenTheSameCoreIsKept',
+      () async {
+        // A refresh marks the copy's ending and clears it again: neither may
+        // shut down the core it is working in.
+        final container = ProviderContainer(
+          overrides: [
+            preferencesStoreProvider.overrideWithValue(
+              InMemoryPreferencesStore(),
+            ),
+            appConfigProvider.overrideWithValue(
+              const AppConfig(
+                apiBaseUrl: 'https://fortuna.example',
+                googleClientId: '',
+                transport: Transport.http,
+                databasePath: '',
+              ),
+            ),
+            coreLibraryProbeProvider.overrideWithValue(
+              const FixedCoreLibraryProbe(
+                CoreLibraryAvailability.available,
+                libraryPath: 'libfortuna_core.so',
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        const marker = LocalCopyMarker(
+          address: 'https://fortuna.example',
+          subject: 's1',
+        );
+        final instance = container.read(instanceConfigProvider.notifier);
+        await instance.useLocalCopy(marker);
+        final before = container.read(coreDispatcherProvider);
+        expect(before, isNotNull);
+
+        await instance.markLocalCopyEnding(LocalCopyEnding.refresh);
+        final marked = container.read(coreDispatcherProvider);
+        await instance.useLocalCopy(marker);
+
+        expect(marked, same(before));
+        expect(container.read(coreDispatcherProvider), same(before));
+      },
+    );
+
     test('Given an offline build with no FORTUNA_DB_PATH '
         'When the dispatcher is asked for '
         'Then the core is given fortuna.db beside the executable, not an '

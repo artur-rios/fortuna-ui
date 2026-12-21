@@ -534,8 +534,16 @@ class FakeReplica implements ReplicaRepository {
     return const Success(null);
   }
 
+  /// How each `end` asked to end the copy, in order.
+  final List<bool> ends = [];
+
   @override
-  Future<Result<void>> end({required bool keep}) async => const Success(null);
+  Future<Result<void>> end({required bool keep}) async {
+    if (!reachable) return _unreachable();
+    log.add('end keep:$keep');
+    ends.add(keep);
+    return const Success(null);
+  }
 }
 
 class FakeSyncServer implements SyncServerRepository {

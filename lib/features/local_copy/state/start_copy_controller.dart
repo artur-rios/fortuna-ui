@@ -1,0 +1,678 @@
+/// Keeping a copy of the user's data on this device (UC-55, FR-SY-02), and
+/// taking a fresh one when the server no longer serves the copy's cursor
+/// (contract section 4, *Taking a fresh copy*).
+///
+/// **Starting** a copy reaches the core through a short-lived
+/// [LocalCoreSession], as moving data does: the device holds no copy yet, so
+/// the core is not the app's. The device key is made and stored before the
+/// core is asked to start, and the copy's marker is written only once the
+/// core has finished restoring the server's archive. A start that fails
+/// leaves the core as it was (the core undoes it), so the device stays server
+/// only and the key is cleared (AF-02) — unless the start's end could not be
+/// learnt, when the key is kept: the copy may be there, and the next start
+/// opens it with that key before anything else (Review Focus 4).
+///
+/// **Refreshing** happens only with an empty outbox, in the app's own core:
+/// the server's archive is downloaded whole before the copy is ended, and
+/// started again with it and the same key.
+library;
+
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/config/instance_config.dart';
+import '../../../core/network/api_client.dart';
+import '../../../core/network/local_copy_access.dart';
+import '../../../core/result/result.dart';
+import '../../../core/session/session.dart';
+import '../../../core/session/session_controller.dart';
+import '../../../core/storage/device_key_store.dart';
+import '../../../core/storage/token_store.dart';
+import '../../../core/time/clock.dart';
+import '../../../core/web/storage_safety.dart';
+import '../../billing/data/data_import_repository.dart';
+import '../../billing/data/local_core_session.dart';
+import '../../billing/state/data_move_controller.dart';
+import '../../privacy/data/archive_saver.dart';
+import '../../privacy/data/personal_export_repository.dart';
+import '../data/replica_providers.dart';
+import '../domain/identifiers.dart';
+import 'device_mode.dart';
+import 'eligibility.dart';
+
+/// Where a start has got to, for its progress.
+enum StartStep {
+  checking("Checking this device's data…"),
+  savingDeviceData("Saving this device's data…"),
+  makingServerCopy('The server is making a copy of your data…'),
+  downloading('Downloading your data…'),
+  puttingOnDevice('Putting your data on this device…');
+
+  const StartStep(this.label);
+
+  final String label;
+}
+
+@immutable
+sealed class StartCopyState {
+  const StartCopyState();
+}
+
+/// Nothing started, or the last outcome dismissed.
+final class StartIdle extends StartCopyState {
+  const StartIdle();
+}
+
+/// The core holds this device's own account: its password is needed to
+/// erase it, and with [saveFirst], to save its data first (AF-01).
+final class StartNeedsPassword extends StartCopyState {
+  const StartNeedsPassword({required this.saveFirst, this.error});
+
+  final bool saveFirst;
+
+  /// The core's words for a wrong name or password.
+  final String? error;
+}
+
+/// On the web: the user confirms [fileName] is saved before this device's
+/// data is erased ([StartCopyController.confirmSaved]).
+final class StartConfirmSave extends StartCopyState {
+  const StartConfirmSave(this.fileName);
+
+  final String fileName;
+}
+
+/// Under way. On the web, [storagePersistent] is whether the browser keeps
+/// this site's storage, once it has answered (FR-SY-02).
+final class StartWorking extends StartCopyState {
+  const StartWorking(this.step, {this.storagePersistent});
+
+  final StartStep step;
+  final bool? storagePersistent;
+}
+
+/// The device keeps a complete copy.
+final class StartDone extends StartCopyState {
+  const StartDone();
+}
+
+/// The start stopped before anything changed: [reason] says why.
+final class StartNothingChanged extends StartCopyState {
+  const StartNothingChanged(this.reason);
+
+  final String reason;
+}
+
+/// The start failed; the device stays server only. A [failure] coded
+/// [importOutcomeUnknownCode] is a start whose end is not known.
+final class StartFailed extends StartCopyState {
+  const StartFailed(this.failure);
+
+  final Failure<Object?> failure;
+}
+
+const _notOffered =
+    'Keeping a copy on this device is not available for this account here.';
+
+const _alreadyKept = "This device already keeps a copy of someone's data.";
+
+const _accountChanged =
+    'Your account or server changed, so the copy was not taken. Nothing was '
+    'changed.';
+
+const _anotherAccountsCopy = Failure<Object?>(
+  message:
+      "This device already holds a copy of another account's data. Nothing "
+      'was changed.',
+  kind: FailureKind.conflict,
+);
+
+const _outboxNotEmpty = Failure<void>(
+  message: "This device's changes have not all reached the server yet.",
+  kind: FailureKind.conflict,
+  code: 'outbox-not-empty',
+);
+
+const _noCopyToRefresh = Failure<void>(
+  message: "This device's copy could not be opened.",
+  kind: FailureKind.conflict,
+);
+
+final startCopyControllerProvider =
+    NotifierProvider<StartCopyController, StartCopyState>(
+      StartCopyController.new,
+    );
+
+/// The account and instance a start began under.
+typedef _Origin = ({String address, String subject});
+
+class StartCopyController extends Notifier<StartCopyState> {
+  /// The core's session, open from the check until the start ends; kept
+  /// while the password is asked.
+  LocalCoreSession? _session;
+
+  _Origin? _origin;
+
+  /// What the start waits on: a web save confirmed.
+  Completer<bool>? _answer;
+
+  bool _busy = false;
+
+  /// The browser's answer about keeping this site's storage, once given.
+  bool? _storagePersistent;
+
+  Future<Result<void>>? _refreshing;
+
+  @override
+  StartCopyState build() {
+    ref.onDispose(() {
+      _reply(false);
+      unawaited(_closeSession());
+    });
+    return const StartIdle();
+  }
+
+  /// UC-55: keeps a copy of the account's data on this device.
+  Future<void> start() async {
+    if (_busy || state is StartNeedsPassword || state is StartConfirmSave) {
+      return;
+    }
+    // FR-SY-02: asked within the user's gesture, before anything is awaited.
+    final storage = ref.read(isWebProvider)
+        ? ref.read(persistentStorageRequestProvider).request()
+        : null;
+    _busy = true;
+    _storagePersistent = null;
+    try {
+      _working(StartStep.checking);
+      if (storage != null) unawaited(storage.then(_storageAnswered));
+      await _check();
+    } finally {
+      _busy = false;
+      if (!ref.mounted || state is! StartNeedsPassword) await _closeSession();
+    }
+  }
+
+  /// The password of this device's own account: its data is saved first
+  /// when not settled (AF-01), then the account is erased and the copy taken.
+  Future<void> submitPassword({
+    required String name,
+    required String password,
+  }) async {
+    final asked = state;
+    final session = _session;
+    final origin = _origin;
+    if (_busy || asked is! StartNeedsPassword) return;
+    if (session == null || origin == null) {
+      _set(const StartIdle());
+      return;
+    }
+    _busy = true;
+    try {
+      if (!_unchanged(origin)) {
+        _set(const StartNothingChanged(_accountChanged));
+        return;
+      }
+      _working(StartStep.checking);
+      final unlocked = await session.unlock(name: name, password: password);
+      if (unlocked case Failure(:final message, :final kind, :final code)) {
+        _set(
+          kind == FailureKind.unauthenticated ||
+                  kind == FailureKind.invalidInput
+              ? StartNeedsPassword(saveFirst: asked.saveFirst, error: message)
+              : StartFailed(Failure(message: message, kind: kind, code: code)),
+        );
+        return;
+      }
+
+      if (asked.saveFirst) {
+        _working(StartStep.savingDeviceData);
+        final exported = await session.exportArchive();
+        final PersonalArchive archive;
+        switch (exported) {
+          case Failure():
+            _set(StartFailed(_widened(exported)));
+            return;
+          case Success(:final value):
+            archive = value;
+        }
+        if (!await _saved(archive)) return;
+        if (!_unchanged(origin)) {
+          _set(const StartNothingChanged(_accountChanged));
+          return;
+        }
+        await settleLocalDataFor(
+          ref.read(preferencesStoreProvider),
+          origin.address,
+          origin.subject,
+        );
+        if (ref.mounted) ref.invalidate(localDataDecisionProvider);
+      }
+
+      final erased = await session.eraseLocalAccount();
+      if (erased case Failure()) {
+        _set(StartFailed(_widened(erased)));
+        return;
+      }
+      await _take(session, origin);
+    } finally {
+      _busy = false;
+      _reply(false);
+      if (!ref.mounted || state is! StartNeedsPassword) await _closeSession();
+    }
+  }
+
+  /// On the web: the user has this device's archive in hand.
+  void confirmSaved() {
+    if (state is StartConfirmSave) _reply(true);
+  }
+
+  /// On the web: the archive was not saved; nothing changes.
+  void declineSaved() {
+    if (state is StartConfirmSave) _reply(false);
+  }
+
+  /// Leaves a question (declining it) or an outcome.
+  void cancel() {
+    if (_answer != null) {
+      _reply(false);
+      return;
+    }
+    if (_busy) return;
+    unawaited(_closeSession());
+    _origin = null;
+    state = const StartIdle();
+  }
+
+  /// UC-60 AF-05: on a device that chose to keep a copy and holds none, the
+  /// copy is taken for the account signed in, when it is eligible and the
+  /// core is empty. A core holding data is left to the user.
+  Future<void> startIfChosen() async {
+    if (_busy || state is! StartIdle) return;
+    final session = ref.read(sessionProvider);
+    if (session is! SignedIn || session.mode == AppMode.local) return;
+    if (await ref.read(deviceModeProvider.future) != DeviceMode.keepCopy) {
+      return;
+    }
+    if (!ref.mounted || ref.read(instanceConfigProvider).localCopy != null) {
+      return;
+    }
+    if (!await _eligible()) return;
+    if (!ref.mounted) return;
+
+    final opened = await ref.read(localCoreSessionOpenerProvider)();
+    final LocalCoreSession core;
+    switch (opened) {
+      case Failure():
+        return;
+      case Success(:final value):
+        core = value;
+    }
+    final Result<bool> exists;
+    try {
+      exists = await core.localAccountExists();
+    } finally {
+      await core.close();
+    }
+    if (exists case Success(value: false)) {
+      if (ref.mounted && state is StartIdle) await start();
+    }
+  }
+
+  /// Takes a fresh copy, for a cursor the server no longer serves (contract
+  /// section 4). Only with an empty outbox: otherwise it answers
+  /// `outbox-not-empty` and touches nothing.
+  ///
+  /// After the copy is ended, a fresh start that fails leaves the device
+  /// without a copy: the marker keeps `ending: refresh`, and the answer says
+  /// so.
+  Future<Result<void>> refresh() {
+    final running = _refreshing;
+    if (running != null) return running;
+    late final Future<Result<void>> started;
+    started = _refresh().whenComplete(() {
+      if (identical(_refreshing, started)) _refreshing = null;
+    });
+    return _refreshing = started;
+  }
+
+  // ---------------------------------------------------------------------
+
+  /// Steps 2 to 5: eligibility, a key left by an earlier start, the core's
+  /// own account.
+  Future<void> _check() async {
+    if (!await _eligible()) {
+      _set(const StartNothingChanged(_notOffered));
+      return;
+    }
+    if (!ref.mounted) return;
+    final origin = _currentOrigin();
+    if (origin == null) {
+      _set(const StartNothingChanged(_notOffered));
+      return;
+    }
+    if (ref.read(instanceConfigProvider).localCopy != null) {
+      _set(const StartNothingChanged(_alreadyKept));
+      return;
+    }
+
+    final opened = await ref.read(localCoreSessionOpenerProvider)();
+    final LocalCoreSession session;
+    switch (opened) {
+      case Failure():
+        _set(StartFailed(_widened(opened)));
+        return;
+      case Success(:final value):
+        session = value;
+    }
+    _session = session;
+    _origin = origin;
+    if (!ref.mounted) return;
+
+    // Review Focus 4: a key without a marker is a start that did not finish
+    // here — or one that finished just before its marker was written. The
+    // core tells which.
+    final keys = ref.read(deviceKeyStoreProvider);
+    final leftover = await keys.read();
+    if (leftover != null && leftover.isNotEmpty) {
+      switch (await session.openReplica(leftover)) {
+        case Success(:final value):
+          if (value.serverAddress != origin.address ||
+              value.subject != origin.subject) {
+            _set(const StartFailed(_anotherAccountsCopy));
+            return;
+          }
+          await _closeSession();
+          await _finish(origin);
+          return;
+        case Failure(code: notAReplicaCode):
+          await keys.clear();
+        case final Failure<Object?> failure:
+          _set(StartFailed(failure));
+          return;
+      }
+    }
+
+    final exists = await session.localAccountExists();
+    switch (exists) {
+      case Failure():
+        _set(StartFailed(_widened(exists)));
+        return;
+      case Success(value: true):
+        if (!ref.mounted) return;
+        final settled = await localDataSettledSubjects(
+          ref.read(preferencesStoreProvider),
+          origin.address,
+        );
+        _set(StartNeedsPassword(saveFirst: !settled.contains(origin.subject)));
+        return;
+      case Success():
+        await _take(session, origin);
+    }
+  }
+
+  /// Steps 6 to 11: the key, the server's archive, the core's start, the
+  /// marker and the device's choice. Any failure after the key is written
+  /// clears it, except a start whose end is unknown.
+  Future<void> _take(LocalCoreSession session, _Origin origin) async {
+    if (!ref.mounted) return;
+    final keys = ref.read(deviceKeyStoreProvider);
+    final key = newDeviceKey();
+    await keys.write(key);
+
+    _working(StartStep.makingServerCopy);
+    if (!ref.mounted) return keys.clear();
+    final downloaded = await downloadServerArchive(
+      ref,
+      // Explicitly the server's: never the core's archive.
+      exports: HttpPersonalExportRepository.fromDio(
+        ref.read(serverDioProvider),
+      ),
+      onReady: () => _working(StartStep.downloading),
+    );
+    final PersonalArchive archive;
+    switch (downloaded) {
+      case Failure():
+        await keys.clear();
+        _set(StartFailed(_widened(downloaded)));
+        return;
+      case Success(:final value):
+        archive = value;
+    }
+    if (!_unchanged(origin)) {
+      await keys.clear();
+      _set(const StartNothingChanged(_accountChanged));
+      return;
+    }
+
+    _working(StartStep.puttingOnDevice);
+    final started = await session.startReplica(
+      serverAddress: origin.address,
+      subject: origin.subject,
+      deviceKey: key,
+      archive: archive,
+    );
+    await _closeSession();
+    if (started case Failure(:final code)) {
+      // A refused or failed start left the core as it was. One whose end is
+      // unknown may have made the copy: its key opens it next time.
+      if (code != importOutcomeUnknownCode) await keys.clear();
+      _set(StartFailed(_widened(started)));
+      return;
+    }
+    await _finish(origin);
+  }
+
+  /// The copy is complete: its marker, then the device's choice.
+  Future<void> _finish(_Origin origin) async {
+    if (!ref.mounted) return;
+    final instance = ref.read(instanceConfigProvider.notifier);
+    final mode = ref.read(deviceModeProvider.notifier);
+    await instance.useLocalCopy(
+      LocalCopyMarker(address: origin.address, subject: origin.subject),
+    );
+    await mode.choose(DeviceMode.keepCopy);
+    _set(const StartDone());
+  }
+
+  Future<Result<void>> _refresh() async {
+    final instance = ref.read(instanceConfigProvider);
+    final marker = instance.localCopy;
+    if (!instance.holdsLocalCopy || marker == null) return _noCopyToRefresh;
+    final replica = ref.read(replicaRepositoryProvider);
+    final access = ref.read(localCopyAccessProvider.notifier);
+    final markers = ref.read(instanceConfigProvider.notifier);
+    final keys = ref.read(deviceKeyStoreProvider);
+    final wait = ref.read(dataMoveWaitProvider);
+    final dispatcher = ref.read(coreDispatcherProvider);
+    final exports = HttpPersonalExportRepository.fromDio(
+      ref.read(serverDioProvider),
+    );
+
+    // 1. Only with nothing left to send.
+    final before = await replica.state();
+    switch (before) {
+      case Failure():
+        return _widened(before);
+      case Success(:final value) when value.pending != 0:
+        return _outboxNotEmpty;
+      case Success():
+    }
+
+    // 2. The server's archive, whole, before anything is ended.
+    if (!ref.mounted) return _noCopyToRefresh;
+    final downloaded = await downloadServerArchive(ref, exports: exports);
+    final PersonalArchive archive;
+    switch (downloaded) {
+      case Failure():
+        return _widened(downloaded);
+      case Success(:final value):
+        archive = value;
+    }
+
+    // 3. A write made meanwhile keeps the copy.
+    final again = await replica.state();
+    switch (again) {
+      case Failure():
+        return _widened(again);
+      case Success(:final value) when value.pending != 0:
+        return _outboxNotEmpty;
+      case Success():
+    }
+    final key = await keys.read();
+    if (key == null || key.isEmpty || dispatcher == null) {
+      return _noCopyToRefresh;
+    }
+
+    // 4. Marked first, so an end interrupted here is known later.
+    await markers.markLocalCopyEnding(LocalCopyEnding.refresh);
+    access.beginRefresh();
+    final ended = await replica.end(keep: false);
+    if (ended case Failure()) {
+      // Ending is one transaction in the core: the copy is as it was.
+      await access.endRefresh();
+      await _clearEnding(markers, marker);
+      return _widened(ended);
+    }
+
+    // 5. Started again in the app's own core, with the same key: not through
+    // the copy's session, which ended with it.
+    final tokens = InMemoryTokenStore();
+    final coreDio = ApiClientFactory(
+      baseUrl: 'core://fortuna/',
+      tokenStore: tokens,
+      offlineDispatcher: dispatcher,
+    ).create();
+    final Result<ImportOutcome> started;
+    try {
+      started = await startCoreReplica(
+        coreDio,
+        tokens,
+        wait,
+        serverAddress: marker.address,
+        subject: marker.subject,
+        deviceKey: key,
+        archive: archive,
+      );
+    } finally {
+      await tokens.clear();
+      coreDio.close(force: true);
+    }
+
+    // 6. Opened again, whatever came of it.
+    await access.endRefresh();
+    switch (started) {
+      case Failure(:final message, :final kind, :final code):
+        return Failure(
+          message:
+              "This device's copy was cleared to take a fresh one, and the "
+              'fresh copy could not be made. Your data is safe on the '
+              'server. $message',
+          kind: kind,
+          code: code,
+        );
+      case Success():
+    }
+    final opened =
+        ref.mounted && ref.read(localCopyAccessProvider) is CopyAccessOpen;
+    if (!opened) return _noCopyToRefresh;
+    await _clearEnding(markers, marker);
+    return const Success(null);
+  }
+
+  /// Rewrites the marker as it was before the refresh.
+  Future<void> _clearEnding(
+    InstanceConfigController markers,
+    LocalCopyMarker marker,
+  ) => markers.useLocalCopy(
+    LocalCopyMarker(address: marker.address, subject: marker.subject),
+  );
+
+  Future<bool> _eligible() async {
+    try {
+      return await ref.refresh(localCopyEligibilityProvider.future);
+    } on Object {
+      return false;
+    }
+  }
+
+  /// Saves this device's [archive] where the user chooses; on the web the
+  /// user then confirms it. Answers whether it is saved; when not, the state
+  /// is [StartNothingChanged].
+  Future<bool> _saved(PersonalArchive archive) async {
+    final day = ref.now().toUtc().toIso8601String().substring(0, 10);
+    final fileName = 'fortuna-this-device-data-$day.zip';
+    final saved = await ref
+        .read(archiveSaverProvider)
+        .save(
+          PersonalArchive(
+            bytes: archive.bytes,
+            fileName: fileName,
+            contentType: archive.contentType,
+          ),
+        );
+    if (saved case Failure(:final message)) {
+      _set(StartNothingChanged(message));
+      return false;
+    }
+    if (ref.mounted && ref.read(archiveSaveUnconfirmedProvider)) {
+      if (!await _ask(StartConfirmSave(fileName))) {
+        _set(StartNothingChanged('$fileName was not saved.'));
+        return false;
+      }
+    }
+    return true;
+  }
+
+  _Origin? _currentOrigin() => switch (ref.read(sessionProvider)) {
+    SignedIn(:final mode, :final subjectReference) when mode != AppMode.local =>
+      (
+        address: ref.read(instanceConfigProvider).address,
+        subject: subjectReference,
+      ),
+    _ => null,
+  };
+
+  bool _unchanged(_Origin origin) => ref.mounted && _currentOrigin() == origin;
+
+  void _storageAnswered(bool persistent) {
+    _storagePersistent = persistent;
+    final current = ref.mounted ? state : null;
+    if (current is StartWorking) _working(current.step);
+  }
+
+  void _working(StartStep step) =>
+      _set(StartWorking(step, storagePersistent: _storagePersistent));
+
+  Future<bool> _ask(StartCopyState question) {
+    final answer = Completer<bool>();
+    _answer = answer;
+    _set(question);
+    return answer.future;
+  }
+
+  void _reply(bool yes) {
+    final answer = _answer;
+    _answer = null;
+    if (answer != null && !answer.isCompleted) answer.complete(yes);
+  }
+
+  Future<void> _closeSession() async {
+    final session = _session;
+    _session = null;
+    await session?.close();
+  }
+
+  void _set(StartCopyState next) {
+    if (ref.mounted) state = next;
+  }
+
+  static Failure<T> _widened<T>(Failure<Object?> failure) => Failure<T>(
+    message: failure.message,
+    kind: failure.kind,
+    code: failure.code,
+    details: failure.details,
+  );
+}

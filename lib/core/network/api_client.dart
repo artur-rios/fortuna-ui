@@ -339,13 +339,20 @@ final databasePathResolverProvider = Provider<String Function(String)>(
 /// `null` on every other transport, which is what makes the offline branch in
 /// [dioProvider] a single question rather than a mode flag threaded everywhere.
 final coreDispatcherProvider = Provider<CoreDispatcher?>((ref) {
-  final instance = ref.watch(instanceConfigProvider);
+  // Only what decides whether there is a core: a rewrite of the copy's
+  // marker (its ending, marked and cleared around a refresh) must not shut
+  // down the core the copy is working in.
+  final (:mode, :holdsLocalCopy) = ref.watch(
+    instanceConfigProvider.select(
+      (instance) =>
+          (mode: instance.mode, holdsLocalCopy: instance.holdsLocalCopy),
+    ),
+  );
   // A device that holds a local copy opens the same core, for the copy
   // (FR-SY-15): unless another tab holds it, when this one works on the
   // server only.
-  final holdsCopy =
-      instance.holdsLocalCopy && !ref.watch(copyHeldElsewhereProvider);
-  if (instance.mode != AppMode.local && !holdsCopy) return null;
+  final holdsCopy = holdsLocalCopy && !ref.watch(copyHeldElsewhereProvider);
+  if (mode != AppMode.local && !holdsCopy) return null;
 
   final path = ref.watch(coreLibraryProbeProvider).libraryPath;
   if (path == null) return null;

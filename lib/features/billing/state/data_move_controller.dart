@@ -525,6 +525,62 @@ Future<void> forgetPendingDataImport(
   await store.write(PreferenceKey.pendingDataImport, jsonEncode(all));
 }
 
+/// The server's archive, as Privacy's export makes it (UC-43's flow), read
+/// for at most [serverExportTimeout].
+///
+/// Through [exports] when given, else the app's own export repository. A
+/// local copy passes the server's ([serverDioProvider]): in a copy the
+/// app's own one reaches the core, whose archive is no server's.
+/// [onReady] is told once the archive is made, before it is downloaded.
+Future<Result<PersonalArchive>> downloadServerArchive(
+  Ref ref, {
+  PersonalExportRepository? exports,
+  void Function()? onReady,
+}) async {
+  final PersonalExportRepository from =
+      exports ?? ref.read(personalExportRepositoryProvider);
+  final wait = ref.read(dataMoveWaitProvider);
+  final requested = await from.request();
+  if (requested case Failure(:final message, :final kind)) {
+    return Failure(message: message, kind: kind);
+  }
+  var job = requested.valueOrNull!;
+  var waited = Duration.zero;
+  while (!job.status.isFinished) {
+    if (job.status == PersonalExportStatus.unknown) {
+      return const Failure(
+        message:
+            'The server reported its archive in a state this app does '
+            'not know.',
+        kind: FailureKind.serverError,
+      );
+    }
+    if (waited >= serverExportTimeout) {
+      return const Failure(
+        message:
+            'The server took too long to make the archive. Nothing was '
+            'changed; try again.',
+        kind: FailureKind.unreachable,
+      );
+    }
+    await wait(_serverExportPollInterval);
+    waited += _serverExportPollInterval;
+    final read = await from.read(job.jobId);
+    if (read case Failure(:final message, :final kind)) {
+      return Failure(message: message, kind: kind);
+    }
+    job = read.valueOrNull!;
+  }
+  if (job.status == PersonalExportStatus.failed) {
+    return Failure(
+      message: job.failureReason ?? 'The server could not make the archive.',
+      kind: FailureKind.serverError,
+    );
+  }
+  onReady?.call();
+  return from.download(job);
+}
+
 /// The account and instance a move began under.
 typedef _Origin = ({String subject, AppMode mode, String address});
 
@@ -1316,58 +1372,13 @@ class DataMoveController extends Notifier<DataMoveState> {
   /// The server's archive, held to be handed on once; when it cannot be had,
   /// `null` and the state says why.
   Future<_Bytes?> _serverBytes(DataMoveKind kind) async {
-    switch (await _downloadServerArchive()) {
+    switch (await downloadServerArchive(ref)) {
       case Failure(:final message):
         _set(DataMoveFailed(kind, message));
         return null;
       case Success(:final value):
         return _Bytes(value.bytes);
     }
-  }
-
-  /// The server's archive, as Privacy's export makes it (UC-43's flow), read
-  /// for at most [serverExportTimeout].
-  Future<Result<PersonalArchive>> _downloadServerArchive() async {
-    final exports = ref.read(personalExportRepositoryProvider);
-    final wait = ref.read(dataMoveWaitProvider);
-    final requested = await exports.request();
-    if (requested case Failure(:final message, :final kind)) {
-      return Failure(message: message, kind: kind);
-    }
-    var job = requested.valueOrNull!;
-    var waited = Duration.zero;
-    while (!job.status.isFinished) {
-      if (job.status == PersonalExportStatus.unknown) {
-        return const Failure(
-          message:
-              'The server reported its archive in a state this app does '
-              'not know.',
-          kind: FailureKind.serverError,
-        );
-      }
-      if (waited >= serverExportTimeout) {
-        return const Failure(
-          message:
-              'The server took too long to make the archive. Nothing was '
-              'changed; try again.',
-          kind: FailureKind.unreachable,
-        );
-      }
-      await wait(_serverExportPollInterval);
-      waited += _serverExportPollInterval;
-      final read = await exports.read(job.jobId);
-      if (read case Failure(:final message, :final kind)) {
-        return Failure(message: message, kind: kind);
-      }
-      job = read.valueOrNull!;
-    }
-    if (job.status == PersonalExportStatus.failed) {
-      return Failure(
-        message: job.failureReason ?? 'The server could not make the archive.',
-        kind: FailureKind.serverError,
-      );
-    }
-    return exports.download(job);
   }
 
   /// Saves [archive] where the user chooses, named for whose data it is; on
