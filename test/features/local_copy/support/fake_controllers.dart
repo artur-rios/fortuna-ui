@@ -182,6 +182,26 @@ class FakeKeepCopy extends KeepCopyController {
   }) async => calls.add('renewCodes:$name:$secret');
 
   @override
+  void useRecoveryCode() => calls.add('useRecoveryCode');
+
+  @override
+  void useSecret() => calls.add('useSecret');
+
+  @override
+  void askContinueWithoutCodes() => calls.add('askContinueWithoutCodes');
+
+  @override
+  Future<void> continueWithoutCodes() async =>
+      calls.add('continueWithoutCodes');
+
+  @override
+  Future<void> recoverWithCode({
+    required String name,
+    required String recoveryCode,
+    required String newSecret,
+  }) async => calls.add('recover:$name:$recoveryCode:$newSecret');
+
+  @override
   Future<void> confirmCodes() async => calls.add('confirmCodes');
 
   @override

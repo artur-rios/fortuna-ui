@@ -346,3 +346,42 @@ const accountSecretLabel = 'Secret';
 const enterAccountName = 'Enter a name for this account.';
 const enterAccountSecret = 'Enter a secret for this account.';
 const createAccountLabel = 'Create account';
+
+// ---------------------------------------------------------------------------
+// Text the fixed copy has none for (Task 15, fix round 2), listed for the
+// owner's review.
+
+/// A66: the ways out of the codes never confirmed.
+const useRecoveryCodeLabel = 'Use a recovery code';
+const continueWithoutCodesLabel = 'Continue without new codes';
+const useSecretLabel = 'Use the secret instead';
+const backLabel = 'Back';
+
+/// A66: recovering the local account with a code saved, as UC-08 does.
+const keepCopyRecoverExplained =
+    "Enter the account's name, one of the recovery codes you saved, and a "
+    'new secret.';
+const recoveryCodeLabel = 'Recovery code';
+const newSecretLabel = 'New secret';
+const recoverLabel = 'Recover';
+
+/// UC-08's words for its form's checks.
+const enterTheAccountName = 'Enter the account name.';
+const enterRecoveryCode = 'Enter one of your recovery codes.';
+const chooseNewSecret = 'Choose a new secret.';
+
+/// A66: what continuing without new codes means, said before it is done.
+const keepCopyWithoutCodesWarning =
+    "This account's recovery codes were not confirmed. If you forget its "
+    "secret and have no saved codes, the data on this device can't be "
+    'recovered.';
+
+/// The end of the keep could not be told: the next start finds out.
+const keepCopyEndUnknown =
+    "Fortuna could not tell whether this device's copy was ended. It finds "
+    'out the next time it starts.';
+
+/// The end of an erase could not be told: the next start finishes it.
+const eraseOutcomeUnknown =
+    "Fortuna could not tell whether this device's copy was erased. It "
+    'finishes the next time it starts.';

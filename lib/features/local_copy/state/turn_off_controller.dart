@@ -165,7 +165,7 @@ class TurnOffController extends Notifier<TurnOffState> {
   /// A64: the device's choice is server only before the erase starts, so a
   /// turn-off interrupted is finished at the next start without a fresh copy
   /// taken against it. Whatever stops the erase before the copy is ended
-  /// gives the choice back.
+  /// gives the choice back; an end not known to have run keeps it.
   Future<TurnOffState> _eraseIfAllSent() async {
     final mode = ref.read(deviceModeProvider.notifier);
     var endedInCore = false;
@@ -204,6 +204,11 @@ class TurnOffController extends Notifier<TurnOffState> {
     } on Object {
       await chooseKeepAgain();
       rethrow;
+    }
+    // Not known whether the copy ended: the next start finishes the erase,
+    // and server only stays chosen meanwhile.
+    if (erased case Failure(:final code) when code == eraseOutcomeUnknownCode) {
+      endedInCore = true;
     }
     await chooseKeepAgain();
     return kept ??

@@ -70,6 +70,9 @@ class _Core implements CoreDispatcher {
   String? name;
   String? secret;
 
+  /// The recovery codes the account holds unspent.
+  List<String> codes = [];
+
   /// What the next creations answer, in order; created otherwise.
   final createAnswers = <CoreResponse>[];
 
@@ -149,6 +152,30 @@ class _Core implements CoreDispatcher {
             'recoveryCodes': ['cccc-3333', 'dddd-4444'],
           }),
         );
+      case 'fortuna_api_local_accounts_recover_post':
+        log.add('recover');
+        final body =
+            (jsonDecode(requestJson) as Map<String, Object?>)['body']
+                as Map<String, Object?>;
+        if (!accountExists ||
+            body['name'] != name ||
+            !codes.remove(body['recoveryCode'])) {
+          return CoreResponse(
+            status: 401,
+            body: _envelope(
+              null,
+              errors: ['The recovery code or account name is invalid.'],
+            ),
+          );
+        }
+        secret = body['newSecret'] as String?;
+        return CoreResponse(
+          status: 200,
+          body: _envelope({
+            'token': 'core-session',
+            'remainingRecoveryCodes': codes.length,
+          }),
+        );
       case 'fortuna_api_local_accounts_post':
         log.add('create');
         creations.add(jsonDecode(requestJson) as Map<String, Object?>);
@@ -159,6 +186,7 @@ class _Core implements CoreDispatcher {
                 as Map<String, Object?>;
         name = made['displayName'] as String?;
         secret = made['secret'] as String?;
+        codes = ['aaaa-1111', 'bbbb-2222'];
         return CoreResponse(
           status: 201,
           body: _envelope({
@@ -250,6 +278,10 @@ class _Replica extends FakeReplica {
       holdState = null;
       await held.future;
     }
+    if (!stateReadable) {
+      onState?.call(stateCalls);
+      return failure<ReplicaState>(FailureKind.unreachable);
+    }
     // The core holds no copy once it ended (contract section 4).
     final answer = core.replica
         ? await super.state()
@@ -262,10 +294,17 @@ class _Replica extends FakeReplica {
   bool throwAfterEnding = false;
   bool throwBeforeEnding = false;
 
+  /// Whether `state` can be read: a core that stopped can't say.
+  bool stateReadable = true;
+
+  /// The next `end` that throws leaves `state` unreadable as well.
+  bool unreadableAfterThrow = false;
+
   @override
   Future<Result<void>> end({required bool keep}) async {
     if (throwBeforeEnding) {
       throwBeforeEnding = false;
+      if (unreadableAfterThrow) stateReadable = false;
       throw StateError('the core stopped');
     }
     final answer = await super.end(keep: keep);
@@ -485,6 +524,23 @@ class _Rig {
     for (final line in log)
       if (lines.contains(line)) line,
   ];
+}
+
+/// A device whose app stopped while the new local account's codes were
+/// shown, started again: the account is made, its codes never confirmed.
+Future<_Rig> _restartedWhileCodesShown() async {
+  final device = _Device();
+  final first = _Rig(device);
+  await first.holdCopy();
+  await first.keepUpToCodes();
+  first.container.dispose();
+  final rig = _Rig(device);
+  await rig.restore();
+  await rig.access.open();
+  await rig.resolver.resolve();
+  expect(rig.state, const KeepCopyNeedsSecret());
+  rig.log.clear();
+  return rig;
 }
 
 void main() {
@@ -817,6 +873,102 @@ void main() {
       expect(rig.state, isA<KeepCopyCodesShown>());
     });
 
+    test('GivenNeedsSecret_WhenRecoveredWithCode_ThenNewCodesShownOnceThen'
+        'Finished (UC-61, A66)', () async {
+      final rig = await _restartedWhileCodesShown();
+
+      rig.controller.useRecoveryCode();
+      expect(rig.state, const KeepCopyNeedsRecovery());
+
+      await rig.controller.recoverWithCode(
+        name: 'Ana',
+        recoveryCode: 'nope',
+        newSecret: 'n3w',
+      );
+      expect(
+        rig.state,
+        const KeepCopyNeedsRecovery(
+          reason: 'The recovery code or account name is invalid.',
+        ),
+        reason: "the core's words, and the form again",
+      );
+
+      await rig.controller.recoverWithCode(
+        name: 'Ana',
+        recoveryCode: 'bbbb-2222',
+        newSecret: 'n3w',
+      );
+
+      expect(rig.state, isA<KeepCopyCodesShown>());
+      expect((rig.state as KeepCopyCodesShown).account.recoveryCodes, [
+        'cccc-3333',
+        'dddd-4444',
+      ]);
+      expect(rig.only({'recover', 'regenerate'}), [
+        'recover',
+        'recover',
+        'regenerate',
+      ], reason: 'regenerated with the new secret, in the recovered session');
+
+      await rig.controller.confirmCodes();
+
+      expect(rig.state, const KeepCopyDone());
+      expect(rig.localSignIn.signIns, ['Ana:n3w']);
+      expect(rig.instance.mode, AppMode.local);
+      expect(rig.instance.localCopy, isNull);
+    });
+
+    test('GivenNeedsSecret_WhenContinuedWithoutNewCodes_ThenWarnedThenLocal'
+        'SignIn (UC-61, A66)', () async {
+      final rig = await _restartedWhileCodesShown();
+
+      rig.controller.askContinueWithoutCodes();
+      expect(rig.state, const KeepCopyConfirmWithoutCodes());
+      expect(rig.instance.localCopy?.ending, LocalCopyEnding.keep);
+
+      rig.controller.useSecret();
+      expect(rig.state, const KeepCopyNeedsSecret(), reason: 'Back');
+
+      rig.controller.askContinueWithoutCodes();
+      await rig.controller.continueWithoutCodes();
+
+      expect(rig.state, const KeepCopyDone(message: keepCopySignInText));
+      expect(rig.instance.mode, AppMode.local);
+      expect(rig.instance.localCopy, isNull);
+      expect(rig.container.read(sessionProvider), isA<SignedOut>());
+      expect(rig.log, isNot(contains('regenerate')));
+      expect(rig.log, isNot(contains('recover')));
+    });
+
+    test('GivenSecretForgotten_WhenAnyChoiceShown_ThenLocalModeAlways'
+        'Reachable (UC-61, A66)', () async {
+      // From the secret's form, after a wrong secret, and from the code's
+      // form after a wrong code: the way out is always there.
+      for (final from in ['secret', 'wrongSecret', 'wrongCode']) {
+        final rig = await _restartedWhileCodesShown();
+        switch (from) {
+          case 'wrongSecret':
+            await rig.controller.renewCodes(name: 'Ana', secret: 'forgot');
+            expect(rig.state, isA<KeepCopyNeedsSecret>());
+          case 'wrongCode':
+            rig.controller.useRecoveryCode();
+            await rig.controller.recoverWithCode(
+              name: 'Ana',
+              recoveryCode: 'lost',
+              newSecret: 'n3w',
+            );
+            expect(rig.state, isA<KeepCopyNeedsRecovery>());
+        }
+
+        rig.controller.askContinueWithoutCodes();
+        await rig.controller.continueWithoutCodes();
+
+        expect(rig.instance.mode, AppMode.local, reason: from);
+        expect(rig.instance.localCopy, isNull, reason: from);
+        expect(rig.state, const KeepCopyDone(message: keepCopySignInText));
+      }
+    });
+
     test('GivenRestartAfterCodesConfirmed_WhenStarted_ThenFinishedWithout'
         'NewCodes (UC-61, A63)', () async {
       final device = _Device();
@@ -960,6 +1112,37 @@ void main() {
         expect(rig.device.core.creations, isEmpty);
       },
     );
+
+    test('GivenEndUnclearAndStateUnreadable_WhenKept_ThenEndingKeepKept'
+        'ForTheNextStart (UC-61)', () async {
+      final device = _Device();
+      final rig = _Rig(device);
+      await rig.holdCopy();
+      await rig.controller.begin();
+      rig.replica
+        ..throwBeforeEnding = true
+        ..unreadableAfterThrow = true;
+
+      await rig.controller.keep(name: 'Ana', secret: 's3cret');
+
+      expect(rig.state, isA<KeepCopyFailed>());
+      expect((rig.state as KeepCopyFailed).failure.message, keepCopyEndUnknown);
+      expect(
+        rig.instance.localCopy?.ending,
+        LocalCopyEnding.keep,
+        reason: 'not known whether the end ran: the next start tells',
+      );
+      expect(device.core.creations, isEmpty);
+      rig.container.dispose();
+
+      // The end never ran: the next start finds the copy open and clears
+      // the ending (A55).
+      final next = _Rig(device);
+      await next.restore();
+      await next.access.open();
+      await next.resolver.resolve();
+      expect(next.instance.localCopy, _marker);
+    });
 
     test('GivenSubscribedAgain_WhenAdmitted_ThenSyncResumesAndCopyKept '
         '(AF-01)', () async {

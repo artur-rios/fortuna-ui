@@ -143,6 +143,59 @@ void main() {
       expect(keep.calls, ['renewCodes:Ana:s3cret']);
     });
 
+    testWidgets('GivenNeedsSecret_WhenShown_ThenThreeWaysOut (UC-61, A66)', (
+      tester,
+    ) async {
+      final keep = await _pump(tester, const KeepCopyNeedsSecret());
+
+      expect(_key('localCopy.keep.confirm'), findsOneWidget);
+      expect(_key('localCopy.keep.useCode'), findsOneWidget);
+      expect(_key('localCopy.keep.withoutCodes'), findsOneWidget);
+
+      await tester.tap(_key('localCopy.keep.useCode'));
+      await tester.tap(_key('localCopy.keep.withoutCodes'));
+      await tester.pump();
+
+      expect(keep.calls, ['useRecoveryCode', 'askContinueWithoutCodes']);
+    });
+
+    testWidgets('GivenNeedsRecovery_WhenSubmitted_ThenRecoveredWithNameCode'
+        'AndNewSecret (UC-61, A66)', (tester) async {
+      final keep = await _pump(
+        tester,
+        const KeepCopyNeedsRecovery(reason: 'The code is spent.'),
+      );
+
+      expect(find.text(keepCopyRecoverExplained), findsOneWidget);
+      expect(find.text('The code is spent.'), findsOneWidget);
+      await tester.enterText(_key('localCopy.keep.name'), 'Ana');
+      await tester.enterText(_key('localCopy.keep.code'), 'bbbb-2222');
+      await tester.enterText(_key('localCopy.keep.secret'), 'n3w');
+      await tester.tap(_key('localCopy.keep.confirm'));
+      await tester.pump();
+      await tester.tap(_key('localCopy.keep.useSecret'));
+      await tester.tap(_key('localCopy.keep.withoutCodes'));
+      await tester.pump();
+
+      expect(keep.calls, [
+        'recover:Ana:bbbb-2222:n3w',
+        'useSecret',
+        'askContinueWithoutCodes',
+      ]);
+    });
+
+    testWidgets('GivenConfirmWithoutCodes_WhenShown_ThenWarnedPlainlyAnd'
+        'Continue (UC-61, A66)', (tester) async {
+      final keep = await _pump(tester, const KeepCopyConfirmWithoutCodes());
+
+      expect(find.text(keepCopyWithoutCodesWarning), findsOneWidget);
+      await tester.tap(_key('localCopy.keep.back'));
+      await tester.tap(_key('localCopy.keep.continueWithout'));
+      await tester.pump();
+
+      expect(keep.calls, ['useSecret', 'continueWithoutCodes']);
+    });
+
     testWidgets('GivenCodesShown_WhenKeptAndContinued_ThenCodesConfirmed '
         '(UC-61 steps 4-5)', (tester) async {
       final keep = await _pump(

@@ -20,6 +20,7 @@ import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
 import 'package:fortuna_ui/features/local_copy/data/replica_providers.dart';
 import 'package:fortuna_ui/features/local_copy/data/sync_server_repository.dart';
+import 'package:fortuna_ui/features/local_copy/domain/replica.dart';
 import 'package:fortuna_ui/features/local_copy/state/device_mode.dart';
 import 'package:fortuna_ui/features/local_copy/state/start_copy_controller.dart'
     show refreshDrainBound;
@@ -85,6 +86,15 @@ class _Replica extends FakeReplica {
   /// Runs as `end` is asked, before it answers.
   void Function()? onEnd;
 
+  /// The next `end` ends the copy, then throws: its answer is lost.
+  bool throwAfterEnding = false;
+
+  /// Whether the copy was ended: the core then answers `not-a-replica`.
+  bool endedCopy = false;
+
+  /// Whether `state` can be read: a core that stopped can't say.
+  bool stateReadable = true;
+
   @override
   Future<Result<void>> end({required bool keep}) async {
     onEnd?.call();
@@ -92,7 +102,26 @@ class _Replica extends FakeReplica {
     if (held != null) await held.future;
     final thrown = endThrows;
     if (thrown != null) throw thrown;
-    return super.end(keep: keep);
+    final answer = await super.end(keep: keep);
+    if (answer is Success) endedCopy = true;
+    if (throwAfterEnding) {
+      throwAfterEnding = false;
+      throw StateError('the answer was lost');
+    }
+    return answer;
+  }
+
+  @override
+  Future<Result<ReplicaState>> state() async {
+    if (!stateReadable) {
+      log.add('state unreadable');
+      return failure<ReplicaState>(FailureKind.unreachable);
+    }
+    if (endedCopy) {
+      log.add('state not-a-replica');
+      return failure<ReplicaState>(FailureKind.conflict, code: 'not-a-replica');
+    }
+    return super.state();
   }
 }
 
@@ -433,12 +462,11 @@ void main() {
           'The core could not end the copy.',
         );
         await rig.expectCopyKept();
-        expect(rig.log, [
-          'marker:erase',
-          'state',
-          'end refused',
-          'marker:set',
-        ], reason: 'the ending is cleared again (A8a)');
+        expect(
+          rig.log,
+          ['marker:erase', 'state', 'end refused', 'state', 'marker:set'],
+          reason: 'a failure without a code asks the core, then clears the ending (A8a)',
+        );
         expect(
           await rig.preferences.read(PreferenceKey.localCopy),
           isNot(contains('ending')),
@@ -639,6 +667,44 @@ void main() {
         expect(rig.log.last, 'marker:set', reason: 'the ending is cleared');
       },
     );
+
+    test('GivenEndThrowsAfterEnding_WhenErased_ThenTreatedAsEndedServer'
+        'OnlyKeyAndMarkerCleared (UC-56)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.replica.throwAfterEnding = true;
+
+      await rig.controller.turnOff();
+
+      expect(rig.state, isA<TurnOffDone>());
+      expect(rig.log, contains('state not-a-replica'));
+      expect(rig.keys.value, isNull);
+      expect(rig.instance.localCopy, isNull);
+      expect(await rig.deviceMode, DeviceMode.serverOnly);
+    });
+
+    test('GivenEndUnclearAndStateUnreadable_WhenErased_ThenEndingEraseKept '
+        '(UC-56, A64)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.replica.endThrows = StateError('the core went away');
+      rig.replica.onEnd = () => rig.replica.stateReadable = false;
+
+      await rig.controller.turnOff();
+
+      expect((rig.state as TurnOffFailed).reason, eraseOutcomeUnknown);
+      expect(
+        rig.instance.localCopy?.ending,
+        LocalCopyEnding.erase,
+        reason: 'the next start finds out and finishes it',
+      );
+      expect(rig.keys.value, 'k1');
+      expect(
+        await rig.deviceMode,
+        DeviceMode.serverOnly,
+        reason: 'the erase may have run: no fresh copy at the next start',
+      );
+    });
 
     test('GivenStorageFailsAfterEnd_WhenErased_ThenServerOnlyChosenAnd'
         'EndingKept (UC-56, A8a)', () async {

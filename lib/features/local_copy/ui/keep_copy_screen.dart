@@ -92,12 +92,15 @@ class KeepCopyScreen extends ConsumerStatefulWidget {
 class _KeepCopyScreenState extends ConsumerState<KeepCopyScreen> {
   final _name = TextEditingController();
   final _secret = TextEditingController();
+  final _code = TextEditingController();
 
   @override
   void dispose() {
     _secret.clear();
+    _code.clear();
     _name.dispose();
     _secret.dispose();
+    _code.dispose();
     super.dispose();
   }
 
@@ -113,7 +116,10 @@ class _KeepCopyScreenState extends ConsumerState<KeepCopyScreen> {
     final controller = ref.read(keepCopyControllerProvider.notifier);
     // The secret is not kept on screen past its form.
     ref.listen(keepCopyControllerProvider, (_, next) {
-      if (next is KeepCopyCodesShown || next is KeepCopyDone) _secret.clear();
+      if (next is KeepCopyCodesShown || next is KeepCopyDone) {
+        _secret.clear();
+        _code.clear();
+      }
     });
 
     final Widget body = switch (state) {
@@ -145,6 +151,65 @@ class _KeepCopyScreenState extends ConsumerState<KeepCopyScreen> {
         submitLabel: newCodesLabel,
         onSubmit: () => unawaited(
           controller.renewCodes(name: _name.text, secret: _secret.text),
+        ),
+        others: [
+          _Other(
+            key: const Key('localCopy.keep.useCode'),
+            label: useRecoveryCodeLabel,
+            onPressed: controller.useRecoveryCode,
+          ),
+          _Other(
+            key: const Key('localCopy.keep.withoutCodes'),
+            label: continueWithoutCodesLabel,
+            onPressed: controller.askContinueWithoutCodes,
+          ),
+        ],
+      ),
+      KeepCopyNeedsRecovery(:final reason) => _Form(
+        lead: const [keepCopyRecoverExplained],
+        name: _name,
+        code: _code,
+        secret: _secret,
+        secretLabel: newSecretLabel,
+        reason: reason,
+        submitLabel: recoverLabel,
+        onSubmit: () => unawaited(
+          controller.recoverWithCode(
+            name: _name.text,
+            recoveryCode: _code.text,
+            newSecret: _secret.text,
+          ),
+        ),
+        others: [
+          _Other(
+            key: const Key('localCopy.keep.useSecret'),
+            label: useSecretLabel,
+            onPressed: controller.useSecret,
+          ),
+          _Other(
+            key: const Key('localCopy.keep.withoutCodes'),
+            label: continueWithoutCodesLabel,
+            onPressed: controller.askContinueWithoutCodes,
+          ),
+        ],
+      ),
+      KeepCopyConfirmWithoutCodes() => _Message(
+        message: keepCopyWithoutCodesWarning,
+        action: Wrap(
+          alignment: WrapAlignment.end,
+          spacing: 8,
+          children: [
+            TextButton(
+              key: const Key('localCopy.keep.back'),
+              onPressed: controller.useSecret,
+              child: const Text(backLabel),
+            ),
+            FilledButton(
+              key: const Key('localCopy.keep.continueWithout'),
+              onPressed: () => unawaited(controller.continueWithoutCodes()),
+              child: const Text(continueWithoutCodesLabel),
+            ),
+          ],
         ),
       ),
       KeepCopyCodesShown(:final account) => LocalRecoveryCodes(
@@ -205,6 +270,9 @@ class _Form extends StatelessWidget {
     required this.submitLabel,
     required this.onSubmit,
     this.onCancel,
+    this.code,
+    this.secretLabel = accountSecretLabel,
+    this.others = const [],
   });
 
   final List<String> lead;
@@ -214,6 +282,13 @@ class _Form extends StatelessWidget {
   final String submitLabel;
   final VoidCallback onSubmit;
   final VoidCallback? onCancel;
+
+  /// A recovery code's field, between the name and the secret.
+  final TextEditingController? code;
+  final String secretLabel;
+
+  /// The other ways on, under the submit.
+  final List<Widget> others;
 
   @override
   Widget build(BuildContext context) {
@@ -236,13 +311,24 @@ class _Form extends StatelessWidget {
             border: OutlineInputBorder(),
           ),
         ),
+        if (code case final code?) ...[
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('localCopy.keep.code'),
+            controller: code,
+            decoration: const InputDecoration(
+              labelText: recoveryCodeLabel,
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         TextField(
           key: const Key('localCopy.keep.secret'),
           controller: secret,
           obscureText: true,
-          decoration: const InputDecoration(
-            labelText: accountSecretLabel,
+          decoration: InputDecoration(
+            labelText: secretLabel,
             border: OutlineInputBorder(),
           ),
           onSubmitted: (_) => onSubmit(),
@@ -272,9 +358,25 @@ class _Form extends StatelessWidget {
             child: const Text(cancelLabel),
           ),
         ],
+        for (final other in others) ...[const SizedBox(height: 8), other],
       ],
     );
   }
+}
+
+class _Other extends StatelessWidget {
+  const _Other({
+    required super.key,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) =>
+      TextButton(onPressed: onPressed, child: Text(label));
 }
 
 class _Message extends StatelessWidget {

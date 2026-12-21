@@ -30,6 +30,16 @@
 /// made and its codes never confirmed, to its name and secret, which get it
 /// new codes, shown once ([KeepCopyNeedsSecret], A63); with `ending: kept`
 /// straight to the hand-over, never with new codes.
+///
+/// A66: a user who forgot the secret is never held there. A saved recovery
+/// code and a new secret get the new codes as well, as UC-08 recovers
+/// ([KeepCopyNeedsRecovery]); and, once told plainly what it means
+/// ([KeepCopyConfirmWithoutCodes]), the hand-over finishes without new
+/// codes and leaves the user at the local sign-in, whose recovery is there.
+///
+/// An end whose answer says nothing of it (a throw, a failure with no code)
+/// asks the core's state: not a copy is the end done; a state that can't be
+/// read either leaves `ending: keep` for the next start to tell.
 library;
 
 import 'dart:async';
@@ -53,6 +63,7 @@ import '../../billing/data/local_core_session.dart' show notAReplicaCode;
 import '../data/replica_providers.dart';
 import '../ui/local_copy_texts.dart';
 import 'device_mode.dart';
+import 'local_copy_eraser.dart' show EndOutcome, endOutcome;
 import 'sync_controller.dart';
 
 @immutable
@@ -114,6 +125,36 @@ final class KeepCopyNeedsSecret extends KeepCopyState {
 
   @override
   int get hashCode => reason.hashCode;
+}
+
+/// A66: the codes never confirmed, and the secret forgotten: the name, a
+/// saved recovery code and a new secret get new codes, as UC-08 recovers.
+/// [reason] is the core's words for the last attempt.
+@immutable
+final class KeepCopyNeedsRecovery extends KeepCopyState {
+  const KeepCopyNeedsRecovery({this.reason});
+
+  final String? reason;
+
+  @override
+  bool operator ==(Object other) =>
+      other is KeepCopyNeedsRecovery && other.reason == reason;
+
+  @override
+  int get hashCode => reason.hashCode;
+}
+
+/// A66: about to finish without new codes; the user is told first what
+/// that means.
+@immutable
+final class KeepCopyConfirmWithoutCodes extends KeepCopyState {
+  const KeepCopyConfirmWithoutCodes();
+
+  @override
+  bool operator ==(Object other) => other is KeepCopyConfirmWithoutCodes;
+
+  @override
+  int get hashCode => (KeepCopyConfirmWithoutCodes).hashCode;
 }
 
 /// Under way.
@@ -387,6 +428,104 @@ class KeepCopyController extends Notifier<KeepCopyState> {
     }
   }
 
+  /// A66: the codes' form with a saved recovery code, in place of the
+  /// secret.
+  void useRecoveryCode() {
+    if (_busy) return;
+    if (state is KeepCopyNeedsSecret || state is KeepCopyConfirmWithoutCodes) {
+      state = const KeepCopyNeedsRecovery();
+    }
+  }
+
+  /// A66: back to the codes' form with the secret.
+  void useSecret() {
+    if (_busy) return;
+    if (state is KeepCopyNeedsRecovery ||
+        state is KeepCopyConfirmWithoutCodes) {
+      state = const KeepCopyNeedsSecret();
+    }
+  }
+
+  /// A66: the warning before finishing without new codes.
+  void askContinueWithoutCodes() {
+    if (_busy) return;
+    if (state is KeepCopyNeedsSecret || state is KeepCopyNeedsRecovery) {
+      state = const KeepCopyConfirmWithoutCodes();
+    }
+  }
+
+  /// A66: the hand-over without new codes, once warned. `ending: kept` is
+  /// written, local mode chosen, and the user left at the local sign-in.
+  Future<void> continueWithoutCodes() async {
+    if (_busy || state is! KeepCopyConfirmWithoutCodes) return;
+    _stage = _Stage.created;
+    _name = null;
+    _secret = null;
+    await _finish();
+  }
+
+  /// A66: new codes through a saved recovery code, as UC-08 recovers: the
+  /// code is spent and the secret replaced, then the codes regenerated with
+  /// the new secret in the recovered session, and shown once.
+  Future<void> recoverWithCode({
+    required String name,
+    required String recoveryCode,
+    required String newSecret,
+  }) async {
+    if (_busy || state is! KeepCopyNeedsRecovery) return;
+    final invalid = name.trim().isEmpty
+        ? enterTheAccountName
+        : recoveryCode.trim().isEmpty
+        ? enterRecoveryCode
+        : newSecret.isEmpty
+        ? chooseNewSecret
+        : null;
+    if (invalid != null) {
+      state = KeepCopyNeedsRecovery(reason: invalid);
+      return;
+    }
+    _busy = true;
+    state = const KeepCopyWorking();
+    var recovered = false;
+    try {
+      final renewed = await _withCoreAccounts((accounts, tokens) async {
+        final session = await accounts.recover(
+          name: name.trim(),
+          recoveryCode: recoveryCode.trim(),
+          newSecret: newSecret,
+        );
+        switch (session) {
+          case Failure(:final message, :final kind, :final code):
+            return Failure<CreatedLocalAccount>(
+              message: message,
+              kind: kind,
+              code: code,
+            );
+          case Success(:final value):
+            recovered = true;
+            await tokens.write(value.token);
+        }
+        return accounts.regenerateRecoveryCodes(secret: newSecret);
+      });
+      if (!ref.mounted) return;
+      switch (renewed) {
+        // Recovered, and no new codes: the secret is the new one now, and
+        // the secret's form gets the codes with it.
+        case Failure(:final message) when recovered:
+          state = KeepCopyNeedsSecret(reason: message);
+        case Failure(:final message):
+          state = KeepCopyNeedsRecovery(reason: message);
+        case Success(:final value):
+          _stage = _Stage.created;
+          _name = name.trim();
+          _secret = newSecret;
+          state = KeepCopyCodesShown(value);
+      }
+    } finally {
+      _busy = false;
+    }
+  }
+
   // ---------------------------------------------------------------------
 
   bool get _mayBegin => switch (state) {
@@ -471,12 +610,25 @@ class KeepCopyController extends Notifier<KeepCopyState> {
       if (answer case Failure(:final code) when code != notAReplicaCode) {
         // An answer that says nothing of the end (a throw, no code): the
         // core says whether it ran before the marker is unmarked.
-        if ((unclear || code == null) && await _copyGone()) {
-          ended = true;
-          return null;
+        final outcome = unclear || code == null
+            ? await endOutcome(ref)
+            : EndOutcome.notEnded;
+        switch (outcome) {
+          case EndOutcome.ended:
+            ended = true;
+            return null;
+          // Not known: `ending: keep` stays, and the next start tells.
+          case EndOutcome.unknown:
+            return const KeepCopyFailed(
+              Failure(
+                message: keepCopyEndUnknown,
+                kind: FailureKind.unreachable,
+              ),
+            );
+          case EndOutcome.notEnded:
+            await unmark();
+            return KeepCopyFailed(_notKept(answer));
         }
-        await unmark();
-        return KeepCopyFailed(_notKept(answer));
       }
       ended = true;
       return null;
@@ -495,22 +647,6 @@ class KeepCopyController extends Notifier<KeepCopyState> {
         if (ended) await access.open();
       }
     }
-  }
-
-  /// Whether the core holds no copy any more: its state answers
-  /// `not-a-replica`, or the copy's session, opened again to ask it, can't
-  /// be had because the core is not a copy.
-  Future<bool> _copyGone() async {
-    try {
-      final now = await ref.read(replicaRepositoryProvider).state();
-      if (now case Failure(:final code) when code == notAReplicaCode) {
-        return true;
-      }
-    } on Object catch (error, stack) {
-      _report(error, stack);
-    }
-    return ref.mounted &&
-        ref.read(localCopyAccessProvider) is CopyAccessNotAReplica;
   }
 
   /// Step 4: the local account, on a plain core `dio` (F1).

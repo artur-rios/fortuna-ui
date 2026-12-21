@@ -18,6 +18,37 @@ import 'sync_timers.dart';
 /// What [eraseLocalCopy] answers when its `mayEnd` kept the copy.
 const erasingDeclinedCode = 'erasing-declined';
 
+/// What [eraseLocalCopy] answers when it can't tell whether the end ran:
+/// the marker keeps `ending: erase` for the next start.
+const eraseOutcomeUnknownCode = 'erase-outcome-unknown';
+
+/// Whether an `end` ran, asked after one whose answer said nothing of it.
+enum EndOutcome { ended, notEnded, unknown }
+
+/// After an `end` that threw or failed with no code: the core's state says
+/// whether the copy is still there. `not-a-replica`, or an access that found
+/// the core no copy, is the end done; a state read is the copy as it was;
+/// anything else is not known.
+Future<EndOutcome> endOutcome(Ref ref) async {
+  try {
+    final now = await ref.read(replicaRepositoryProvider).state();
+    switch (now) {
+      case Success():
+        return EndOutcome.notEnded;
+      case Failure(:final code) when code == notAReplicaCode:
+        return EndOutcome.ended;
+      case Failure():
+        break;
+    }
+  } on Object catch (error, stack) {
+    _report(error, stack);
+  }
+  return ref.mounted &&
+          ref.read(localCopyAccessProvider) is CopyAccessNotAReplica
+      ? EndOutcome.ended
+      : EndOutcome.unknown;
+}
+
 /// Ends the copy in the core and erases it, then its key and its marker.
 ///
 /// It must run under `SyncController.exclusive` (A15), so that no cycle
@@ -34,8 +65,11 @@ const erasingDeclinedCode = 'erasing-declined';
 /// 3. [mayEnd], when given, asks whether to go on, now that nothing more can
 ///    land in the copy. `false` keeps the copy: the answer is a failure
 ///    coded [erasingDeclinedCode].
-/// 4. `replica.end(keep: false)`. `not-a-replica` counts as done. Any other
-///    failure, or a throw, is answered with nothing changed.
+/// 4. `replica.end(keep: false)`. `not-a-replica` counts as done. A throw,
+///    or a failure with no code, asks [endOutcome]: ended goes on, not
+///    ended is answered with nothing changed, and not known keeps
+///    `ending: erase` ([eraseOutcomeUnknownCode]). Any other failure is
+///    answered with nothing changed.
 /// 5. [ended], when given, runs: the copy is gone from the core.
 /// 6. The device key is cleared, then the marker removed.
 ///
@@ -89,18 +123,34 @@ Future<Result<void>> eraseLocalCopy(
     }
 
     Result<void> answer;
+    var unclear = false;
     try {
       answer = await replica.end(keep: false);
     } on Object catch (error, stack) {
       _report(error, stack);
+      unclear = true;
       answer = const Failure(
         message: copyNotErased,
         kind: FailureKind.serverError,
       );
     }
     if (answer case Failure(:final code) when code != notAReplicaCode) {
-      await unmark();
-      return answer;
+      final outcome = unclear || code == null
+          ? await endOutcome(ref)
+          : EndOutcome.notEnded;
+      switch (outcome) {
+        case EndOutcome.notEnded:
+          await unmark();
+          return answer;
+        case EndOutcome.unknown:
+          return const Failure(
+            message: eraseOutcomeUnknown,
+            kind: FailureKind.unreachable,
+            code: eraseOutcomeUnknownCode,
+          );
+        case EndOutcome.ended:
+          break;
+      }
     }
     endedInCore = true;
 
