@@ -14,6 +14,13 @@ const signInHeldByCopy =
     "This device keeps another account's copy. Your sign-in is held until "
     'you choose what happens to that copy.';
 
+/// A74: what a tab is told when it was signed out because another tab of
+/// this browser took a copy of another account's data, which this tab's
+/// account can't use.
+const signedOutForAnotherCopy =
+    "Another tab took a copy of another account's data on this device, so "
+    'you were signed out here.';
+
 /// A fresh copy that failed after the old copy was cleared. Only taken with
 /// an empty outbox, so every change made on the device had reached the
 /// server.

@@ -466,7 +466,7 @@ void main() {
       expect(rig.container.read(instanceConfigProvider).localCopy, _marker);
       final session = rig.container.read(sessionProvider);
       expect(session, isA<SignedOut>());
-      expect((session as SignedOut).reason, signInHeldByCopy);
+      expect((session as SignedOut).reason, signedOutForAnotherCopy);
       expect(
         await tester.runAsync(tokens.read),
         'other-tab-token',

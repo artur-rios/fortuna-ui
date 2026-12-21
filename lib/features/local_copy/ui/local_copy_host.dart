@@ -84,9 +84,9 @@ class _LocalCopyHostState extends ConsumerState<LocalCopyHost> {
   ///
   /// What another tab wrote is acted on here (A74):
   /// - a copy of another account's data, now this device's: this tab's
-  ///   session, of an account the device no longer keeps, ends here, as a
-  ///   sign-in would be held ([signInHeldByCopy]); the token stored is the
-  ///   other tab's, and stays;
+  ///   session, of an account the device no longer keeps, ends here, and
+  ///   says why ([signedOutForAnotherCopy]); the token stored is the other
+  ///   tab's, and stays;
   /// - the copy's account erased: the tab that holds the copy erases it, as
   ///   the next start would ([CopyEndingResolver]).
   Future<void> _resumed() async {
@@ -105,7 +105,7 @@ class _LocalCopyHostState extends ConsumerState<LocalCopyHost> {
           session.subjectReference != after.subject) {
         await ref
             .read(sessionProvider.notifier)
-            .endTabSession(reason: signInHeldByCopy);
+            .endTabSession(reason: signedOutForAnotherCopy);
         if (!mounted) return;
       }
     }
