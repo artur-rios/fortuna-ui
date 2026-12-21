@@ -359,6 +359,28 @@ void main() {
       },
     );
 
+    test('GivenA400InvalidCursor_WhenSent_ThenStoppedServerProblemNever'
+        'AConflict', () async {
+      final stub = ApiStub(
+        (_) => json(400, {
+          'success': false,
+          'data': {'code': 'invalid-cursor'},
+          'messages': <String>[],
+          'errors': [
+            'The Fortuna-Copy-Cursor header is missing or is not a cursor.',
+          ],
+        }),
+      );
+      final out = await _send(stub, _entry());
+      expect(out, isA<SendStopped>());
+      final stopped = out as SendStopped;
+      expect(stopped.reason, SyncStop.serverProblem);
+      expect(
+        stopped.message,
+        'The Fortuna-Copy-Cursor header is missing or is not a cursor.',
+      );
+    });
+
     test('GivenA409WithAnotherCode_WhenSent_ThenStillRefused', () async {
       final stub = ApiStub(
         (_) => json(409, {

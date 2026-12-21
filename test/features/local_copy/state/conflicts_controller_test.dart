@@ -308,6 +308,21 @@ void main() {
       );
     });
 
+    test('GivenSyncStoppedForAnErasedAccount_WhenRedone_ThenSaidAtOnce'
+        'NothingSent (FR-SY-18)', () async {
+      final rig = _Rig();
+      rig.container.read(syncControllerProvider);
+      rig.sync.become(const SyncStatus(SyncPhase.accountErased, conflicts: 1));
+      final held = rig.conflict(method: 'POST', route: '/api/transactions');
+
+      final message = await rig.controller.redo(await rig.listed(held));
+
+      expect(message, copyAccountErasedText);
+      expect(rig.serverRepo.sent, isEmpty);
+      expect(rig.serverRepo.recordReads, isEmpty);
+      expect((await rig.read()).single.id, held.id);
+    });
+
     test(
       'GivenRecordsUnreadable_WhenRedone_ThenNothingSentAndMessage',
       () async {

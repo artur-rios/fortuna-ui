@@ -42,6 +42,10 @@ const copyCursorHeader = 'Fortuna-Copy-Cursor';
 /// The 409's code for a copy whose account was erased (FR-SY-18).
 const copyAccountErasedCode = 'copy-account-erased';
 
+/// The 400's code for a write whose `Fortuna-Copy-Cursor` is missing or is
+/// not a cursor (FR-SY-18).
+const invalidCursorCode = 'invalid-cursor';
+
 /// The statuses that refuse a change (FR-SY-10).
 const refusedStatuses = {400, 403, 404, 409, 412, 413, 422};
 
@@ -243,6 +247,14 @@ class HttpSyncServerRepository implements SyncServerRepository {
     if (status == 409 && failure.code == copyAccountErasedCode) {
       return SendStopped(
         SyncStop.accountErased,
+        _firstError(exception.response?.data) ?? failure.message,
+      );
+    }
+    // The app's own header refused: not the change's fault, so never a
+    // conflict that would take its dependants with it.
+    if (status == 400 && failure.code == invalidCursorCode) {
+      return SendStopped(
+        SyncStop.serverProblem,
         _firstError(exception.response?.data) ?? failure.message,
       );
     }

@@ -2,9 +2,10 @@
 /// refused, oldest first, and their Redo and Discard.
 ///
 /// **Redo** sends the refused change straight to the server, against its
-/// current data, with a new replay id, the copy's current cursor (FR-SY-18)
-/// and the same body and assigned ids (design section 3.5). It does not go back through the core's outbox,
-/// whose data the refusal already reverted. Once the server accepts it, the
+/// current data, with a new replay id, the copy's current cursor
+/// (FR-SY-18) and the same body and assigned ids (design section 3.5). It
+/// does not go back through the core's outbox, whose data the refusal
+/// already reverted. Once the server accepts it, the
 /// bodies its answer names are read from the server and settled into the
 /// core with the conflict (contract section 4, conflict settle; A53): the
 /// redone change shows at once, a device id the server superseded becomes
@@ -50,6 +51,7 @@ import '../data/replica_repository.dart';
 import '../data/sync_server_repository.dart';
 import '../domain/identifiers.dart';
 import '../domain/replica.dart';
+import '../domain/sync_status.dart';
 import '../ui/local_copy_texts.dart';
 import 'settlement_reader.dart';
 import 'sync_controller.dart';
@@ -158,6 +160,10 @@ class ConflictsController extends AsyncNotifier<List<ReplicaConflict>> {
       ref.read(instanceConfigProvider),
     )) {
       return redoNeedsConnection;
+    }
+    // FR-SY-18: the server refuses every send of this copy.
+    if (ref.read(syncControllerProvider).phase == SyncPhase.accountErased) {
+      return copyAccountErasedText;
     }
     final server = ref.read(syncServerRepositoryProvider);
     final replica = ref.read(replicaRepositoryProvider);
