@@ -18,9 +18,14 @@ import '../../../core/network/local_copy_access.dart';
 import '../../../core/result/result.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
+import '../../../core/storage/device_key_store.dart';
+import '../../billing/data/data_import_repository.dart'
+    show importOutcomeUnknownCode;
 import '../../session/state/session_restore_controller.dart';
 import '../data/sync_server_repository.dart';
 import '../domain/sync_status.dart';
+import '../ui/local_copy_texts.dart';
+import 'device_mode.dart';
 import 'start_copy_controller.dart';
 import 'sync_cycle.dart';
 import 'sync_timers.dart';
@@ -41,6 +46,40 @@ const maxBackoff = Duration(minutes: 5);
 
 const _outboxNotEmpty = 'outbox-not-empty';
 const _conflictsUnresolved = 'conflicts-unresolved';
+
+/// What the last fresh copy that failed came to (A71), shown until it is
+/// dismissed, a copy opens, or the session leaves the account it is for.
+final freshCopyFailureProvider = NotifierProvider<FreshCopyFailure, String?>(
+  FreshCopyFailure.new,
+);
+
+class FreshCopyFailure extends Notifier<String?> {
+  /// The account the text is for.
+  String? _for;
+
+  @override
+  String? build() {
+    ref
+      ..listen(localCopyAccessProvider, (previous, next) {
+        if (next is CopyAccessOpen && previous is! CopyAccessOpen) dismiss();
+      })
+      ..listen(sessionProvider, (_, next) {
+        if (next is! SignedIn || next.subjectReference != _for) dismiss();
+      });
+    return null;
+  }
+
+  /// Shows [text] for the account [subject].
+  void show(String text, {required String subject}) {
+    _for = subject;
+    state = text;
+  }
+
+  void dismiss() {
+    _for = null;
+    if (state != null) state = null;
+  }
+}
 
 final syncControllerProvider = NotifierProvider<SyncController, SyncStatus>(
   SyncController.new,
@@ -93,6 +132,11 @@ class SyncController extends Notifier<SyncStatus> {
   /// cursor lost again backs off instead of taking another fresh copy.
   bool _refreshedSinceDone = false;
 
+  /// A71: the next try of a start, after a fresh copy that failed once the
+  /// copy was ended, and the wait before the one after it.
+  void Function()? _startRetry;
+  Duration _nextStartBackoff = firstBackoff;
+
   @override
   SyncStatus build() {
     _timers = ref.read(syncTimersProvider);
@@ -104,6 +148,7 @@ class SyncController extends Notifier<SyncStatus> {
       stopInterval();
       _debounce?.call();
       _retry?.call();
+      _startRetry?.call();
     });
     ref.listen(localCopyAccessProvider, _accessChanged);
     ref.listen(copyHeldElsewhereProvider, (_, elsewhere) {
@@ -387,15 +432,24 @@ class SyncController extends Notifier<SyncStatus> {
 
   /// Takes the copy fresh, alone (A15), then cycles again.
   Future<void> _refreshCopy() async {
-    if (_held) return;
-    final refreshed = await _exclusively(
-      // Work queued before it may have held the copy: it may be ending.
-      () async => _held || !ref.mounted
-          ? null
-          : await ref.read(startCopyControllerProvider.notifier).refresh(),
-      hold: false,
-    );
-    if (!ref.mounted || refreshed == null) return;
+    final marker = _marker();
+    final refreshed = _held
+        ? null
+        : await _exclusively(
+            // Work queued before it may have held the copy: it may be ending.
+            () async => _held || !ref.mounted
+                ? null
+                : await ref
+                      .read(startCopyControllerProvider.notifier)
+                      .refresh(),
+            hold: false,
+          );
+    if (!ref.mounted) return;
+    // T10: skipped for work that holds the copy: not left refreshing.
+    if (refreshed == null) {
+      if (state.phase == SyncPhase.refreshing) _idle();
+      return;
+    }
     switch (refreshed) {
       case Success():
         _refreshedSinceDone = true;
@@ -405,15 +459,82 @@ class SyncController extends Notifier<SyncStatus> {
         _wanted = true;
       case Failure(:final code) when code == _conflictsUnresolved:
         _paused(SyncPhase.freshCopyNeeded);
-      case Failure():
-        // Failed after the copy was ended: not a copy any more, and nothing
-        // to retry against it (the marker's ending is routed at start-up).
-        if (ref.read(localCopyAccessProvider) is CopyAccessNotAReplica) {
-          _idle();
+      case Failure(:final message, :final code):
+        final ended =
+            ref.read(localCopyAccessProvider) is CopyAccessNotAReplica;
+        // The core holds no copy: a fresh one whose end was not known was
+        // not made after all.
+        final text = ended && code == importOutcomeUnknownCode
+            ? freshCopyFailed
+            : message;
+        if (marker != null) {
+          ref
+              .read(freshCopyFailureProvider.notifier)
+              .show(text, subject: marker.subject);
+        }
+        if (ended) {
+          // A71: ended and not started again. The copy is left at once, as
+          // the start-up resolver leaves it, so the data path goes back to
+          // the server; a start is tried again later.
+          await _leaveEndedCopy();
         } else {
           _backOff(SyncPhase.offline);
         }
     }
+  }
+
+  /// The copy the core no longer holds is left: the marker (with its
+  /// `ending: refresh`), then the key; then starts are tried with a backoff.
+  Future<void> _leaveEndedCopy() async {
+    try {
+      await ref.read(instanceConfigProvider.notifier).leaveLocalCopy();
+      await ref.read(deviceKeyStoreProvider).clear();
+    } on Object catch (error, stack) {
+      // Storage that failed: the start-up resolver leaves it next time.
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: 'local copy sync',
+          context: ErrorDescription('while leaving a copy that ended'),
+        ),
+      );
+    }
+    if (!ref.mounted) return;
+    ref.read(localCopyAccessProvider.notifier).reset();
+    _nextStartBackoff = firstBackoff;
+    _scheduleStart();
+  }
+
+  /// Tries `startIfChosen` after the backoff, which doubles up to
+  /// [maxBackoff], until a copy is held again, or the device no longer
+  /// chooses one, or nobody is signed in (A71).
+  void _scheduleStart() {
+    _startRetry?.call();
+    final delay = _nextStartBackoff;
+    final doubled = delay * 2;
+    _nextStartBackoff = doubled > maxBackoff ? maxBackoff : doubled;
+    _startRetry = _timers.after(delay, () {
+      _startRetry = null;
+      unawaited(_tryStart());
+    });
+  }
+
+  Future<void> _tryStart() async {
+    if (!ref.mounted || ref.read(instanceConfigProvider).localCopy != null) {
+      return;
+    }
+    if (ref.read(sessionProvider) is! SignedIn) return;
+    final DeviceMode mode;
+    try {
+      mode = await ref.read(deviceModeProvider.future);
+    } on Object {
+      return;
+    }
+    if (!ref.mounted || mode != DeviceMode.keepCopy) return;
+    await ref.read(startCopyControllerProvider.notifier).startIfChosen();
+    if (!ref.mounted) return;
+    if (ref.read(instanceConfigProvider).localCopy == null) _scheduleStart();
   }
 
   void _accessChanged(CopyAccessState? previous, CopyAccessState next) {

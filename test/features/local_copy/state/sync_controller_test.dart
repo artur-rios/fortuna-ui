@@ -17,10 +17,13 @@ import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/core/storage/device_key_store.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
+import 'package:fortuna_ui/features/billing/data/data_import_repository.dart'
+    show importOutcomeUnknownCode;
 import 'package:fortuna_ui/features/local_copy/data/replica_providers.dart';
 import 'package:fortuna_ui/features/local_copy/data/sync_server_repository.dart';
 import 'package:fortuna_ui/features/local_copy/domain/sync_status.dart';
 import 'package:fortuna_ui/features/local_copy/state/conflicts_controller.dart';
+import 'package:fortuna_ui/features/local_copy/state/device_mode.dart';
 import 'package:fortuna_ui/features/local_copy/state/start_copy_controller.dart';
 import 'package:fortuna_ui/features/local_copy/state/sync_controller.dart';
 import 'package:fortuna_ui/features/local_copy/state/sync_cycle.dart';
@@ -746,34 +749,126 @@ void main() {
       },
     );
 
-    test(
-      'GivenRefreshFailsAfterEnd_WhenCycleEnds_ThenIdleAndNothingRetried',
-      () async {
-        final rig = await _held();
-        rig.cycle.outcomes.add(const CycleNeedsFreshCopy());
-        // As Task 9 leaves it: ending marked, the core no longer a copy.
-        rig.start.during = () async =>
-            rig.access.set(const CopyAccessNotAReplica());
-        rig.start.answers.add(
-          const Failure(
-            message: freshCopyFailed,
-            kind: FailureKind.serverError,
-          ),
-        );
+    Future<(_Rig, InMemoryDeviceKeyStore)> ended() async {
+      final keys = InMemoryDeviceKeyStore();
+      await keys.write('k1');
+      final rig = await _held(
+        extra: [deviceKeyStoreProvider.overrideWithValue(keys)],
+      );
+      await rig.container
+          .read(deviceModeProvider.notifier)
+          .choose(DeviceMode.keepCopy);
+      rig.cycle.outcomes.add(const CycleNeedsFreshCopy());
+      // As Task 9 leaves it: ending marked, the core no longer a copy.
+      rig.start.during = () async =>
+          rig.access.set(const CopyAccessNotAReplica());
+      return (rig, keys);
+    }
 
-        await rig.controller.requestCycle();
-        expect(rig.status.phase, SyncPhase.idle);
+    test('GivenRefreshFailsAfterEnd_WhenCycleEnds_ThenServerPathTextShown'
+        'AndStartRetriedWithBackoff (I2, A71)', () async {
+      final (rig, keys) = await ended();
+      const failed = '$freshCopyFailed The core failed.';
+      rig.start.answers.add(
+        const Failure(message: failed, kind: FailureKind.serverError),
+      );
 
-        rig.controller.resumed();
-        rig.controller.localWrite();
-        await rig.elapse(syncInterval * 3);
+      await rig.controller.requestCycle();
 
-        expect(rig.cycle.runs, hasLength(1));
-        expect(rig.start.refreshes, 1);
-        expect(rig.access.opens, 0, reason: 'not reopened either');
-        expect(rig.timers.pendingAfters, isEmpty);
-      },
-    );
+      expect(rig.container.read(instanceConfigProvider).localCopy, isNull);
+      expect(await keys.read(), isNull);
+      expect(rig.access.state, isA<CopyAccessNone>());
+      expect(rig.container.read(freshCopyFailureProvider), failed);
+      expect(rig.start.chosen, 0, reason: 'not in a tight loop');
+
+      await rig.elapse(const Duration(seconds: 5));
+      expect(rig.start.chosen, 1);
+      await rig.elapse(const Duration(seconds: 9));
+      expect(rig.start.chosen, 1);
+      await rig.elapse(const Duration(seconds: 1));
+      expect(rig.start.chosen, 2, reason: 'then 10 s');
+      expect(rig.cycle.runs, hasLength(1));
+    });
+
+    test('GivenRefreshOutcomeUnknownAndNoCopyInCore_WhenCycleEnds_ThenServer'
+        'PathAndFailedTextShown (I2, A71)', () async {
+      final (rig, keys) = await ended();
+      rig.start.answers.add(
+        const Failure(
+          message: freshCopyOutcomeUnknown,
+          kind: FailureKind.unreachable,
+          code: importOutcomeUnknownCode,
+        ),
+      );
+
+      await rig.controller.requestCycle();
+
+      expect(rig.container.read(instanceConfigProvider).localCopy, isNull);
+      expect(await keys.read(), isNull);
+      expect(
+        rig.container.read(freshCopyFailureProvider),
+        freshCopyFailed,
+        reason: 'the core holds no copy: the fresh one was not made',
+      );
+    });
+
+    test('GivenRefreshOutcomeUnknownCopyNotReady_WhenCycleEnds_ThenCopyKept'
+        'AndBacksOff (I2, Task 9)', () async {
+      final (rig, keys) = await ended();
+      rig.start.during = () async => rig.access.set(
+        CopyAccessOpen(token: 'core-token', expiresAt: DateTime.utc(2027)),
+      );
+      rig.start.answers.add(
+        const Failure(
+          message: freshCopyOutcomeUnknown,
+          kind: FailureKind.unreachable,
+          code: importOutcomeUnknownCode,
+        ),
+      );
+
+      await rig.controller.requestCycle();
+
+      expect(rig.container.read(instanceConfigProvider).localCopy, _marker);
+      expect(await keys.read(), 'k1');
+      expect(
+        rig.container.read(freshCopyFailureProvider),
+        freshCopyOutcomeUnknown,
+      );
+      expect(rig.timers.pendingAfters, [const Duration(seconds: 5)]);
+    });
+
+    test('GivenRefreshNotTaken_WhenCycleEnds_ThenTextShownUntilDismissed '
+        '(I2, A71)', () async {
+      final rig = await _held();
+      rig.cycle.outcomes.add(const CycleNeedsFreshCopy());
+      rig.start.answers.add(
+        const Failure(message: freshCopyNotTaken, kind: FailureKind.conflict),
+      );
+
+      await rig.controller.requestCycle();
+
+      expect(rig.container.read(freshCopyFailureProvider), freshCopyNotTaken);
+      expect(rig.container.read(instanceConfigProvider).localCopy, _marker);
+      rig.container.read(freshCopyFailureProvider.notifier).dismiss();
+      expect(rig.container.read(freshCopyFailureProvider), isNull);
+    });
+
+    test('GivenFailureShown_WhenACopyOpens_ThenItGoes (I2, A71)', () async {
+      final rig = await _held();
+      rig.cycle.outcomes.add(const CycleNeedsFreshCopy());
+      rig.start.answers.add(
+        const Failure(message: copyBusyTryAgain, kind: FailureKind.unreachable),
+      );
+      await rig.controller.requestCycle();
+      expect(rig.container.read(freshCopyFailureProvider), copyBusyTryAgain);
+
+      rig.access.set(const CopyAccessNone());
+      rig.access.set(
+        CopyAccessOpen(token: 'core-token-2', expiresAt: DateTime.utc(2027)),
+      );
+
+      expect(rig.container.read(freshCopyFailureProvider), isNull);
+    });
   });
 
   group('fix round 1', () {
@@ -846,6 +941,24 @@ void main() {
       await pumpEventQueue();
 
       expect(rig.start.refreshes, 0, reason: 'held: the copy may be ending');
+    });
+
+    test('GivenExclusiveQueuedBehindACycle_WhenTheRefreshIsSkipped_ThenNot'
+        'LeftRefreshing (T10)', () async {
+      final rig = await _held();
+      final held = rig.cycle.hold = Completer<void>();
+      rig.cycle.outcomes.add(const CycleNeedsFreshCopy());
+      unawaited(rig.controller.requestCycle());
+      await pumpEventQueue();
+
+      final work = rig.controller.exclusive(() async {});
+      rig.cycle.hold = null;
+      held.complete();
+      await work;
+      await pumpEventQueue();
+
+      expect(rig.start.refreshes, 0);
+      expect(rig.status.phase, isNot(SyncPhase.refreshing));
     });
 
     test('GivenRefreshFailsLeavingTheCopyFailed_WhenCycleEnds_ThenOffline'

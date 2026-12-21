@@ -116,6 +116,28 @@ String _text(WidgetTester tester) =>
 
 void main() {
   group('The status line (FR-SY-11)', () {
+    testWidgets('GivenFreshCopyFailedAndCopyLeft_WhenShown_ThenTextUntil'
+        'Dismissed (I2, A71)', (tester) async {
+      final line = await _pump(
+        tester,
+        holdsCopy: false,
+        status: const SyncStatus(SyncPhase.idle),
+      );
+      line.container
+          .read(freshCopyFailureProvider.notifier)
+          .show(freshCopyFailed, subject: 'subject-1');
+      await tester.pump();
+
+      expect(_text(tester), freshCopyFailed);
+      await tester.tap(
+        find.byKey(const Key('localCopy.freshCopyFailure.dismiss')),
+      );
+      await tester.pump();
+
+      expect(_line, findsNothing);
+      expect(line.container.read(freshCopyFailureProvider), isNull);
+    });
+
     testWidgets('GivenKeyLost_WhenShown_ThenItSaysSoNotBlank (C2, A69)', (
       tester,
     ) async {

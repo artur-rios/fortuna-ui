@@ -429,3 +429,6 @@ const coreHoldsLostCopyText =
 
 /// A69: discarding the copy whose key is lost failed (storage).
 const copyNotDiscarded = "This device's copy could not be discarded.";
+
+/// Dismisses an outcome shown (M7).
+const okLabel = 'OK';

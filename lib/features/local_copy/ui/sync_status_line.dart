@@ -75,10 +75,17 @@ class _SyncStatusLineState extends ConsumerState<SyncStatusLine> {
     final watched = watchesSyncStatus(ref);
     final status = watched ? ref.watch(syncControllerProvider) : null;
     final elsewhere = watched && ref.watch(copyHeldElsewhereProvider);
-    final text = status == null
+    final said = status == null
         ? null
         : syncStatusText(status, elsewhere: elsewhere, previous: _shown);
-    _shown = text;
+    _shown = said;
+    // A71: what a fresh copy that failed came to, copy or not, until it is
+    // dismissed or a copy opens.
+    final session = ref.watch(sessionProvider);
+    final failure = session is SignedIn && session.role == Role.accountOwner
+        ? ref.watch(freshCopyFailureProvider)
+        : null;
+    final text = failure ?? said;
     final conflicts = status?.conflicts ?? 0;
     final shows = text != null || conflicts > 0;
 
@@ -89,6 +96,9 @@ class _SyncStatusLineState extends ConsumerState<SyncStatusLine> {
             text: text,
             conflicts: conflicts,
             signIn: !elsewhere && status?.phase == SyncPhase.pausedSignIn,
+            onDismiss: failure == null
+                ? null
+                : ref.read(freshCopyFailureProvider.notifier).dismiss,
           ),
         Expanded(
           // Keyed so the screens keep their state as the line comes and goes.
@@ -110,11 +120,15 @@ class _Line extends StatelessWidget {
     required this.text,
     required this.conflicts,
     required this.signIn,
+    this.onDismiss,
   });
 
   final String? text;
   final int conflicts;
   final bool signIn;
+
+  /// Leaves a fresh copy's failure, when one is shown.
+  final VoidCallback? onDismiss;
 
   @override
   Widget build(BuildContext context) {
@@ -154,6 +168,12 @@ class _Line extends StatelessWidget {
                   key: const Key('localCopy.signIn'),
                   onPressed: () => context.go(Routes.signIn),
                   child: const Text(signInLabel),
+                ),
+              if (onDismiss case final dismiss?)
+                TextButton(
+                  key: const Key('localCopy.freshCopyFailure.dismiss'),
+                  onPressed: dismiss,
+                  child: const Text(okLabel),
                 ),
             ],
           ),
