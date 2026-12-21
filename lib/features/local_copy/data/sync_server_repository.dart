@@ -18,7 +18,17 @@ import '../../../core/result/result.dart';
 import '../domain/replica.dart';
 
 /// Why sending stops without settling or refusing.
-enum SyncStop { unreachable, signIn, payment }
+enum SyncStop {
+  /// No answer from the server: offline.
+  unreachable,
+  signIn,
+  payment,
+
+  /// M2: the server answered, in a way sync can't go on with (sync off, a
+  /// header or feed that can't be read, a server error). Its message is
+  /// shown, not "Offline".
+  serverProblem,
+}
 
 /// The statuses that refuse a change (FR-SY-10).
 const refusedStatuses = {400, 403, 404, 409, 412, 413, 422};
@@ -180,14 +190,17 @@ class HttpSyncServerRepository implements SyncServerRepository {
   SendOutcome _settled(Response<Object?> response) {
     final status = response.statusCode ?? 0;
     if (status < 200 || status >= 300) {
-      return SendStopped(SyncStop.unreachable, 'The server answered $status.');
+      return SendStopped(
+        SyncStop.serverProblem,
+        'The server answered $status.',
+      );
     }
     try {
       // No Fortuna-Versions on a 2xx: the server has sync off. Settling with
       // empty lists would drop the entry's created records (contract 4).
       if (response.headers.value('fortuna-versions') == null) {
         return const SendStopped(
-          SyncStop.unreachable,
+          SyncStop.serverProblem,
           'The server does not keep local copies.',
         );
       }
@@ -198,7 +211,7 @@ class HttpSyncServerRepository implements SyncServerRepository {
       );
     } on Object {
       return const SendStopped(
-        SyncStop.unreachable,
+        SyncStop.serverProblem,
         'The server answered with headers that could not be read.',
       );
     }
@@ -217,7 +230,13 @@ class HttpSyncServerRepository implements SyncServerRepository {
         message: first ?? failure.message,
       );
     }
-    return SendStopped(SyncStop.unreachable, failure.message);
+    // No answer is offline; an answer sync can't go on with is said (M2).
+    return SendStopped(
+      failure.kind == FailureKind.unreachable
+          ? SyncStop.unreachable
+          : SyncStop.serverProblem,
+      failure.message,
+    );
   }
 
   static String? _firstError(Object? body) {

@@ -362,6 +362,27 @@ void main() {
       await rig.expectCopyKept();
     });
 
+    test('GivenServerProblemWhileSending_WhenServerOnlyChosen_ThenItsMessage'
+        'SaidAndCopyKept (M2)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.cycle.outcomes.add(
+        const CycleStopped(
+          SyncStop.serverProblem,
+          'The server does not keep local copies.',
+          pending: 2,
+        ),
+      );
+
+      await rig.controller.turnOff();
+
+      expect(
+        (rig.state as TurnOffStopped).reason,
+        syncStoppedText('The server does not keep local copies.'),
+      );
+      await rig.expectCopyKept();
+    });
+
     test('GivenServerUnreachableWhileSending_WhenServerOnlyChosen_ThenSending'
         'NeedsAConnectionAndCopyKept (UC-56 AF-01, AF-03)', () async {
       final rig = _Rig();

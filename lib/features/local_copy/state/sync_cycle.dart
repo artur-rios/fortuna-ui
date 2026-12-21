@@ -557,11 +557,13 @@ class SyncCycle {
       _stopped(switch (failure.kind) {
         FailureKind.unauthenticated => SyncStop.signIn,
         FailureKind.paymentRequired => SyncStop.payment,
-        _ => SyncStop.unreachable,
+        FailureKind.unreachable => SyncStop.unreachable,
+        // An answer sync can't go on with: said, not "Offline" (M2).
+        _ => SyncStop.serverProblem,
       }, failure.message);
 
   Future<CycleOutcome> _unreadable() =>
-      _stopped(SyncStop.unreachable, _unreadableFeed);
+      _stopped(SyncStop.serverProblem, _unreadableFeed);
 
   Future<CycleOutcome> _stopped(SyncStop reason, String message) async {
     final state = await _replica.state();

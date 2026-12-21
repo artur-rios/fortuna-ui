@@ -384,10 +384,22 @@ class SyncController extends Notifier<SyncStatus> {
           pending: pending,
           conflicts: conflicts,
         );
-      case CycleStopped(:final reason, :final pending, :final conflicts):
+      case CycleStopped(
+        :final reason,
+        :final message,
+        :final pending,
+        :final conflicts,
+      ):
         switch (reason) {
           case SyncStop.unreachable:
             _backOff(SyncPhase.offline, pending: pending, conflicts: conflicts);
+          case SyncStop.serverProblem:
+            _backOff(
+              SyncPhase.serverProblem,
+              pending: pending,
+              conflicts: conflicts,
+              message: message,
+            );
           case SyncStop.signIn:
             _pausedForSignIn = true;
             _paused(
@@ -594,12 +606,13 @@ class SyncController extends Notifier<SyncStatus> {
       ref.read(copyHeldElsewhereProvider) ||
       ref.read(localCopyAccessProvider) is CopyAccessElsewhere;
 
-  void _set(SyncPhase phase, {int? pending, int? conflicts}) {
+  void _set(SyncPhase phase, {int? pending, int? conflicts, String? message}) {
     if (!ref.mounted) return;
     state = SyncStatus(
       phase,
       pending: pending ?? state.pending,
       conflicts: conflicts ?? state.conflicts,
+      message: message,
     );
   }
 
@@ -619,8 +632,13 @@ class SyncController extends Notifier<SyncStatus> {
   void _toElsewhere() => _paused(SyncPhase.elsewhere);
 
   /// Tries again after the backoff, which doubles up to [maxBackoff].
-  void _backOff(SyncPhase phase, {int? pending, int? conflicts}) {
-    _set(phase, pending: pending, conflicts: conflicts);
+  void _backOff(
+    SyncPhase phase, {
+    int? pending,
+    int? conflicts,
+    String? message,
+  }) {
+    _set(phase, pending: pending, conflicts: conflicts, message: message);
     _retry?.call();
     final delay = _nextBackoff;
     final doubled = delay * 2;

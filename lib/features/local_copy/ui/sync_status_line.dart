@@ -42,6 +42,7 @@ String? syncStatusText(
     SyncPhase.elsewhere => copyHeldElsewhere,
     SyncPhase.failed => copyCouldNotBeOpened,
     SyncPhase.keyLost => copyKeyLostText,
+    SyncPhase.serverProblem => syncStoppedText(status.message),
   };
 }
 

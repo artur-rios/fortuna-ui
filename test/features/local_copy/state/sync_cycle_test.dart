@@ -482,7 +482,11 @@ void main() {
 
       final outcome = await _cycle(rig).run();
 
-      expect(outcome, _stopped(SyncStop.unreachable, pending: 1));
+      expect(outcome, _stopped(SyncStop.serverProblem, pending: 1));
+      expect(
+        (outcome as CycleStopped).message,
+        'The server answered with a change feed that could not be read.',
+      );
       expect(rig.only(['settle', 'applyChanges']), isEmpty);
     });
 
@@ -785,16 +789,19 @@ void main() {
       ]);
     });
 
-    test('GivenFeedNotFound_WhenPulled_ThenStoppedUnreachable (A18)', () async {
-      final rig = ReplicaRig();
-      rig.replica.missing.add('a1');
-      rig.server.feed['c0'] = failure(FailureKind.notFound);
+    test(
+      'GivenFeedNotFound_WhenPulled_ThenStoppedServerProblem (A18, M2)',
+      () async {
+        final rig = ReplicaRig();
+        rig.replica.missing.add('a1');
+        rig.server.feed['c0'] = failure(FailureKind.notFound);
 
-      final outcome = await _cycle(rig).run();
+        final outcome = await _cycle(rig).run();
 
-      expect(outcome, _stopped(SyncStop.unreachable));
-      expect(rig.only(['applyChanges', 'missing', 'attachment']), isEmpty);
-    });
+        expect(outcome, _stopped(SyncStop.serverProblem));
+        expect(rig.only(['applyChanges', 'missing', 'attachment']), isEmpty);
+      },
+    );
 
     test(
       'GivenFeedUnauthenticated_WhenPulled_ThenStoppedSignIn (UC-58 AF-02)',

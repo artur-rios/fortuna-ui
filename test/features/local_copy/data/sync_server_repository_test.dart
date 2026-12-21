@@ -201,7 +201,7 @@ void main() {
     );
 
     test(
-      'GivenMultiValuedVersionsHeader_WhenSent_ThenStoppedUnreachable',
+      'GivenMultiValuedVersionsHeader_WhenSent_ThenStoppedServerProblem',
       () async {
         final stub = ApiStub(
           (_) => ResponseBody.fromString(
@@ -214,7 +214,7 @@ void main() {
           ),
         );
         final out = await _send(stub, _entry());
-        expect((out as SendStopped).reason, SyncStop.unreachable);
+        expect((out as SendStopped).reason, SyncStop.serverProblem);
       },
     );
 
@@ -280,16 +280,17 @@ void main() {
     });
 
     test(
-      'GivenOkWithoutVersionsHeader_WhenSent_ThenStoppedUnreachable',
+      'GivenOkWithoutVersionsHeader_WhenSent_ThenStoppedServerProblem (M2)',
       () async {
         final stub = ApiStub((_) => _ok({}));
         final out = await _send(stub, _entry());
-        expect((out as SendStopped).reason, SyncStop.unreachable);
+        expect((out as SendStopped).reason, SyncStop.serverProblem);
+        expect(out.message, 'The server does not keep local copies.');
       },
     );
 
     test(
-      'GivenMalformedVersionsHeader_WhenSent_ThenStoppedUnreachable',
+      'GivenMalformedVersionsHeader_WhenSent_ThenStoppedServerProblem (M2)',
       () async {
         for (final headers in [
           {'fortuna-versions': 'not json'},
@@ -299,7 +300,7 @@ void main() {
           final stub = ApiStub((_) => _ok(headers));
           final out = await _send(stub, _entry());
           expect(out, isA<SendStopped>());
-          expect((out as SendStopped).reason, SyncStop.unreachable);
+          expect((out as SendStopped).reason, SyncStop.serverProblem);
         }
       },
     );
@@ -339,15 +340,26 @@ void main() {
       },
     );
 
+    test('GivenNoResponseOrTimeout_WhenSent_ThenStoppedUnreachable', () async {
+      final answers = <StubAnswer>[
+        unreachable,
+        (r) => throw DioException(
+          requestOptions: r,
+          type: DioExceptionType.receiveTimeout,
+        ),
+      ];
+      for (final answer in answers) {
+        final out = await _send(ApiStub(answer), _entry());
+        expect(out, isA<SendStopped>());
+        expect((out as SendStopped).reason, SyncStop.unreachable);
+        expect(out.message, isNotEmpty);
+      }
+    });
+
     test(
-      'GivenNoResponseTimeout503Or429_WhenSent_ThenStoppedUnreachable',
+      'GivenServerAnswered503429Or500_WhenSent_ThenStoppedServerProblem (M2)',
       () async {
         final answers = <StubAnswer>[
-          unreachable,
-          (r) => throw DioException(
-            requestOptions: r,
-            type: DioExceptionType.receiveTimeout,
-          ),
           (_) => refusal(503, ['Down.']),
           (_) => refusal(429, ['Slow down.']),
           (_) => refusal(500, ['Boom.']),
@@ -355,7 +367,7 @@ void main() {
         for (final answer in answers) {
           final out = await _send(ApiStub(answer), _entry());
           expect(out, isA<SendStopped>());
-          expect((out as SendStopped).reason, SyncStop.unreachable);
+          expect((out as SendStopped).reason, SyncStop.serverProblem);
           expect(out.message, isNotEmpty);
         }
       },

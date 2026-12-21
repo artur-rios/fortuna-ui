@@ -236,6 +236,20 @@ void main() {
 
   group('routing in a copy', () {
     test(
+      'GivenACopy_WhenItsMarkerIsRewritten_ThenTheClientIsKept (M1)',
+      () async {
+        await start();
+        final before = rig.dio;
+
+        await rig.container
+            .read(instanceConfigProvider.notifier)
+            .markLocalCopyEnding(LocalCopyEnding.keep);
+
+        expect(identical(rig.dio, before), isTrue);
+      },
+    );
+
+    test(
       'GivenCoreRoute_WhenRequested_ThenCoreWithCoreTokenNotServerToken',
       () async {
         await start();

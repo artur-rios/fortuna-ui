@@ -41,11 +41,20 @@ enum SyncPhase {
   /// The core holds the copy, and its device key is gone (A69): only
   /// discarding it goes on.
   keyLost,
+
+  /// M2: the server answered in a way sync can't go on with; [SyncStatus.
+  /// message] says how. Retried with the backoff.
+  serverProblem,
 }
 
 @immutable
 class SyncStatus {
-  const SyncStatus(this.phase, {this.pending = 0, this.conflicts = 0});
+  const SyncStatus(
+    this.phase, {
+    this.pending = 0,
+    this.conflicts = 0,
+    this.message,
+  });
 
   final SyncPhase phase;
 
@@ -55,15 +64,20 @@ class SyncStatus {
   /// Changes the server refused, waiting for Redo or Discard.
   final int conflicts;
 
+  /// What stopped sync, in the server's or the cycle's words: only with
+  /// [SyncPhase.serverProblem].
+  final String? message;
+
   @override
   bool operator ==(Object other) =>
       other is SyncStatus &&
       other.phase == phase &&
       other.pending == pending &&
-      other.conflicts == conflicts;
+      other.conflicts == conflicts &&
+      other.message == message;
 
   @override
-  int get hashCode => Object.hash(phase, pending, conflicts);
+  int get hashCode => Object.hash(phase, pending, conflicts, message);
 
   @override
   String toString() =>

@@ -1073,6 +1073,45 @@ void main() {
     );
   });
 
+  group('a server that answers but can\'t be used (M2)', () {
+    test(
+      'GivenServerProblem_WhenCycleStops_ThenItsMessageShownAndRetried',
+      () async {
+        final rig = await _held();
+        rig.cycle.outcomes.add(
+          const CycleStopped(
+            SyncStop.serverProblem,
+            'The server does not keep local copies.',
+            pending: 2,
+          ),
+        );
+
+        await rig.controller.requestCycle();
+
+        expect(rig.status.phase, SyncPhase.serverProblem);
+        expect(rig.status.message, 'The server does not keep local copies.');
+        expect(rig.status.pending, 2);
+        expect(rig.timers.pendingAfters, contains(firstBackoff));
+      },
+    );
+
+    test(
+      'GivenServerProblem_WhenTheNextCycleCompletes_ThenTheMessageGoes',
+      () async {
+        final rig = await _held();
+        rig.cycle.outcomes
+          ..add(const CycleStopped(SyncStop.serverProblem, 'Down.', pending: 1))
+          ..add(const CycleDone(pending: 0, conflicts: 0));
+
+        await rig.controller.requestCycle();
+        await rig.controller.requestCycle();
+
+        expect(rig.status, const SyncStatus(SyncPhase.synced));
+        expect(rig.status.message, isNull);
+      },
+    );
+  });
+
   group('attachments give way (I1, A70)', () {
     test('GivenFilesDownloading_WhenExclusiveAsked_ThenItRunsAfterThe'
         'CurrentFileNotAfterAll (FR-SY-14)', () async {

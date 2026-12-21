@@ -182,6 +182,7 @@ class TurnOffController extends Notifier<TurnOffState> {
     if (sent == null) return const TurnOffStopped(turnOffNotSent);
     final reason = switch (sent.phase) {
       SyncPhase.offline => sendingNeedsConnection,
+      SyncPhase.serverProblem => syncStoppedText(sent.message),
       SyncPhase.pausedSignIn => pausedSignInText,
       SyncPhase.pausedPayment => pausedPaymentText,
       SyncPhase.failed => copyCouldNotBeOpened,

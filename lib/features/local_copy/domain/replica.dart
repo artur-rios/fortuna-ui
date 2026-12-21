@@ -271,8 +271,13 @@ class SettleHeaders {
   }
 }
 
+/// A header's JSON object; absent or blank is empty. Anything but an
+/// object is a header that can't be read (M3), as JSON that isn't is.
 Map<String, Object?> _decodeObject(String? text) {
   if (text == null || text.trim().isEmpty) return const {};
   final decoded = jsonDecode(text);
-  return decoded is Map ? decoded.cast<String, Object?>() : const {};
+  if (decoded is! Map) {
+    throw FormatException('Not a JSON object', text);
+  }
+  return decoded.cast<String, Object?>();
 }

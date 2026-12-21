@@ -432,3 +432,9 @@ const copyNotDiscarded = "This device's copy could not be discarded.";
 
 /// Dismisses an outcome shown (M7).
 const okLabel = 'OK';
+
+/// M2: sync stopped by a server that answered in a way it can't go on
+/// with: [message] says how, in the server's or the cycle's words.
+String syncStoppedText(String? message) =>
+    '${message ?? 'The server answered in a way Fortuna could not use.'} '
+    'Changes made here wait, and Fortuna tries again shortly.';

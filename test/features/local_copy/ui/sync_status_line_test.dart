@@ -116,6 +116,23 @@ String _text(WidgetTester tester) =>
 
 void main() {
   group('The status line (FR-SY-11)', () {
+    test('GivenServerProblem_WhenSaid_ThenItsMessageNotOffline (M2)', () {
+      expect(
+        syncStatusText(
+          const SyncStatus(
+            SyncPhase.serverProblem,
+            pending: 1,
+            message: 'The server does not keep local copies.',
+          ),
+        ),
+        syncStoppedText('The server does not keep local copies.'),
+      );
+      expect(
+        syncStoppedText('The server does not keep local copies.'),
+        isNot(offlineText),
+      );
+    });
+
     testWidgets('GivenFreshCopyFailedAndCopyLeft_WhenShown_ThenTextUntil'
         'Dismissed (I2, A71)', (tester) async {
       final line = await _pump(

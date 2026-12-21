@@ -399,22 +399,25 @@ final coreProblemProvider = StreamProvider<CoreUnavailableKind>((ref) {
 /// that pointing the application at a different instance rebuilds the client
 /// that talks to it, with no step for anyone to forget.
 final dioProvider = Provider<Dio>((ref) {
-  final instance = ref.watch(instanceConfigProvider);
-  final copyDispatcher =
-      instance.holdsLocalCopy && !ref.watch(copyHeldElsewhereProvider)
+  // M1: only what the client is built from. A copy's marker rewritten (its
+  // ending marked) does not replace the client, nor the requests in flight.
+  final (address, _, holdsLocalCopy) = ref.watch(
+    instanceConfigProvider.select(
+      (instance) => (instance.address, instance.mode, instance.holdsLocalCopy),
+    ),
+  );
+  final copyDispatcher = holdsLocalCopy && !ref.watch(copyHeldElsewhereProvider)
       ? ref.watch(coreDispatcherProvider)
       : null;
   // In a local copy each request goes to the core or to the server (FR-SY-15).
-  final dispatcher = instance.holdsLocalCopy
-      ? null
-      : ref.watch(coreDispatcherProvider);
+  final dispatcher = holdsLocalCopy ? null : ref.watch(coreDispatcherProvider);
 
   return ApiClientFactory(
     // In offline mode nothing is ever sent anywhere, but `dio` still requires a
     // base against which to resolve a path. This one names the transport rather
     // than a host, so a request that somehow escaped would fail visibly instead
     // of reaching a real address.
-    baseUrl: dispatcher != null ? 'core://fortuna/' : instance.address,
+    baseUrl: dispatcher != null ? 'core://fortuna/' : address,
     tokenStore: ref.watch(tokenStoreProvider),
     offlineDispatcher: dispatcher,
     adapter: copyDispatcher == null

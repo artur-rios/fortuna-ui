@@ -104,6 +104,19 @@ void main() {
       expect(headers.superseded, isEmpty);
     });
 
+    test('GivenAHeaderThatIsNotAnObject_WhenParsed_ThenFormatException '
+        '(M3)', () {
+      for (final header in ['fortuna-versions', 'fortuna-superseded']) {
+        for (final text in ['[]', '"x"', '3', 'null']) {
+          expect(
+            () => SettleHeaders.fromResponseHeaders(_headers({header: text})),
+            throwsFormatException,
+            reason: '$header: $text',
+          );
+        }
+      }
+    });
+
     test('GivenRangeHeader_WhenParsed_ThenRangeSetAndListsEmpty', () {
       final headers = SettleHeaders.fromResponseHeaders(
         _headers({'fortuna-versions': '{"range":{"after":"c1","through":9}}'}),
