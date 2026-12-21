@@ -1027,4 +1027,58 @@ void main() {
       expect(rig.cycle.mostAtOnce, 1);
     });
   });
+
+  group('a copy erased, another taken (UC-60 AF-04, AF-05)', () {
+    test('GivenPausedForSignIn_WhenCopyErasedAndAnotherSubjectTakesACopy_'
+        'ThenItSyncs (UC-60 AF-04, AF-05)', () async {
+      final rig = await _held();
+      rig.cycle.outcomes.add(
+        const CycleStopped(
+          SyncStop.signIn,
+          'stopped',
+          pending: 2,
+          conflicts: 1,
+        ),
+      );
+      await rig.controller.requestCycle();
+      expect(
+        rig.status,
+        const SyncStatus(SyncPhase.pausedSignIn, pending: 2, conflicts: 1),
+      );
+
+      // A's copy erased (the eraser's end): marker gone, access reset.
+      await rig.container
+          .read(instanceConfigProvider.notifier)
+          .leaveLocalCopy();
+      rig.access.reset();
+      expect(
+        rig.status,
+        const SyncStatus(SyncPhase.idle),
+        reason: "A's pause and counts go with A's copy",
+      );
+
+      // B is granted, then takes a copy of their own (AF-05): B's sign-in
+      // comes while no copy is held.
+      rig.statuses.clear();
+      await rig.signIn(_session(subject: 'other'));
+      const other = LocalCopyMarker(address: _address, subject: 'other');
+      await rig.container
+          .read(instanceConfigProvider.notifier)
+          .useLocalCopy(other);
+      await rig.access.open();
+      await rig.controller.requestCycle();
+      await pumpEventQueue();
+
+      expect(rig.cycle.runs, hasLength(2), reason: "B's copy is sent");
+      expect(rig.status.phase, SyncPhase.synced);
+      for (final status in rig.statuses) {
+        expect(status.phase, isNot(SyncPhase.pausedSignIn));
+        expect(
+          (status.pending, status.conflicts),
+          (0, 0),
+          reason: "A's counts never show on B's copy",
+        );
+      }
+    });
+  });
 }

@@ -387,4 +387,111 @@ void main() {
       );
     });
   });
+
+  group('Fix round 1', () {
+    testWidgets('GivenSignInHeld_WhenOwnDialogAsks_ThenNoSendThem '
+        '(UC-60 AF-04, FR-SE-36)', (tester) async {
+      final signOut = FakeCopySignOut()
+        ..onBegin = (c) => c.become(
+          const CopySignOutAsk(
+            unsent: 2,
+            canSend: true,
+            forAnotherSubject: false,
+          ),
+        );
+      final container = await _pump(tester, signOut: signOut);
+      await tester.tap(_key('test.signOut'));
+      await tester.pumpAndSettle();
+      expect(_key('localCopy.signOut.send'), findsOneWidget);
+
+      container
+          .read(heldSignInProvider.notifier)
+          .hold(HeldSignIn(token: _tokenFor('other'), subject: 'other'));
+      await tester.pumpAndSettle();
+
+      expect(_key('localCopy.signOut.send'), findsNothing);
+    });
+
+    testWidgets('GivenAsked_WhenBackPressed_ThenCancelled (UC-60 AF-01)', (
+      tester,
+    ) async {
+      final signOut = FakeCopySignOut()
+        ..onBegin = (c) => c.become(
+          const CopySignOutAsk(
+            unsent: 2,
+            canSend: true,
+            forAnotherSubject: false,
+          ),
+        );
+      await _pump(tester, signOut: signOut);
+      await tester.tap(_key('test.signOut'));
+      await tester.pumpAndSettle();
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(signOut.calls, ['begin', 'cancel']);
+      expect(_key('localCopy.signOut'), findsNothing);
+    });
+
+    testWidgets('GivenWorking_WhenBackPressed_ThenTheDialogStays (UC-60)', (
+      tester,
+    ) async {
+      final signOut = FakeCopySignOut()
+        ..onBegin = (c) => c.become(const CopySignOutWorking());
+      await _pump(tester, signOut: signOut);
+      await tester.tap(_key('test.signOut'));
+      await tester.pump();
+      await tester.pump();
+
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump();
+
+      expect(_key('localCopy.signOut'), findsOneWidget);
+      expect(signOut.calls, ['begin'], reason: 'nothing to cancel yet');
+    });
+
+    testWidgets('GivenHeldSignIn_WhenNoticeShown_ThenScreensBehindHidden'
+        'AndFocusScoped (UC-60 AF-04)', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final signOut = FakeCopySignOut()
+        ..onBegin = (c) => c.become(
+          const CopySignOutAsk(
+            unsent: 2,
+            canSend: false,
+            forAnotherSubject: true,
+          ),
+        );
+      final container = await _pump(tester, signOut: signOut);
+      expect(find.semantics.byLabel('Sign out of the device'), findsOneWidget);
+      final behind = Focus.of(
+        tester.element(find.text('Sign out of the device')),
+      )..requestFocus();
+      await tester.pump();
+      expect(behind.hasFocus, isTrue);
+
+      container
+          .read(heldSignInProvider.notifier)
+          .hold(HeldSignIn(token: _tokenFor('other'), subject: 'other'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.semantics.byLabel('Sign out of the device'),
+        findsNothing,
+        reason: 'the screens behind are blocked',
+      );
+      // Focus moves into the notice, as into a dialog route.
+      expect(behind.hasFocus, isFalse, reason: 'focus left the screens');
+      final focused = FocusManager.instance.primaryFocus!.context! as Element;
+      var within =
+          focused.widget.key == const Key('localCopy.heldSignIn.focus');
+      focused.visitAncestorElements((e) {
+        within |= e.widget.key == const Key('localCopy.heldSignIn.focus');
+        return !within;
+      });
+      expect(within, isTrue, reason: 'focus is within the notice');
+      semantics.dispose();
+    });
+  });
 }

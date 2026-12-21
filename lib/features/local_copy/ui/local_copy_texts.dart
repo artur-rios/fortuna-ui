@@ -273,3 +273,9 @@ const signingOutText = 'Signing out of this device…';
 const notSignedOutText = 'You are still signed in.';
 
 const closeLabel = 'Close';
+
+/// UC-60 AF-04: the copy was erased and its account signed out, and the
+/// held sign-in could not be granted (a token this app can't read).
+const heldSignInNotGranted =
+    "This device's copy was erased, but your sign-in could not be "
+    'completed. Sign in again.';

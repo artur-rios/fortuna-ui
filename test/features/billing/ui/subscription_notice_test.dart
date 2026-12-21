@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/app/routes.dart';
+import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/navigation/external_page_opener.dart';
 import 'package:fortuna_ui/core/network/api_client.dart';
 import 'package:fortuna_ui/core/network/paging.dart';
@@ -15,12 +17,15 @@ import 'package:fortuna_ui/features/billing/domain/plans.dart';
 import 'package:fortuna_ui/features/billing/domain/subscription.dart';
 import 'package:fortuna_ui/features/billing/state/subscription_watch.dart';
 import 'package:fortuna_ui/features/billing/ui/subscription_notice.dart';
+import 'package:fortuna_ui/features/local_copy/state/copy_sign_out.dart';
 import 'package:fortuna_ui/features/preferences/state/preferences_controller.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../support/copy_instance.dart';
 import '../../../support/fake_external_page_opener.dart';
+import '../../local_copy/support/fake_controllers.dart';
 
 const _offer = ServerOffer(paymentsEnabled: true, plans: []);
 
@@ -127,6 +132,7 @@ Future<_Rig> _pump(
   SessionState session = _owner,
   String location = Routes.home,
   bool paymentsOn = true,
+  List<Override> extra = const [],
 }) async {
   tester.view.physicalSize = const Size(1200, 2400);
   tester.view.devicePixelRatio = 1.0;
@@ -142,6 +148,7 @@ Future<_Rig> _pump(
       externalPageOpenerProvider.overrideWithValue(opener),
       platformLocalesProvider.overrideWithValue([const Locale('en', 'US')]),
       sessionProvider.overrideWith(() => _Session(session)),
+      ...extra,
     ],
   );
   addTearDown(container.dispose);
@@ -186,6 +193,41 @@ void main() {
   setUpAll(initializeDateFormatting);
 
   group('SubscriptionNotice (UC-52)', () {
+    testWidgets('GivenCopyHeld_WhenSignOutOnTheGate_ThenAskedBeforeAnything'
+        'Ends (UC-60 AF-01)', (tester) async {
+      final copySignOut = FakeCopySignOut()
+        ..onBegin = (c) => c.become(
+          const CopySignOutAsk(
+            unsent: 2,
+            canSend: true,
+            forAnotherSubject: false,
+          ),
+        );
+      final rig = await _pump(
+        tester,
+        Success(
+          _status(admitsServer: false, state: SubscriptionStateKind.ended),
+        ),
+        extra: [
+          instanceConfigProvider.overrideWith(
+            () => CopyInstance(_owner.subjectReference),
+          ),
+          copySignOutControllerProvider.overrideWith(() => copySignOut),
+        ],
+      );
+
+      await tester.tap(_key('billing.notice.signOut'));
+      await tester.pumpAndSettle();
+
+      expect(copySignOut.calls, ['begin']);
+      expect(_key('localCopy.signOut'), findsOneWidget);
+      expect(
+        find.text("2 changes haven't reached the server."),
+        findsOneWidget,
+      );
+      expect(rig.container.read(sessionProvider), isA<SignedIn>());
+    });
+
     testWidgets(
       'GivenNotAdmitting_WhenAppShown_ThenGateWithPlansTakeDataAndSignOut',
       (tester) async {

@@ -21,6 +21,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/config/instance_config.dart';
 import '../../../core/network/copy_transport.dart'
     show localWriteSignalProvider;
+import '../../../core/network/local_copy_access.dart';
 import '../../../core/result/result.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
@@ -136,19 +137,30 @@ class CopySignOutController extends Notifier<CopySignOutState> {
   /// at once (step 2); otherwise, and always for a held sign-in, the user
   /// is asked (AF-01).
   Future<void> begin() async {
-    if (state is CopySignOutWorking || state is CopySignOutConfirmSave) return;
+    final held = ref.read(heldSignInProvider) != null;
+    if (state is CopySignOutWorking || state is CopySignOutConfirmSave) {
+      // A sign-in held meanwhile makes the question under way its own:
+      // without *Send them* (FR-SE-36).
+      if (held) _forAnother = true;
+      return;
+    }
     if (!ref.read(instanceConfigProvider).holdsLocalCopy) {
       state = const CopySignOutIdle();
       return;
     }
-    _forAnother = ref.read(heldSignInProvider) != null;
+    _forAnother = held;
+    // A61: another tab keeps the copy; this tab can't sign out of it.
+    if (_elsewhere) {
+      state = const CopySignOutFailed(copyHeldElsewhere);
+      return;
+    }
     state = const CopySignOutWorking();
     final mark = _writes();
     final unsent = await _unsent();
     if (!ref.mounted) return;
     switch (unsent) {
       case Failure(:final message):
-        state = CopySignOutFailed(message);
+        state = CopySignOutFailed(_failureText(message));
       case Success(:final value) when value == 0 && !_forAnother:
         await _eraseAndSignOut(seen: 0, mark: mark);
       case Success(:final value):
@@ -189,7 +201,9 @@ class CopySignOutController extends Notifier<CopySignOutState> {
       _ => null,
     };
     final left = sent.pending + sent.conflicts;
-    if (reason == null && left == 0) {
+    // Nothing left, whatever stopped the send: the sign-out goes on, and
+    // the erase asks the core again before anything goes (A56).
+    if (left == 0) {
       await _eraseAndSignOut(seen: 0, mark: mark);
       return;
     }
@@ -342,11 +356,11 @@ class CopySignOutController extends Notifier<CopySignOutState> {
       return;
     }
     if (unreadable case final String why) {
-      state = CopySignOutFailed(why);
+      state = CopySignOutFailed(_failureText(why));
       return;
     }
     if (erased case Failure(:final message)) {
-      state = CopySignOutFailed(message);
+      state = CopySignOutFailed(_failureText(message));
       return;
     }
 
@@ -357,7 +371,17 @@ class CopySignOutController extends Notifier<CopySignOutState> {
       return;
     }
     _forAnother = false;
-    if (forAnother) await ref.read(heldSignInProvider.notifier).release();
+    if (forAnother || ref.read(heldSignInProvider) != null) {
+      final granted = await ref.read(heldSignInProvider.notifier).release();
+      if (!ref.mounted) return;
+      // The held token could not be granted: the sign-in screen says so,
+      // rather than the person here being left signed out unsaid.
+      if (!granted && ref.read(sessionProvider) is SignedOut) {
+        await ref
+            .read(sessionProvider.notifier)
+            .endSession(reason: heldSignInNotGranted);
+      }
+    }
     if (ref.mounted) state = const CopySignOutIdle();
   }
 
@@ -383,9 +407,19 @@ class CopySignOutController extends Notifier<CopySignOutState> {
       case Success(:final value):
         _ask(value, mark, reason: reason);
       case Failure(:final message):
-        state = CopySignOutFailed(message);
+        state = CopySignOutFailed(_failureText(message));
     }
   }
+
+  /// Whether another tab keeps the copy (FR-SY-15).
+  bool get _elsewhere =>
+      ref.read(copyHeldElsewhereProvider) ||
+      ref.read(localCopyAccessProvider) is CopyAccessElsewhere;
+
+  /// A core call that failed because another tab keeps the copy says so in
+  /// the words the app uses for it (A61).
+  String _failureText(String message) =>
+      _elsewhere ? copyHeldElsewhere : message;
 
   void _ask(int unsent, int mark, {String? reason}) {
     _seen = unsent;

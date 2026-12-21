@@ -734,6 +734,75 @@ void main() {
     });
   });
 
+  group('Fix round 1', () {
+    test('GivenAnotherTabHoldsTheCopy_WhenSignedOut_ThenElsewhereTextAnd'
+        'SessionKept (UC-60, FR-SY-15, A61)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.container.read(copyHeldElsewhereProvider.notifier).report(true);
+
+      await rig.controller.begin();
+
+      expect((rig.state as CopySignOutFailed).reason, copyHeldElsewhere);
+      await rig.expectCopyKept();
+      expect(rig.session, isA<SignedIn>());
+    });
+
+    test('GivenSignInHeldWhileSigningOut_WhenAsked_ThenNoSendThem '
+        '(UC-60 AF-04, FR-SE-36)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.deviceWrite();
+      // Another account's sign-in is held while the count is read, and the
+      // notice asks too: the question is then the held sign-in's.
+      rig.replica.onState = (reads) {
+        if (reads != 1) return;
+        rig.holdSignIn('other-subject');
+        unawaited(rig.controller.begin());
+      };
+
+      await rig.controller.begin();
+
+      final asked = rig.state as CopySignOutAsk;
+      expect(asked.forAnotherSubject, isTrue);
+      expect(asked.canSend, isFalse);
+    });
+
+    test('GivenServerUnreachableNothingLeft_WhenSendThem_ThenSignedOut '
+        '(UC-60 AF-02)', () async {
+      final rig = _Rig();
+      await rig.holdCopy();
+      rig.deviceWrite();
+      await rig.controller.begin();
+      rig.cycle.onRun = rig.replica.pending.clear;
+      rig.cycle.outcomes.add(
+        const CycleStopped(SyncStop.unreachable, 'x', pending: 0),
+      );
+
+      await rig.controller.sendThem();
+
+      await rig.expectCopyErased();
+      expect(rig.session, isA<SignedOut>());
+    });
+
+    test('GivenHeldTokenRefused_WhenSaved_ThenSignedOutWithReason '
+        '(UC-60 AF-04)', () async {
+      final rig = _Rig(session: _session(server: ServerSession.ended));
+      await rig.holdCopy();
+      rig.deviceWrite();
+      rig.container
+          .read(heldSignInProvider.notifier)
+          .hold(const HeldSignIn(token: 'unreadable', subject: 'other'));
+      await rig.controller.begin();
+
+      await rig.controller.saveAndSignOut();
+
+      await rig.expectCopyErased();
+      expect((rig.session as SignedOut).reason, heldSignInNotGranted);
+      expect(rig.state, isA<CopySignOutIdle>());
+    });
+  });
+
   group('No unseen loss (UC-60, A56)', () {
     test('GivenWriteBeforeTheErase_WhenNothingWasUnsent_ThenAskedAndCopyKept '
         '(UC-60 AF-01, A56)', () async {

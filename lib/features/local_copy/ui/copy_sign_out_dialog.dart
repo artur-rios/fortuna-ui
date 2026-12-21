@@ -71,12 +71,32 @@ class _CopySignOutDialogState extends ConsumerState<_CopySignOutDialog> {
     final state = ref.watch(copySignOutControllerProvider);
     _closeWhenIdle(state);
     final controller = ref.read(copySignOutControllerProvider.notifier);
-    return AlertDialog(
-      key: const Key('localCopy.signOut'),
-      content: SingleChildScrollView(
-        child: _Question(state: state, heldSignIn: false),
+    // Another account's sign-in held: never *Send them* (FR-SE-36).
+    final tokenHeld = ref.watch(heldSignInProvider) != null;
+    // Back (Android, the browser) is *Cancel*: the dialog itself never pops
+    // under the controller, which closes it once Idle. Nothing to cancel
+    // while the sign-out works.
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && state is! CopySignOutWorking) controller.cancel();
+      },
+      child: AlertDialog(
+        key: const Key('localCopy.signOut'),
+        content: SingleChildScrollView(
+          child: _Question(
+            state: state,
+            heldSignIn: false,
+            tokenHeld: tokenHeld,
+          ),
+        ),
+        actions: _actions(
+          state,
+          controller,
+          heldSignIn: false,
+          tokenHeld: tokenHeld,
+        ),
       ),
-      actions: _actions(state, controller, heldSignIn: false),
     );
   }
 }
@@ -96,6 +116,17 @@ class HeldSignInNotice extends ConsumerStatefulWidget {
 }
 
 class _HeldSignInNoticeState extends ConsumerState<HeldSignInNotice> {
+  final _scope = FocusScopeNode(debugLabel: 'held sign-in notice');
+
+  /// Whether the notice was shown at the last build.
+  bool _shown = false;
+
+  @override
+  void dispose() {
+    _scope.dispose();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -124,45 +155,77 @@ class _HeldSignInNoticeState extends ConsumerState<HeldSignInNotice> {
     // Once the copy is gone the notice stays while the sign-out has more to
     // say: a session that could not be ended keeps the sign-in held.
     if (held == null || (!holdsCopy && state is CopySignOutIdle)) {
+      _shown = false;
       return widget.child;
+    }
+    if (!_shown) {
+      _shown = true;
+      // Focus moves into the notice, as a dialog route moves it into its
+      // own scope when pushed.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _shown) _scope.requestFocus();
+      });
     }
 
     final controller = ref.read(copySignOutControllerProvider.notifier);
+    // As a dialog route does: the screens behind are blocked from
+    // semantics, and focus is kept within the notice.
     return Stack(
       children: [
         widget.child,
-        const ModalBarrier(dismissible: false, color: Colors.black54),
-        Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: Material(
-                key: const Key('localCopy.heldSignIn'),
-                elevation: 6,
-                borderRadius: BorderRadius.circular(28),
-                clipBehavior: Clip.antiAlias,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Flexible(
-                        child: SingleChildScrollView(
-                          child: _Question(state: state, heldSignIn: true),
+        Positioned.fill(
+          child: BlockSemantics(
+            child: FocusScope(
+              key: const Key('localCopy.heldSignIn.focus'),
+              node: _scope,
+              child: Stack(
+                children: [
+                  const ModalBarrier(dismissible: false, color: Colors.black54),
+                  Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 480),
+                        child: Material(
+                          key: const Key('localCopy.heldSignIn'),
+                          elevation: 6,
+                          borderRadius: BorderRadius.circular(28),
+                          clipBehavior: Clip.antiAlias,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Flexible(
+                                  child: SingleChildScrollView(
+                                    child: _Question(
+                                      state: state,
+                                      heldSignIn: true,
+                                      tokenHeld: true,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 16),
+                                Wrap(
+                                  alignment: WrapAlignment.end,
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: _actions(
+                                    state,
+                                    controller,
+                                    heldSignIn: true,
+                                    tokenHeld: true,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 16),
-                      Wrap(
-                        alignment: WrapAlignment.end,
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: _actions(state, controller, heldSignIn: true),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
+                ],
               ),
             ),
           ),
@@ -175,10 +238,17 @@ class _HeldSignInNoticeState extends ConsumerState<HeldSignInNotice> {
 /// What the sign-out says in [state]: the question, its reason, or why the
 /// session was kept.
 class _Question extends StatelessWidget {
-  const _Question({required this.state, required this.heldSignIn});
+  const _Question({
+    required this.state,
+    required this.heldSignIn,
+    required this.tokenHeld,
+  });
 
   final CopySignOutState state;
   final bool heldSignIn;
+
+  /// Another account's sign-in is held: *Send them* is not offered.
+  final bool tokenHeld;
 
   @override
   Widget build(BuildContext context) {
@@ -215,6 +285,7 @@ class _Question extends StatelessWidget {
                   key: const Key('localCopy.signOut.question'),
                 ),
               if (!forAnotherSubject &&
+                  !tokenHeld &&
                   !canSend &&
                   reason != sendingNeedsConnection) ...[
                 const SizedBox(height: 12),
@@ -264,6 +335,7 @@ List<Widget> _actions(
   CopySignOutState state,
   CopySignOutController controller, {
   required bool heldSignIn,
+  required bool tokenHeld,
 }) => switch (state) {
   CopySignOutAsk(:final unsent, :final canSend, :final forAnotherSubject) => [
     TextButton(
@@ -271,7 +343,7 @@ List<Widget> _actions(
       onPressed: controller.cancel,
       child: const Text(cancelLabel),
     ),
-    if (!forAnotherSubject)
+    if (!forAnotherSubject && !tokenHeld)
       OutlinedButton(
         key: const Key('localCopy.signOut.send'),
         onPressed: canSend ? () => unawaited(controller.sendThem()) : null,

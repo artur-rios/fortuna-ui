@@ -111,6 +111,11 @@ class SyncController extends Notifier<SyncStatus> {
       }
     });
     ref.listen(sessionProvider, _sessionChanged);
+    // A copy gone takes what sync knew of it: the next copy, maybe another
+    // account's, starts afresh (UC-60 AF-04, AF-05).
+    ref.listen(instanceConfigProvider.select((i) => i.localCopy), (_, next) {
+      if (next == null) _forgetCopy();
+    });
     return const SyncStatus(SyncPhase.idle);
   }
 
@@ -398,6 +403,16 @@ class SyncController extends Notifier<SyncStatus> {
       }
     }
     if (next is CopyAccessElsewhere) _toElsewhere();
+    if (next is CopyAccessNone && _marker() == null) _forgetCopy();
+  }
+
+  /// No copy any more: its pause for a sign-in, its backoff, its last
+  /// refresh and its counts go with it.
+  void _forgetCopy() {
+    _pausedForSignIn = false;
+    _nextBackoff = firstBackoff;
+    _refreshedSinceDone = false;
+    _idle();
   }
 
   void _sessionChanged(SessionState? previous, SessionState next) {
