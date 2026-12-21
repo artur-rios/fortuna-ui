@@ -1,10 +1,16 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
+import 'package:fortuna_ui/features/local_copy/state/copy_sign_out.dart';
 import 'package:fortuna_ui/features/session/ui/sign_out_action.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../support/copy_instance.dart';
+import '../local_copy/support/fake_controllers.dart';
 
 class _UnclearableStore implements TokenStore {
   String? _token = 'a-token';
@@ -27,10 +33,11 @@ const _session = SignedIn(
 
 Future<ProviderContainer> pumpWith(
   WidgetTester tester,
-  TokenStore store,
-) async {
+  TokenStore store, {
+  List<Override> overrides = const [],
+}) async {
   final container = ProviderContainer(
-    overrides: [tokenStoreProvider.overrideWithValue(store)],
+    overrides: [tokenStoreProvider.overrideWithValue(store), ...overrides],
   );
   addTearDown(container.dispose);
 
@@ -97,6 +104,56 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('GivenNoCopy_WhenSignOutTapped_ThenSignedOutAsToday '
+        '(UC-12 main flow, UC-60)', (tester) async {
+      final store = InMemoryTokenStore();
+      final copySignOut = FakeCopySignOut();
+      final container = await pumpWith(
+        tester,
+        store,
+        overrides: [
+          copySignOutControllerProvider.overrideWith(() => copySignOut),
+        ],
+      );
+
+      await tester.tap(find.byIcon(Icons.logout));
+      await tester.pumpAndSettle();
+
+      expect(container.read(sessionProvider), isA<SignedOut>());
+      expect(await store.read(), isNull);
+      expect(copySignOut.calls, isEmpty, reason: 'no copy to ask about');
+      expect(find.byKey(const Key('localCopy.signOut')), findsNothing);
+    });
+
+    testWidgets('GivenCopy_WhenSignOutTapped_ThenAskedBeforeAnythingEnds '
+        '(UC-60 AF-01)', (tester) async {
+      final store = InMemoryTokenStore();
+      final copySignOut = FakeCopySignOut()
+        ..onBegin = (c) => c.become(
+          const CopySignOutAsk(
+            unsent: 2,
+            canSend: true,
+            forAnotherSubject: false,
+          ),
+        );
+      final container = await pumpWith(
+        tester,
+        store,
+        overrides: [
+          instanceConfigProvider.overrideWith(() => CopyInstance('subject-1')),
+          copySignOutControllerProvider.overrideWith(() => copySignOut),
+        ],
+      );
+
+      await tester.tap(find.byIcon(Icons.logout));
+      await tester.pumpAndSettle();
+
+      expect(copySignOut.calls, ['begin']);
+      expect(find.byKey(const Key('localCopy.signOut')), findsOneWidget);
+      expect(container.read(sessionProvider), isA<SignedIn>());
+      expect(await store.read(), 'a-token');
     });
   });
 }

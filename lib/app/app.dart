@@ -13,6 +13,7 @@ import '../core/format/supported_locales.dart';
 import '../features/billing/ui/data_move_screens.dart';
 import '../features/data_safety/ui/backup_reminder_banner.dart';
 import '../features/data_safety/ui/core_problem_notice.dart';
+import '../features/local_copy/ui/copy_sign_out_dialog.dart';
 import '../features/local_copy/ui/local_copy_host.dart';
 import '../features/preferences/state/preferences_controller.dart';
 import 'router.dart';
@@ -56,14 +57,18 @@ class FortunaApp extends ConsumerWidget {
       // left the user at (FR-BL-14).
       //
       // The local copy's host keeps a copy this device holds open and syncing
-      // while the app runs (FR-SY-08); without a copy it does nothing.
+      // while the app runs (FR-SY-08); without a copy it does nothing. Beside
+      // it, another account's sign-in held over the copy asks the copy's
+      // account what happens to it, over every screen (UC-60 AF-04).
       builder: (context, child) => CoreProblemNotice(
         onUseServer: () => router.go(Routes.setup),
         child: BackupReminderBanner(
           onSaveArchive: () => router.go(Routes.privacy),
           child: LocalCopyHost(
-            child: DataMoveOutcomeNotice(
-              child: child ?? const SizedBox.shrink(),
+            child: HeldSignInNotice(
+              child: DataMoveOutcomeNotice(
+                child: child ?? const SizedBox.shrink(),
+              ),
             ),
           ),
         ),

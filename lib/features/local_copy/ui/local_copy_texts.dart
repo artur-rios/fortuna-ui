@@ -98,6 +98,15 @@ const redoNeedsConnection = 'Redo needs a connection.';
 /// server.
 const sendingNeedsConnection = 'Sending your changes needs a connection.';
 
+/// UC-60 AF-01: the sign-out's question, conflicts included.
+String unsentQuestion(int count) => count == 1
+    ? "1 change hasn't reached the server."
+    : "$count changes haven't reached the server.";
+
+const sendThemLabel = 'Send them';
+
+const saveCopyAndSignOutLabel = 'Save a copy and sign out';
+
 const cancelLabel = 'Cancel';
 
 // ---------------------------------------------------------------------------
@@ -244,3 +253,23 @@ const copyNotErased = "This device's copy could not be erased.";
 const accountErasedCopyNotYet =
     "Your account was erased. This device's copy of it could not be erased "
     'yet: Fortuna erases it the next time it starts.';
+
+// ---------------------------------------------------------------------------
+// Text the fixed copy has none for (Task 14), listed for the owner's review.
+
+/// UC-60 A56: the unsent count grew after the user chose (a write landed
+/// between the question, or the archive, and the erase).
+const changedSinceAsked =
+    'Changes were made on this device since you chose. Nothing was erased.';
+
+/// UC-60 AF-04 with nothing unsent: the copy's account is signed out and
+/// its copy erased, with nothing to send or save.
+const signOutLabel = 'Sign out';
+
+/// UC-60: the sign-out under way (sending, saving or erasing).
+const signingOutText = 'Signing out of this device…';
+
+/// UC-60: what the sign-out could not do, before its reason.
+const notSignedOutText = 'You are still signed in.';
+
+const closeLabel = 'Close';

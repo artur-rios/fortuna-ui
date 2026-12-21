@@ -5,6 +5,7 @@ library;
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/features/local_copy/domain/sync_status.dart';
+import 'package:fortuna_ui/features/local_copy/state/copy_sign_out.dart';
 import 'package:fortuna_ui/features/local_copy/state/start_copy_controller.dart';
 import 'package:fortuna_ui/features/local_copy/state/sync_controller.dart';
 import 'package:fortuna_ui/features/local_copy/state/turn_off_controller.dart';
@@ -100,6 +101,50 @@ class FakeTurnOff extends TurnOffController {
   void dismiss() {
     calls.add('dismiss');
     state = const TurnOffIdle();
+  }
+}
+
+/// A sign-out of a copy the test drives: each call is recorded, and
+/// [onBegin] says what beginning does.
+class FakeCopySignOut extends CopySignOutController {
+  FakeCopySignOut([this.initial = const CopySignOutIdle()]);
+
+  final CopySignOutState initial;
+  final calls = <String>[];
+
+  /// What [begin] does, after it is recorded.
+  void Function(FakeCopySignOut signOut)? onBegin;
+
+  @override
+  CopySignOutState build() => initial;
+
+  void become(CopySignOutState next) => state = next;
+
+  @override
+  Future<void> begin() async {
+    calls.add('begin');
+    onBegin?.call(this);
+  }
+
+  @override
+  Future<void> sendThem() async => calls.add('sendThem');
+
+  @override
+  Future<void> saveAndSignOut() async => calls.add('saveAndSignOut');
+
+  @override
+  Future<void> signOut() async => calls.add('signOut');
+
+  @override
+  void confirmSaved() => calls.add('confirmSaved');
+
+  @override
+  void declineSaved() => calls.add('declineSaved');
+
+  @override
+  void cancel() {
+    calls.add('cancel');
+    state = const CopySignOutIdle();
   }
 }
 

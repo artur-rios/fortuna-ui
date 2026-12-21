@@ -20,6 +20,7 @@ import '../../../app/routes.dart';
 import '../../../core/format/supported_locales.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
+import '../../local_copy/ui/copy_sign_out_dialog.dart';
 import '../../preferences/state/preferences_controller.dart';
 import '../domain/subscription.dart';
 import '../state/data_move_controller.dart';
@@ -325,11 +326,7 @@ class _Gate extends ConsumerWidget {
     );
   }
 
-  Future<void> _signOut(BuildContext context, WidgetRef ref) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final outcome = await ref.read(sessionProvider.notifier).signOut();
-    if (outcome case SignOutFailed(:final message)) {
-      messenger.showSnackBar(SnackBar(content: Text(message)));
-    }
-  }
+  /// UC-12, and UC-60 on a device keeping a copy: the copy is erased first.
+  Future<void> _signOut(BuildContext context, WidgetRef ref) =>
+      signOutOfDevice(context, ref);
 }
