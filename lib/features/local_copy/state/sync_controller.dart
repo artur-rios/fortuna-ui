@@ -10,6 +10,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/config/instance_config.dart';
@@ -44,6 +45,10 @@ const _conflictsUnresolved = 'conflicts-unresolved';
 final syncControllerProvider = NotifierProvider<SyncController, SyncStatus>(
   SyncController.new,
 );
+
+/// Marks the zone of a body [SyncController] runs under its lock, to catch
+/// a body that waits on the lock itself (it would never end).
+final _underLock = Object();
 
 /// What a cycle leaves for the loop to do.
 enum _Then { nothing, refresh }
@@ -81,6 +86,10 @@ class SyncController extends Notifier<SyncStatus> {
   /// The cycle itself is asking the server about the session.
   bool _reverifying = false;
 
+  /// The last refresh succeeded and no cycle has completed since (A48): a
+  /// cursor lost again backs off instead of taking another fresh copy.
+  bool _refreshedSinceDone = false;
+
   @override
   SyncStatus build() {
     _timers = ref.read(syncTimersProvider);
@@ -112,13 +121,13 @@ class SyncController extends Notifier<SyncStatus> {
   }
 
   /// The send phase only (UC-56, UC-60): after the cycle running, if any.
-  /// Answers the status it left.
-  Future<SyncStatus> sendNow() async {
-    await _serial(() async {
-      if (!_held) await _cycle(sendOnly: true);
-    });
-    return state;
-  }
+  /// Answers the status it left, or `null` when nothing was sent because
+  /// exclusive work holds the copy (A15).
+  Future<SyncStatus?> sendNow() => _serial(() async {
+    if (_held || !ref.mounted) return null;
+    await _cycle(sendOnly: true);
+    return ref.mounted ? state : null;
+  });
 
   /// The core accepted a write: a cycle starts [syncDebounce] after the
   /// last of several.
@@ -136,6 +145,10 @@ class SyncController extends Notifier<SyncStatus> {
   /// Runs [work] alone: after the cycle running, if any, and with none
   /// started while it runs. Afterwards no cycle starts until the copy is
   /// opened again or reset (A15): ending a copy runs through here.
+  ///
+  /// [work] must end its hold itself, with `LocalCopyAccess.reset` or an
+  /// open, and must never wait on [exclusive] or [sendNow]: they queue
+  /// behind it.
   Future<T> exclusive<T>(Future<T> Function() work) =>
       _exclusively(work, hold: true);
 
@@ -149,17 +162,12 @@ class SyncController extends Notifier<SyncStatus> {
     try {
       return await _serial(() async {
         final reopened = _reopened;
-        final before = ref.mounted ? ref.read(localCopyAccessProvider) : null;
         try {
           return await work();
         } finally {
-          if (hold && ref.mounted) {
-            final after = ref.read(localCopyAccessProvider);
-            final freshlyOpened =
-                !identical(before, after) &&
-                (after is CopyAccessOpen || after is CopyAccessNone);
-            if (_reopened == reopened && !freshlyOpened) _held = true;
-          }
+          // Only an open from not open, or a reset, ends it: a token renewed
+          // in place (Open to Open) is the same copy.
+          if (hold && ref.mounted && _reopened == reopened) _held = true;
         }
       });
     } finally {
@@ -170,10 +178,18 @@ class SyncController extends Notifier<SyncStatus> {
 
   /// Queues [body] after everything queued before it.
   Future<T> _serial<T>(Future<T> Function() body) {
+    assert(
+      !identical(Zone.current[_underLock], this),
+      'A body run under the sync lock waited on the lock: it would never '
+      'end. Work given to exclusive() must not call exclusive() or '
+      'sendNow().',
+    );
     final previous = _tail;
     final done = Completer<void>();
     _tail = done.future;
-    return previous.then((_) => body()).whenComplete(done.complete);
+    return previous
+        .then((_) => runZoned(body, zoneValues: {_underLock: this}))
+        .whenComplete(done.complete);
   }
 
   bool get _mayCycle => ref.mounted && _exclusive == 0 && !_held;
@@ -183,7 +199,8 @@ class SyncController extends Notifier<SyncStatus> {
     if (running != null) return running;
     final done = Completer<void>();
     _cycling = done.future;
-    unawaited(_loop(done));
+    // Not the caller's lock zone: the loop only queues behind the caller.
+    runZoned(() => unawaited(_loop(done)), zoneValues: {_underLock: null});
     return done.future;
   }
 
@@ -194,7 +211,15 @@ class SyncController extends Notifier<SyncStatus> {
         final then = await _serial(_cycle);
         if (then == _Then.refresh && ref.mounted) await _refreshCopy();
       }
-    } on Object {
+    } on Object catch (error, stack) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: 'local copy sync',
+          context: ErrorDescription('while running a sync cycle'),
+        ),
+      );
       if (ref.mounted) _backOff(SyncPhase.failed);
     } finally {
       // Cleared with no wait after the last check, so a request that comes
@@ -277,6 +302,7 @@ class SyncController extends Notifier<SyncStatus> {
 
     switch (outcome) {
       case CycleDone(:final pending, :final conflicts):
+        _refreshedSinceDone = false;
         _retry?.call();
         _retry = null;
         _nextBackoff = firstBackoff;
@@ -308,6 +334,10 @@ class SyncController extends Notifier<SyncStatus> {
       // a fresh copy would delete them (A44).
       case CycleNeedsFreshCopy(:final conflicts) when conflicts > 0:
         _paused(SyncPhase.freshCopyNeeded, pending: 0, conflicts: conflicts);
+      // A48: a cursor lost again right after a fresh copy is not taken
+      // fresh again until a cycle completes.
+      case CycleNeedsFreshCopy() when _refreshedSinceDone:
+        _backOff(SyncPhase.offline, pending: 0, conflicts: 0);
       case CycleNeedsFreshCopy():
         _set(SyncPhase.refreshing, pending: 0, conflicts: 0);
         return _Then.refresh;
@@ -329,13 +359,18 @@ class SyncController extends Notifier<SyncStatus> {
 
   /// Takes the copy fresh, alone (A15), then cycles again.
   Future<void> _refreshCopy() async {
+    if (_held) return;
     final refreshed = await _exclusively(
-      () => ref.read(startCopyControllerProvider.notifier).refresh(),
+      // Work queued before it may have held the copy: it may be ending.
+      () async => _held || !ref.mounted
+          ? null
+          : await ref.read(startCopyControllerProvider.notifier).refresh(),
       hold: false,
     );
-    if (!ref.mounted) return;
+    if (!ref.mounted || refreshed == null) return;
     switch (refreshed) {
       case Success():
+        _refreshedSinceDone = true;
         _wanted = true;
       // A write came in meanwhile: sent first, by the next cycle.
       case Failure(:final code) when code == _outboxNotEmpty:
@@ -343,9 +378,9 @@ class SyncController extends Notifier<SyncStatus> {
       case Failure(:final code) when code == _conflictsUnresolved:
         _paused(SyncPhase.freshCopyNeeded);
       case Failure():
-        // Failed after the copy was ended: no open copy, and nothing to
-        // retry against it (the marker's ending is routed at start-up).
-        if (ref.read(localCopyAccessProvider) is! CopyAccessOpen) {
+        // Failed after the copy was ended: not a copy any more, and nothing
+        // to retry against it (the marker's ending is routed at start-up).
+        if (ref.read(localCopyAccessProvider) is CopyAccessNotAReplica) {
           _idle();
         } else {
           _backOff(SyncPhase.offline);

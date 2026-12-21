@@ -23,13 +23,18 @@ import 'package:fortuna_ui/features/local_copy/state/held_sign_in.dart';
 import '../../support/api_stub.dart' show ApiStub;
 import '../../support/copy_instance.dart';
 
+/// When every [tokenFor] token expires: one fixed instant, far ahead of any
+/// clock a test runs on, so two tokens made for the same claims are equal
+/// (a token's `exp` read from the wall clock differed across a second).
+final _tokenExpiry = DateTime.utc(2100);
+
 /// A token the client can actually read, so `grant` reaches a real session.
 String tokenFor({int role = 1, String subject = 'user-1'}) {
   String segment(Map<String, Object?> claims) =>
       base64Url.encode(utf8.encode(jsonEncode(claims))).replaceAll('=', '');
 
   return '${segment({'alg': 'none'})}.'
-      '${segment({'id': subject, 'role': role, 'exp': DateTime.now().add(const Duration(hours: 1)).millisecondsSinceEpoch ~/ 1000})}.signature';
+      '${segment({'id': subject, 'role': role, 'exp': _tokenExpiry.millisecondsSinceEpoch ~/ 1000})}.signature';
 }
 
 class FakeCredentials implements CredentialsRepository {

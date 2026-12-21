@@ -49,6 +49,7 @@ class _Cycle implements SyncCycle {
   final runs = <bool>[];
   final outcomes = <CycleOutcome>[];
   Completer<void>? hold;
+  Object? throws;
   int running = 0;
   int mostAtOnce = 0;
 
@@ -60,6 +61,8 @@ class _Cycle implements SyncCycle {
     try {
       final held = hold;
       if (held != null) await held.future;
+      final failure = throws;
+      if (failure != null) throw failure;
       return outcomes.isEmpty ? const CycleDone() : outcomes.removeAt(0);
     } finally {
       running--;
@@ -725,6 +728,124 @@ void main() {
         expect(rig.access.opens, 0, reason: 'not reopened either');
         expect(rig.timers.pendingAfters, isEmpty);
       },
+    );
+  });
+
+  group('fix round 1', () {
+    test('GivenExclusiveWork_WhenTokenRenewedDuringIt_ThenStillHeld', () async {
+      final rig = await _held();
+
+      await rig.controller.exclusive(() async {
+        // The ordinary in-place renewal: Open to Open, a new token.
+        rig.access.set(
+          CopyAccessOpen(token: 'core-token-2', expiresAt: DateTime.utc(2027)),
+        );
+      });
+      await rig.controller.requestCycle();
+      rig.controller.resumed();
+      await rig.elapse(syncInterval);
+
+      expect(rig.cycle.runs, isEmpty, reason: 'a renewal is not a reopen');
+    });
+
+    test('GivenFreshCopyNeededAgainAfterARefresh_WhenCycleEnds_ThenOneRefresh'
+        'ThenBackoff (A48)', () async {
+      final rig = await _held();
+      rig.cycle.outcomes.addAll([
+        const CycleNeedsFreshCopy(),
+        const CycleNeedsFreshCopy(),
+      ]);
+
+      await rig.controller.requestCycle();
+
+      expect(rig.start.refreshes, 1);
+      expect(rig.cycle.runs, hasLength(2));
+      expect(rig.status.phase, SyncPhase.offline);
+      expect(rig.timers.pendingAfters, [const Duration(seconds: 5)]);
+
+      // A completed cycle lets the next lost cursor refresh again.
+      rig.cycle.outcomes.addAll([
+        const CycleDone(),
+        const CycleNeedsFreshCopy(),
+      ]);
+      await rig.elapse(const Duration(seconds: 5));
+      await rig.controller.requestCycle();
+      expect(rig.start.refreshes, 2);
+    });
+
+    test(
+      'GivenHeldAfterExclusiveWork_WhenSentNow_ThenNullAndNothingSent',
+      () async {
+        final rig = await _held();
+        await rig.controller.exclusive(() async {});
+
+        final sent = await rig.controller.sendNow();
+
+        expect(sent, isNull, reason: 'skipped, told apart from a send');
+        expect(rig.cycle.runs, isEmpty);
+      },
+    );
+
+    test('GivenExclusiveQueuedBehindACycle_WhenTheCycleLosesItsCursor_Then'
+        'NoRefreshAfterTheWork', () async {
+      final rig = await _held();
+      final held = rig.cycle.hold = Completer<void>();
+      rig.cycle.outcomes.add(const CycleNeedsFreshCopy());
+      unawaited(rig.controller.requestCycle());
+      await pumpEventQueue();
+
+      final work = rig.controller.exclusive(() async {});
+      rig.cycle.hold = null;
+      held.complete();
+      await work;
+      await pumpEventQueue();
+
+      expect(rig.start.refreshes, 0, reason: 'held: the copy may be ending');
+    });
+
+    test('GivenRefreshFailsLeavingTheCopyFailed_WhenCycleEnds_ThenOffline'
+        'AndBacksOff', () async {
+      final rig = await _held();
+      rig.cycle.outcomes.add(const CycleNeedsFreshCopy());
+      rig.start.during = () async =>
+          rig.access.set(const CopyAccessFailed(copyCouldNotBeOpened));
+      rig.start.answers.add(
+        const Failure(message: freshCopyNotTaken, kind: FailureKind.conflict),
+      );
+
+      await rig.controller.requestCycle();
+
+      expect(rig.status.phase, SyncPhase.offline);
+      expect(rig.timers.pendingAfters, [const Duration(seconds: 5)]);
+    });
+
+    test('GivenCycleThrows_WhenRun_ThenReportedFailedAndBacksOff', () async {
+      final rig = await _held();
+      final reported = <Object>[];
+      final previous = FlutterError.onError;
+      FlutterError.onError = (details) => reported.add(details.exception);
+      addTearDown(() => FlutterError.onError = previous);
+      rig.cycle.throws = StateError('the cycle broke');
+
+      await rig.controller.requestCycle();
+
+      expect(reported, [isA<StateError>()]);
+      expect(rig.status.phase, SyncPhase.failed);
+      expect(rig.timers.pendingAfters, [const Duration(seconds: 5)]);
+    });
+
+    test(
+      'GivenExclusiveWork_WhenItCallsSendNow_ThenAssertionNotDeadlock',
+      () async {
+        final rig = await _held();
+
+        await expectLater(
+          rig.controller.exclusive(() => rig.controller.sendNow()),
+          throwsA(isA<AssertionError>()),
+        );
+      },
+      // Only so a deadlock fails fast; a pass never waits.
+      timeout: const Timeout(Duration(seconds: 5)),
     );
   });
 
