@@ -31,6 +31,49 @@ class UnavailableTokenStore implements TokenStore {
 
   @override
   Future<void> clear() async {}
+
+  @override
+  bool get usable => true;
+}
+
+/// Secure storage where nothing can be read, written or deleted, reset
+/// included (UC-11 AF-04).
+class _UnusableStorage extends Fake implements FlutterSecureStorage {
+  Never _fail() => throw PlatformException(code: 'init', message: 'none');
+
+  @override
+  Future<String?> read({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async => _fail();
+
+  @override
+  Future<void> write({
+    required String key,
+    required String? value,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async => _fail();
+
+  @override
+  Future<void> delete({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async => _fail();
 }
 
 /// Secure storage whose token entry can't be read and can be deleted.
@@ -302,8 +345,10 @@ void main() {
 
       final state = container.read(sessionRestoreProvider);
       expect(state, isA<SessionRestoreFailed>());
-      expect((state as SessionRestoreFailed).canRetry, isTrue);
-      expect(state.message, 'The instance could not be reached.');
+      expect(
+        (state as SessionRestoreFailed).message,
+        'The instance could not be reached.',
+      );
       expect(container.read(sessionProvider), isA<SignedOut>());
       // The token may well still be valid — we simply could not ask.
       expect(await store.read(), isNotNull);
@@ -342,20 +387,61 @@ void main() {
       expect(repository.calls, 1);
     });
 
-    test('Given secure storage is unavailable '
-        'When the session is restored '
-        'Then it reports so and offers no retry (UC-11 AF-04)', () async {
+    test(
+      'Given a token store whose read fails '
+      'When the session is restored '
+      'Then it goes on to sign-in, never stuck at start-up (UC-11 AF-04)',
+      () async {
+        final repository = FakeSessionRepository(
+          const Success(VerifiedProfile()),
+        );
+        final container = containerWith(
+          tokenStore: UnavailableTokenStore(),
+          repository: repository,
+        );
+
+        await container.read(sessionRestoreProvider.notifier).restore();
+
+        expect(
+          container.read(sessionRestoreProvider),
+          isA<SessionRestoreComplete>(),
+        );
+        expect(container.read(sessionProvider), isA<SignedOut>());
+        expect(repository.calls, 0);
+      },
+    );
+
+    test('GivenSecureStorageThatCanBeNeitherReadNorReset_WhenRestoredAndThen'
+        'SignedIn_ThenTheSessionHoldsForThisRun (UC-11 AF-04)', () async {
+      final store = SecureTokenStore(_UnusableStorage());
       final container = containerWith(
-        tokenStore: UnavailableTokenStore(),
+        tokenStore: store,
         repository: FakeSessionRepository(const Success(VerifiedProfile())),
       );
 
       await container.read(sessionRestoreProvider.notifier).restore();
 
-      final state = container.read(sessionRestoreProvider);
-      expect(state, isA<SessionRestoreFailed>());
-      expect((state as SessionRestoreFailed).canRetry, isFalse);
+      expect(
+        container.read(sessionRestoreProvider),
+        isA<SessionRestoreComplete>(),
+      );
       expect(container.read(sessionProvider), isA<SignedOut>());
+      expect(store.usable, isFalse);
+
+      final token = tokenWith(_ownerToken);
+      await container
+          .read(sessionProvider.notifier)
+          .grant(
+            token: token,
+            session: const SignedIn(
+              role: Role.accountOwner,
+              mode: AppMode.connected,
+              subjectReference: 'subject-1',
+            ),
+          );
+
+      expect(container.read(sessionProvider), isA<SignedIn>());
+      expect(await store.read(), token);
     });
 
     test('Given a stored token naming an unrecognized role '

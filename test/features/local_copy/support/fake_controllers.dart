@@ -64,6 +64,18 @@ class FakeStart extends StartCopyController {
   }) async => calls.add('submit:$name:$password');
 
   @override
+  Future<void> discardUnownedData() async => calls.add('discardUnownedData');
+
+  /// What [useThisDeviceOnly] answers.
+  bool entersLocalMode = false;
+
+  @override
+  Future<bool> useThisDeviceOnly() async {
+    calls.add('useThisDeviceOnly');
+    return entersLocalMode;
+  }
+
+  @override
   void confirmSaved() => calls.add('confirmSaved');
 
   @override

@@ -1,4 +1,6 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/network/local_copy_access.dart';
@@ -24,6 +26,81 @@ class UnclearableTokenStore implements TokenStore {
 
   @override
   Future<void> clear() async => throw StateError('cannot clear');
+
+  @override
+  bool get usable => true;
+}
+
+/// A store whose `read` always fails, as a store other than the platform's
+/// may.
+class _UnreadableTokenStore extends InMemoryTokenStore {
+  @override
+  Future<String?> read() async => throw StateError('cannot read');
+}
+
+/// Secure storage where nothing can be read, written or deleted, reset
+/// included (UC-11 AF-04).
+class _UnusableStorage extends Fake implements FlutterSecureStorage {
+  Never _fail() => throw PlatformException(code: 'init', message: 'none');
+
+  @override
+  Future<String?> read({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async => _fail();
+
+  @override
+  Future<void> write({
+    required String key,
+    required String? value,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async => _fail();
+
+  @override
+  Future<void> delete({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async => _fail();
+}
+
+/// Secure storage that reads and deletes, and whose writes fail.
+class _UnwritableStorage extends _UnusableStorage {
+  @override
+  Future<String?> read({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async => null;
+
+  @override
+  Future<void> delete({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async {}
 }
 
 const _session = SignedIn(
@@ -115,6 +192,58 @@ void main() {
 
       expect(container.read(sessionProvider), isA<SignedOut>());
       expect(await store.read(), isNull);
+    });
+  });
+
+  group('SessionController with secure storage that cannot be used', () {
+    test('GivenAStoreWhoseReadFails_WhenTheSessionIsRestored_ThenItIsSigned'
+        'OutWithoutThrowing (UC-11 AF-04)', () async {
+      final container = containerWith(_UnreadableTokenStore());
+      final asked = <String>[];
+
+      await container
+          .read(sessionProvider.notifier)
+          .restore(
+            verify: (token) async {
+              asked.add(token);
+              return _session;
+            },
+          );
+
+      expect(container.read(sessionProvider), isA<SignedOut>());
+      expect(asked, isEmpty);
+    });
+
+    test('GivenStorageThatCanBeNeitherReadNorReset_WhenSignedIn_ThenThe'
+        'SessionHoldsWithItsTokenInMemory (UC-11 AF-04)', () async {
+      final store = SecureTokenStore(_UnusableStorage());
+      final container = containerWith(store);
+      await container
+          .read(sessionProvider.notifier)
+          .restore(verify: (_) async => _session);
+      expect(container.read(sessionProvider), isA<SignedOut>());
+
+      await container
+          .read(sessionProvider.notifier)
+          .grant(token: 'a-token', session: _session);
+
+      expect(container.read(sessionProvider), _session);
+      expect(await store.read(), 'a-token');
+      expect(store.usable, isFalse);
+    });
+
+    test('GivenAWriteThatFails_WhenSignedIn_ThenTheSessionHoldsWithItsToken'
+        'InMemory', () async {
+      final store = SecureTokenStore(_UnwritableStorage());
+      final container = containerWith(store);
+
+      await container
+          .read(sessionProvider.notifier)
+          .grant(token: 'a-token', session: _session);
+
+      expect(container.read(sessionProvider), _session);
+      expect(await store.read(), 'a-token');
+      expect(store.usable, isFalse);
     });
   });
 
@@ -520,4 +649,7 @@ class _CountingStore implements TokenStore {
 
   @override
   Future<void> clear() => _inner.clear();
+
+  @override
+  bool get usable => _inner.usable;
 }

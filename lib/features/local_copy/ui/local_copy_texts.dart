@@ -14,13 +14,6 @@ const signInHeldByCopy =
     "This device keeps another account's copy. Your sign-in is held until "
     'you choose what happens to that copy.';
 
-/// A74: what a tab is told when it was signed out because another tab of
-/// this browser took a copy of another account's data, which this tab's
-/// account can't use.
-const signedOutForAnotherCopy =
-    "Another tab took a copy of another account's data on this device, so "
-    'you were signed out here.';
-
 /// A fresh copy that failed after the old copy was cleared. Only taken with
 /// an empty outbox, so every change made on the device had reached the
 /// server.
@@ -480,3 +473,41 @@ const recoveredNoNewCodes =
 /// by a sign-out.
 const copyAccountErasedText =
     "This device's copy belongs to an account that was erased.";
+
+// ---------------------------------------------------------------------------
+// Text the fixed copy has none for (a start that never dead-ends), listed for
+// the owner's review.
+
+/// A start found what a copy kept as local data left (`keptData`): the
+/// local account made next adopts it, so it is never offered for
+/// discarding.
+const deviceKeepsKeptData =
+    'This device keeps the data of an earlier copy. Open it in local mode '
+    'before keeping a new copy here.';
+
+/// A start found a copy this device has no key for, or data no account
+/// here can open (`leftovers`): discarding it lets the start go on.
+const deviceHoldsUnownedData =
+    'This device holds data that no account here can open. Discard it to '
+    'keep a copy on this device.';
+
+// ---------------------------------------------------------------------------
+// Text the fixed copy has none for (secure storage reset in this run, A74),
+// listed for the owner's review.
+
+/// A start after the token store reset the device's secure storage in this
+/// run: the reset dropped the device key, and its options hold until the
+/// app ends, so a key written now might not stay.
+const startBlockedAfterStorageReset =
+    'Restart Fortuna before keeping a copy on this device.';
+
+// ---------------------------------------------------------------------------
+// Text the fixed copy has none for (another tab's copy, A74), listed for the
+// owner's review.
+
+/// A74: what a tab is told when it was signed out because another tab of
+/// this browser took a copy of another account's data, which this tab's
+/// account can't use.
+const signedOutForAnotherCopy =
+    "Another tab took a copy of another account's data on this device, so "
+    'you were signed out here.';

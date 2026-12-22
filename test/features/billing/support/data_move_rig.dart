@@ -94,6 +94,30 @@ class FakeCore {
   /// What opening the copy answers instead, when set.
   Failure<ReplicaState>? openReplicaFailure;
 
+  /// What the core holds with no copy and no local account, as its vacancy
+  /// says it (`keptData`, `leftovers`); `null` when it holds nothing else.
+  CoreVacancy? holds;
+
+  /// What asking the vacancy answers instead, when set.
+  Failure<CoreVacancy>? vacancyFailure;
+
+  /// What the next askings of the vacancy answer, in order, before
+  /// [vacancy] does again: a core that changed in between.
+  final List<CoreVacancy> vacancyAnswers = [];
+
+  /// What forgetting answers instead, when set.
+  Failure<void>? forgetFailure;
+
+  /// How many times `forget` cleared something.
+  int forgets = 0;
+
+  /// What `GET /api/replica/vacancy` answers, in the core's precedence.
+  CoreVacancy get vacancy => copy != null
+      ? CoreVacancy.replica
+      : accountExists
+      ? CoreVacancy.localAccount
+      : holds ?? CoreVacancy.vacant;
+
   /// What a start answers; by default the copy is made.
   Result<ImportOutcome> startResult = const Success(ImportOutcome());
 
@@ -255,6 +279,43 @@ class _FakeCoreSession implements LocalCoreSession {
   }
 
   @override
+  Future<Result<CoreVacancy>> replicaVacancy() async {
+    core.events.add('core.vacancy');
+    final refused = core.vacancyFailure;
+    if (refused != null) return refused;
+    if (core.vacancyAnswers.isNotEmpty) {
+      return Success(core.vacancyAnswers.removeAt(0));
+    }
+    return Success(core.vacancy);
+  }
+
+  @override
+  Future<Result<void>> forgetReplica() async {
+    core.events.add('core.forget');
+    final refused = core.forgetFailure;
+    if (refused != null) return refused;
+    switch (core.vacancy) {
+      case CoreVacancy.replica:
+        core
+          ..copy = null
+          ..copyKey = null;
+      case CoreVacancy.leftovers:
+        core.holds = null;
+      // Kept data, a local account or nothing: not the core's to forget.
+      case CoreVacancy.keptData ||
+          CoreVacancy.localAccount ||
+          CoreVacancy.vacant:
+        return const Failure(
+          message: 'This core holds no local copy.',
+          kind: FailureKind.conflict,
+          code: notAReplicaCode,
+        );
+    }
+    core.forgets++;
+    return const Success(null);
+  }
+
+  @override
   Future<Result<ImportOutcome>> startReplica({
     required String serverAddress,
     required String subject,
@@ -262,6 +323,15 @@ class _FakeCoreSession implements LocalCoreSession {
     required PersonalArchive archive,
   }) async {
     core.events.add('core.replicaStart');
+    // As the core does: a start only in a core whose vacancy is vacant. A
+    // refused start takes nothing, so it is not among [FakeCore.starts].
+    if (core.vacancy != CoreVacancy.vacant) {
+      return const Failure(
+        message: 'A local copy starts only in an empty core.',
+        kind: FailureKind.conflict,
+        code: coreNotEmptyCode,
+      );
+    }
     core.starts.add((
       serverAddress: serverAddress,
       subject: subject,

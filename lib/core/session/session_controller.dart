@@ -120,11 +120,20 @@ class SessionController extends Notifier<SessionState> {
   /// [verify] asks the API whether the stored token is still good. The session
   /// is **never** granted on the presence of a token alone — an unverified
   /// token is exactly the case `AF-03` refuses to admit.
+  ///
+  /// A store that can't be read restores nothing: the user signs in, and the
+  /// app is never stuck at start-up (`AF-04`).
   Future<void> restore({
     required Future<SignedIn?> Function(String token) verify,
   }) async {
     final store = ref.read(tokenStoreProvider);
-    final token = await store.read();
+    final String? token;
+    try {
+      token = await store.read();
+    } on Object {
+      state = const SignedOut();
+      return;
+    }
 
     if (token == null || token.isEmpty) {
       state = const SignedOut();

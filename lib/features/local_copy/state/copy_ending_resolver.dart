@@ -86,7 +86,7 @@ class CopyEndingResolver {
             // and is erased as one that opens.
             case LostCopyDiscard.opened:
               await _stillOpens(marker);
-            case LostCopyDiscard.failed:
+            case LostCopyDiscard.elsewhere || LostCopyDiscard.failed:
               await _endErasedSession(marker, accountErasedCopyNotYet);
           }
         // A68: the account is gone, so its session ends even where the
@@ -213,7 +213,5 @@ class CopyEndingResolver {
 
   Future<void> _clearEnding(LocalCopyMarker marker) => _ref
       .read(instanceConfigProvider.notifier)
-      .useLocalCopy(
-        LocalCopyMarker(address: marker.address, subject: marker.subject),
-      );
+      .useLocalCopy(marker.withoutEnding());
 }

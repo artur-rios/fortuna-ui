@@ -41,12 +41,13 @@ final class SessionRestoreComplete extends SessionRestoreState {
 ///
 /// Distinct from "no session": the difference between "you are signed out" and
 /// "we could not tell" matters to the person looking at the screen, and only
-/// one of them is worth offering a retry for.
+/// one of them is worth offering a retry for. Every failure left is one a
+/// retry can help (`AF-03`, a core open in another tab): storage this platform
+/// cannot provide (`AF-04`) is not a failure, and goes on to sign-in.
 @immutable
 final class SessionRestoreFailed extends SessionRestoreState {
   const SessionRestoreFailed({
     required this.message,
-    required this.canRetry,
     this.openElsewhere = false,
   });
 
@@ -55,10 +56,6 @@ final class SessionRestoreFailed extends SessionRestoreState {
   /// Whether the web core is held by another tab (`FR-CF-12`): the message
   /// then asks the user to "select Try again", so the retry must be named so.
   final bool openElsewhere;
-
-  /// Whether retrying could plausibly help. True for an unreachable instance
-  /// (`AF-03`), false for storage this platform cannot provide (`AF-04`).
-  final bool canRetry;
 }
 
 final sessionRestoreProvider =
@@ -74,20 +71,15 @@ class SessionRestoreController extends Notifier<SessionRestoreState> {
   Future<void> restore() async {
     state = const SessionRestoreInProgress();
 
-    final String? token;
+    String? token;
     try {
       token = await ref.read(tokenStoreProvider).read();
     } on Object {
       // AF-04. The platform cannot give us secure storage — on the web with
-      // site data blocked, for instance. Reported honestly, and not retried:
-      // it will fail identically next time.
-      state = const SessionRestoreFailed(
-        message:
-            'This device cannot store a session securely, so a previous one '
-            'could not be restored. Please sign in.',
-        canRetry: false,
-      );
-      return;
+      // site data blocked, for instance. There is no session to restore, and
+      // the app goes on as with none, never stuck here. (The platform's
+      // store answers none itself, and holds the next session in memory.)
+      token = null;
     }
 
     // AF-01. No token is the ordinary case on a first run, and is not a
@@ -206,7 +198,6 @@ class SessionRestoreController extends Notifier<SessionRestoreState> {
           case FailureKind.tooLarge:
             state = SessionRestoreFailed(
               message: message,
-              canRetry: true,
               // The core's problem reaches here only as its message, which
               // the transport words with coreProblemMessage.
               openElsewhere:

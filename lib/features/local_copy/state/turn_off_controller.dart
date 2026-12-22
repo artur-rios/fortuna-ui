@@ -108,11 +108,13 @@ class TurnOffController extends Notifier<TurnOffState> {
       return;
     }
 
-    // AF-01: sending needs the copy's account, verified by the server.
+    // AF-01: sending needs the copy's account, verified by the server. A
+    // copy of an erased account sends nothing (FR-SY-18): only its account
+    // is asked for, and the erase goes on with nothing to lose.
     final session = ref.read(sessionProvider);
     if (session is! SignedIn ||
         session.subjectReference != marker.subject ||
-        session.server != ServerSession.verified) {
+        (!marker.accountErased && session.server != ServerSession.verified)) {
       state = const TurnOffNeedsConnection();
       return;
     }
@@ -169,6 +171,7 @@ class TurnOffController extends Notifier<TurnOffState> {
     state = switch (outcome) {
       LostCopyDiscard.discarded => const TurnOffDone(),
       LostCopyDiscard.opened => const TurnOffIdle(),
+      LostCopyDiscard.elsewhere => const TurnOffFailed(copyHeldElsewhere),
       LostCopyDiscard.failed => const TurnOffFailed(copyNotDiscarded),
     };
   }
@@ -190,7 +193,10 @@ class TurnOffController extends Notifier<TurnOffState> {
       SyncPhase.pausedPayment => pausedPaymentText,
       SyncPhase.failed => copyCouldNotBeOpened,
       SyncPhase.elsewhere => copyHeldElsewhere,
-      SyncPhase.accountErased => copyAccountErasedText,
+      // FR-SY-18: nothing can be sent. With nothing to lose the copy is
+      // erased, as any turn-off's is.
+      SyncPhase.accountErased when sent.pending > 0 || sent.conflicts > 0 =>
+        copyAccountErasedText,
       _ when sent.pending > 0 => changesWaitingText(sent.pending),
       _ => null,
     };

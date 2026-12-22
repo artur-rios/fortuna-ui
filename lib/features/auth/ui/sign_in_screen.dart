@@ -23,6 +23,20 @@ import '../../../core/session/session_controller.dart';
 import '../data/google_identity.dart';
 import '../state/sign_in_controller.dart';
 
+/// The way from a server to local mode (UC-01 AF-08), also offered where a
+/// copy's start finds data kept for a local account.
+const useThisDeviceOnlyLabel = 'Use this device only';
+
+// ---------------------------------------------------------------------------
+// Text the fixed copy has none for (secure storage that can't be used),
+// listed for the owner's review.
+
+/// UC-11 AF-04: the device's secure storage can't keep the session token, so
+/// a session holds only until the app ends.
+const cannotStaySignedIn =
+    "This device can't keep you signed in: you'll be asked to sign in each "
+    'time Fortuna starts.';
+
 class SignInScreen extends ConsumerStatefulWidget {
   const SignInScreen({super.key});
 
@@ -82,6 +96,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       SignedOut(:final reason?) => reason,
       _ => null,
     };
+    // AF-04 of UC-11: the session this sign-in opens is held in memory only.
+    final cannotStay = !ref.watch(tokenStoreProvider).usable;
 
     return Scaffold(
       body: Center(
@@ -99,6 +115,14 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 24),
+
+                if (cannotStay) ...[
+                  const KeyedSubtree(
+                    key: Key('signIn.cannotStay'),
+                    child: _Notice(message: cannotStaySignedIn),
+                  ),
+                  const SizedBox(height: 16),
+                ],
 
                 if (ended != null && state.message == null) ...[
                   KeyedSubtree(
@@ -228,7 +252,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     onPressed: state.isBusy
                         ? null
                         : () => unawaited(_useThisDevice()),
-                    child: const Text('Use this device only'),
+                    child: const Text(useThisDeviceOnlyLabel),
                   ),
               ],
             ),

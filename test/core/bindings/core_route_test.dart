@@ -231,6 +231,17 @@ void main() {
       expect(resolved!.symbol, 'fortuna_replica_attachments_missing');
     });
 
+    test('GivenVacancy_WhenResolved_ThenTheCoresVacancyAndNotTheState', () {
+      expect(
+        resolveCoreRoute('GET', '/api/replica/vacancy')?.symbol,
+        'fortuna_replica_vacancy',
+      );
+      expect(
+        resolveCoreRoute('GET', '/api/replica')?.symbol,
+        'fortuna_replica_state',
+      );
+    });
+
     test('GivenNoRoutesArgument_WhenReplicaResolved_ThenAllRoutesAreUsed', () {
       expect(
         resolveCoreRoute('POST', '/api/replica/end')?.symbol,
@@ -239,12 +250,12 @@ void main() {
     });
 
     test('GivenVendoredHeader_WhenReplicaRoutesRead_'
-        'ThenSixteenSymbolsDeclaredAndNoneGenerated', () {
+        'ThenSeventeenSymbolsDeclaredAndNoneGenerated', () {
       final header = File('native/include/fortuna_core.h').readAsStringSync();
       final symbols = replicaRoutes.map((route) => route.symbol).toList();
 
-      expect(symbols, hasLength(16));
-      expect(symbols.toSet(), hasLength(16));
+      expect(symbols, hasLength(17));
+      expect(symbols.toSet(), hasLength(17));
       final generated = coreRoutes.map((route) => route.symbol).toSet();
       for (final symbol in symbols) {
         expect(header, contains(RegExp('int $symbol\\(')), reason: symbol);

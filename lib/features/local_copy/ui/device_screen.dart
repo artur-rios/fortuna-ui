@@ -19,6 +19,7 @@ import '../../../core/config/instance_config.dart';
 import '../../../core/network/local_copy_access.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
+import '../../auth/ui/sign_in_screen.dart' show useThisDeviceOnlyLabel;
 import '../../billing/data/billing_repository.dart';
 import '../../billing/data/data_import_repository.dart';
 import '../state/device_mode.dart';
@@ -47,9 +48,10 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   /// The status text shown last, kept while a cycle runs.
   String? _status;
 
-  /// A74: the last discard of a copy whose key is lost failed, so it is
-  /// said beside the button offering it again.
-  bool _discardFailed = false;
+  /// A74: why the last discard of a copy whose key is lost didn't happen,
+  /// said beside the button offering it again: it failed, or another tab
+  /// holds the copy (A61).
+  String? _discardFailure;
 
   @override
   void initState() {
@@ -148,12 +150,12 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
             _statusSection(elsewhere: elsewhere),
             // Offered here unless turning off offers it already.
             if (keyLost && turnOff is! TurnOffKeyLost) ...[
-              if (_discardFailed) ...[
+              if (_discardFailure case final failure?) ...[
                 const SizedBox(height: 16),
                 Semantics(
                   liveRegion: true,
                   child: Text(
-                    copyNotDiscarded,
+                    failure,
                     key: const Key('localCopy.discardLost.failed'),
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.error,
@@ -171,14 +173,19 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   }
 
   /// A69: the copy whose key is lost is discarded. A discard that failed is
-  /// said, not left silent, with the discard offered again. A key back
-  /// meanwhile opens the copy (A74), and nothing is said.
+  /// said, not left silent, with the discard offered again; one another tab
+  /// stopped says so (A61). A key back meanwhile opens the copy (A74), and
+  /// nothing is said.
   Future<void> _discardLost() async {
-    if (_discardFailed) setState(() => _discardFailed = false);
+    if (_discardFailure != null) setState(() => _discardFailure = null);
     final outcome = await ref.read(lostCopyProvider).discard();
     if (!mounted) return;
-    final failed = outcome == LostCopyDiscard.failed;
-    if (failed != _discardFailed) setState(() => _discardFailed = failed);
+    final failure = switch (outcome) {
+      LostCopyDiscard.failed => copyNotDiscarded,
+      LostCopyDiscard.elsewhere => copyHeldElsewhere,
+      LostCopyDiscard.discarded || LostCopyDiscard.opened => null,
+    };
+    if (failure != _discardFailure) setState(() => _discardFailure = failure);
   }
 
   void _choose(
@@ -196,6 +203,8 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
       case DeviceMode.serverOnly when holds:
         if (start is StartDone ||
             start is StartNothingChanged ||
+            start is StartBlockedByUnownedData ||
+            start is StartKeepsKeptData ||
             start is StartFailed) {
           _start.cancel();
         }
@@ -263,6 +272,17 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
       text: Text(reason, key: const Key('localCopy.nothingChanged')),
       onDismiss: _start.cancel,
     ),
+    StartBlockedByUnownedData(:final discardFailed) => _UnownedData(
+      discardFailed: discardFailed,
+      onDiscard: _start.discardUnownedData,
+      onDismiss: _start.cancel,
+    ),
+    StartKeepsKeptData(:final error) => _KeptData(
+      error: error,
+      offered: ref.watch(instanceConfigProvider).offlineAvailable,
+      onUseThisDevice: _useThisDeviceOnly,
+      onDismiss: _start.cancel,
+    ),
     StartFailed(:final failure) => _Outcome(
       text: Text(failure.message, key: const Key('localCopy.failed')),
       // A start whose end is known left the device as it was (AF-02); one
@@ -273,6 +293,13 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
       onDismiss: _start.cancel,
     ),
   };
+
+  /// The kept data opened in local mode: signed out, and on to the local
+  /// sign-in, where the local account created next adopts it.
+  Future<void> _useThisDeviceOnly() async {
+    final entered = await _start.useThisDeviceOnly();
+    if (entered && mounted) context.go(Routes.localSignIn);
+  }
 
   Widget _statusSection({required bool elsewhere}) {
     final status = ref.watch(syncControllerProvider);
@@ -310,27 +337,123 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   }
 }
 
+/// A start stopped by the data an earlier copy kept: said, with the way to
+/// open it in local mode where this device can run it.
+class _KeptData extends StatelessWidget {
+  const _KeptData({
+    required this.error,
+    required this.offered,
+    required this.onUseThisDevice,
+    required this.onDismiss,
+  });
+
+  final String? error;
+  final bool offered;
+  final Future<void> Function() onUseThisDevice;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final error = this.error;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Outcome(
+          text: const Text(deviceKeepsKeptData, key: Key('localCopy.keptData')),
+          onDismiss: onDismiss,
+        ),
+        if (error != null) ...[
+          const SizedBox(height: 8),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              error,
+              key: const Key('localCopy.keptData.failed'),
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        ],
+        if (offered) ...[
+          const SizedBox(height: 8),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: OutlinedButton(
+              key: const Key('localCopy.useThisDevice'),
+              onPressed: () => unawaited(onUseThisDevice()),
+              child: const Text(useThisDeviceOnlyLabel),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// A start blocked by data no key or account here opens: said, with the
+/// discard offered (after its warning) and a refused one said beside it.
+class _UnownedData extends StatelessWidget {
+  const _UnownedData({
+    required this.discardFailed,
+    required this.onDiscard,
+    required this.onDismiss,
+  });
+
+  final bool discardFailed;
+  final Future<void> Function() onDiscard;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _Outcome(
+        text: const Text(
+          deviceHoldsUnownedData,
+          key: Key('localCopy.unownedData'),
+        ),
+        onDismiss: onDismiss,
+      ),
+      if (discardFailed) ...[
+        const SizedBox(height: 8),
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            copyNotDiscarded,
+            key: const Key('localCopy.discardUnowned.failed'),
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        ),
+      ],
+      const SizedBox(height: 8),
+      _DiscardLost(onDiscard: onDiscard, keyName: 'discardUnowned'),
+    ],
+  );
+}
+
 /// A69: *Discard this device's copy*, once the user is warned that what
 /// wasn't sent from this device can't be recovered.
 class _DiscardLost extends StatelessWidget {
-  const _DiscardLost({required this.onDiscard});
+  const _DiscardLost({required this.onDiscard, this.keyName = 'discardLost'});
 
   final Future<void> Function() onDiscard;
+
+  /// The name its button and dialog are found by (`localCopy.<keyName>`).
+  final String keyName;
 
   Future<void> _confirm(BuildContext context) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        key: const Key('localCopy.discardLost.dialog'),
+        key: Key('localCopy.$keyName.dialog'),
         content: const Text(discardLostCopyWarning),
         actions: [
           TextButton(
-            key: const Key('localCopy.discardLost.cancel'),
+            key: Key('localCopy.$keyName.cancel'),
             onPressed: () => Navigator.of(context).pop(false),
             child: const Text(cancelLabel),
           ),
           FilledButton(
-            key: const Key('localCopy.discardLost.confirm'),
+            key: Key('localCopy.$keyName.confirm'),
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text(discardLostCopyLabel),
           ),
@@ -344,7 +467,7 @@ class _DiscardLost extends StatelessWidget {
   Widget build(BuildContext context) => Align(
     alignment: AlignmentDirectional.centerStart,
     child: OutlinedButton(
-      key: const Key('localCopy.discardLost'),
+      key: Key('localCopy.$keyName'),
       onPressed: () => unawaited(_confirm(context)),
       child: const Text(discardLostCopyLabel),
     ),
