@@ -17,7 +17,8 @@ import 'package:retrofit/retrofit.dart'
         Body,
         Headers,
         Path,
-        Query;
+        Query,
+        Header;
 
 import 'models/category_lifecycle_command_output_data_output_response.dart'
     show CategoryLifecycleCommandOutputDataOutput$Response;
@@ -97,6 +98,9 @@ abstract class CategoriesClient {
     },
     CancelToken? cancelToken,
     Options? options,
+    String? fortunaAssignedIds,
+    String? fortunaReplayId,
+    String? fortunaCopyCursor,
     required CreateCategoryCommand body,
   }) async {
     final _options = (options ?? Options()).copyWith(
@@ -109,6 +113,10 @@ abstract class CategoriesClient {
             in (options?.headers ?? const <String, Object?>{}).entries)
           if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
         'Accept': "application/json",
+        if (fortunaAssignedIds != null)
+          "Fortuna-Assigned-Ids": fortunaAssignedIds,
+        if (fortunaReplayId != null) "Fortuna-Replay-Id": fortunaReplayId,
+        if (fortunaCopyCursor != null) "Fortuna-Copy-Cursor": fortunaCopyCursor,
       },
     );
     final response = await _transport.request<dynamic>(
@@ -132,6 +140,15 @@ abstract class CategoriesClient {
     },
     @CancelRequest() CancelToken? cancelToken,
     Options? options,
+
+    /// Ids the client gave the records this request creates, as a JSON object of role to GUID (for example `{"account":"<guid>"}`); the server uses them instead of making its own. Honoured whatever `FORTUNA_SYNC_ENABLED` says. A malformed value is refused as `invalid-assigned-ids` (400) and an id already used as `id-taken` (409). An id a natural key answers with an existing server record comes back in `Fortuna-Superseded`.
+    @Header('Fortuna-Assigned-Ids') String? fortunaAssignedIds,
+
+    /// Names this delivery of the request, so that sending it again after a lost answer applies it once: the second delivery gets the first one's answer, with `Fortuna-Replayed: true`. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; not a GUID is refused (400). While the first delivery is still being applied the answer is 503 with `Retry-After`.
+    @Header('Fortuna-Replay-Id') String? fortunaReplayId,
+
+    /// The copy's feed cursor. Required with `Fortuna-Replay-Id` while sync is on; a cursor of another account is refused with 409 `copy-account-erased`.
+    @Header('Fortuna-Copy-Cursor') String? fortunaCopyCursor,
     @Body() required CreateCategoryCommand body,
   });
   Future<CategoryOutputDataOutput$Response> _getApiCategoriesByIdWithOptions({
@@ -188,6 +205,10 @@ abstract class CategoriesClient {
     CancelToken? cancelToken,
     Options? options,
     required String id,
+    String? fortunaAssignedIds,
+    String? fortunaReplayId,
+    String? fortunaCopyCursor,
+    String? ifMatch,
     required UpdateCategoryCommand body,
   }) async {
     final _options = (options ?? Options()).copyWith(
@@ -200,6 +221,11 @@ abstract class CategoriesClient {
             in (options?.headers ?? const <String, Object?>{}).entries)
           if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
         'Accept': "application/json",
+        if (fortunaAssignedIds != null)
+          "Fortuna-Assigned-Ids": fortunaAssignedIds,
+        if (fortunaReplayId != null) "Fortuna-Replay-Id": fortunaReplayId,
+        if (fortunaCopyCursor != null) "Fortuna-Copy-Cursor": fortunaCopyCursor,
+        if (ifMatch != null) "If-Match": ifMatch,
       },
     );
     final response = await _transport.request<dynamic>(
@@ -224,6 +250,18 @@ abstract class CategoriesClient {
     @CancelRequest() CancelToken? cancelToken,
     Options? options,
     @Path('id') required String id,
+
+    /// Ids the client gave the records this request creates, as a JSON object of role to GUID (for example `{"account":"<guid>"}`); the server uses them instead of making its own. Honoured whatever `FORTUNA_SYNC_ENABLED` says. A malformed value is refused as `invalid-assigned-ids` (400) and an id already used as `id-taken` (409). An id a natural key answers with an existing server record comes back in `Fortuna-Superseded`.
+    @Header('Fortuna-Assigned-Ids') String? fortunaAssignedIds,
+
+    /// Names this delivery of the request, so that sending it again after a lost answer applies it once: the second delivery gets the first one's answer, with `Fortuna-Replayed: true`. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; not a GUID is refused (400). While the first delivery is still being applied the answer is 503 with `Retry-After`.
+    @Header('Fortuna-Replay-Id') String? fortunaReplayId,
+
+    /// The copy's feed cursor. Required with `Fortuna-Replay-Id` while sync is on; a cursor of another account is refused with 409 `copy-account-erased`.
+    @Header('Fortuna-Copy-Cursor') String? fortunaCopyCursor,
+
+    /// The record's version the client's change is based on, a non-negative whole number in quotes (for example `"42"`; 0 for a record never journaled). The write is refused as `changed-since` (412) when the record's current version is greater. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; a malformed value is refused (400).
+    @Header('If-Match') String? ifMatch,
     @Body() required UpdateCategoryCommand body,
   });
   Future<CategoryLifecycleCommandOutputDataOutput$Response>
@@ -235,12 +273,24 @@ abstract class CategoriesClient {
     CancelToken? cancelToken,
     Options? options,
     required String id,
+    String? fortunaAssignedIds,
+    String? fortunaReplayId,
+    String? fortunaCopyCursor,
+    String? ifMatch,
   }) async {
     final _options = (options ?? Options()).copyWith(
       method: "DELETE",
       responseType: ResponseType.json,
       extra: {...?options?.extra, ...extra},
-      headers: {...?options?.headers, 'Accept': "application/json"},
+      headers: {
+        ...?options?.headers,
+        'Accept': "application/json",
+        if (fortunaAssignedIds != null)
+          "Fortuna-Assigned-Ids": fortunaAssignedIds,
+        if (fortunaReplayId != null) "Fortuna-Replay-Id": fortunaReplayId,
+        if (fortunaCopyCursor != null) "Fortuna-Copy-Cursor": fortunaCopyCursor,
+        if (ifMatch != null) "If-Match": ifMatch,
+      },
     );
     final response = await _transport.request<dynamic>(
       "/api/categories/" + id.toString(),
@@ -263,6 +313,18 @@ abstract class CategoriesClient {
     @CancelRequest() CancelToken? cancelToken,
     Options? options,
     @Path('id') required String id,
+
+    /// Ids the client gave the records this request creates, as a JSON object of role to GUID (for example `{"account":"<guid>"}`); the server uses them instead of making its own. Honoured whatever `FORTUNA_SYNC_ENABLED` says. A malformed value is refused as `invalid-assigned-ids` (400) and an id already used as `id-taken` (409). An id a natural key answers with an existing server record comes back in `Fortuna-Superseded`.
+    @Header('Fortuna-Assigned-Ids') String? fortunaAssignedIds,
+
+    /// Names this delivery of the request, so that sending it again after a lost answer applies it once: the second delivery gets the first one's answer, with `Fortuna-Replayed: true`. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; not a GUID is refused (400). While the first delivery is still being applied the answer is 503 with `Retry-After`.
+    @Header('Fortuna-Replay-Id') String? fortunaReplayId,
+
+    /// The copy's feed cursor. Required with `Fortuna-Replay-Id` while sync is on; a cursor of another account is refused with 409 `copy-account-erased`.
+    @Header('Fortuna-Copy-Cursor') String? fortunaCopyCursor,
+
+    /// The record's version the client's change is based on, a non-negative whole number in quotes (for example `"42"`; 0 for a record never journaled). The write is refused as `changed-since` (412) when the record's current version is greater. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; a malformed value is refused (400).
+    @Header('If-Match') String? ifMatch,
   });
   Future<CategoryLifecycleCommandOutputDataOutput$Response>
   _deleteApiCategoriesByIdHardWithOptions({
@@ -273,12 +335,24 @@ abstract class CategoriesClient {
     CancelToken? cancelToken,
     Options? options,
     required String id,
+    String? fortunaAssignedIds,
+    String? fortunaReplayId,
+    String? fortunaCopyCursor,
+    String? ifMatch,
   }) async {
     final _options = (options ?? Options()).copyWith(
       method: "DELETE",
       responseType: ResponseType.json,
       extra: {...?options?.extra, ...extra},
-      headers: {...?options?.headers, 'Accept': "application/json"},
+      headers: {
+        ...?options?.headers,
+        'Accept': "application/json",
+        if (fortunaAssignedIds != null)
+          "Fortuna-Assigned-Ids": fortunaAssignedIds,
+        if (fortunaReplayId != null) "Fortuna-Replay-Id": fortunaReplayId,
+        if (fortunaCopyCursor != null) "Fortuna-Copy-Cursor": fortunaCopyCursor,
+        if (ifMatch != null) "If-Match": ifMatch,
+      },
     );
     final response = await _transport.request<dynamic>(
       "/api/categories/" + id.toString() + "/hard",
@@ -301,6 +375,18 @@ abstract class CategoriesClient {
     @CancelRequest() CancelToken? cancelToken,
     Options? options,
     @Path('id') required String id,
+
+    /// Ids the client gave the records this request creates, as a JSON object of role to GUID (for example `{"account":"<guid>"}`); the server uses them instead of making its own. Honoured whatever `FORTUNA_SYNC_ENABLED` says. A malformed value is refused as `invalid-assigned-ids` (400) and an id already used as `id-taken` (409). An id a natural key answers with an existing server record comes back in `Fortuna-Superseded`.
+    @Header('Fortuna-Assigned-Ids') String? fortunaAssignedIds,
+
+    /// Names this delivery of the request, so that sending it again after a lost answer applies it once: the second delivery gets the first one's answer, with `Fortuna-Replayed: true`. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; not a GUID is refused (400). While the first delivery is still being applied the answer is 503 with `Retry-After`.
+    @Header('Fortuna-Replay-Id') String? fortunaReplayId,
+
+    /// The copy's feed cursor. Required with `Fortuna-Replay-Id` while sync is on; a cursor of another account is refused with 409 `copy-account-erased`.
+    @Header('Fortuna-Copy-Cursor') String? fortunaCopyCursor,
+
+    /// The record's version the client's change is based on, a non-negative whole number in quotes (for example `"42"`; 0 for a record never journaled). The write is refused as `changed-since` (412) when the record's current version is greater. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; a malformed value is refused (400).
+    @Header('If-Match') String? ifMatch,
   });
   Future<ReassignCategoryTransactionsCommandOutputDataOutput$Response>
   _postApiCategoriesByIdReassignWithOptions({
@@ -311,6 +397,10 @@ abstract class CategoriesClient {
     CancelToken? cancelToken,
     Options? options,
     required String id,
+    String? fortunaAssignedIds,
+    String? fortunaReplayId,
+    String? fortunaCopyCursor,
+    String? ifMatch,
     required ReassignCategoryTransactionsCommand body,
   }) async {
     final _options = (options ?? Options()).copyWith(
@@ -323,6 +413,11 @@ abstract class CategoriesClient {
             in (options?.headers ?? const <String, Object?>{}).entries)
           if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
         'Accept': "application/json",
+        if (fortunaAssignedIds != null)
+          "Fortuna-Assigned-Ids": fortunaAssignedIds,
+        if (fortunaReplayId != null) "Fortuna-Replay-Id": fortunaReplayId,
+        if (fortunaCopyCursor != null) "Fortuna-Copy-Cursor": fortunaCopyCursor,
+        if (ifMatch != null) "If-Match": ifMatch,
       },
     );
     final response = await _transport.request<dynamic>(
@@ -348,6 +443,18 @@ abstract class CategoriesClient {
     @CancelRequest() CancelToken? cancelToken,
     Options? options,
     @Path('id') required String id,
+
+    /// Ids the client gave the records this request creates, as a JSON object of role to GUID (for example `{"account":"<guid>"}`); the server uses them instead of making its own. Honoured whatever `FORTUNA_SYNC_ENABLED` says. A malformed value is refused as `invalid-assigned-ids` (400) and an id already used as `id-taken` (409). An id a natural key answers with an existing server record comes back in `Fortuna-Superseded`.
+    @Header('Fortuna-Assigned-Ids') String? fortunaAssignedIds,
+
+    /// Names this delivery of the request, so that sending it again after a lost answer applies it once: the second delivery gets the first one's answer, with `Fortuna-Replayed: true`. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; not a GUID is refused (400). While the first delivery is still being applied the answer is 503 with `Retry-After`.
+    @Header('Fortuna-Replay-Id') String? fortunaReplayId,
+
+    /// The copy's feed cursor. Required with `Fortuna-Replay-Id` while sync is on; a cursor of another account is refused with 409 `copy-account-erased`.
+    @Header('Fortuna-Copy-Cursor') String? fortunaCopyCursor,
+
+    /// The record's version the client's change is based on, a non-negative whole number in quotes (for example `"42"`; 0 for a record never journaled). The write is refused as `changed-since` (412) when the record's current version is greater. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; a malformed value is refused (400).
+    @Header('If-Match') String? ifMatch,
     @Body() required ReassignCategoryTransactionsCommand body,
   });
   Future<CategoryLifecycleCommandOutputDataOutput$Response>
@@ -359,12 +466,24 @@ abstract class CategoriesClient {
     CancelToken? cancelToken,
     Options? options,
     required String id,
+    String? fortunaAssignedIds,
+    String? fortunaReplayId,
+    String? fortunaCopyCursor,
+    String? ifMatch,
   }) async {
     final _options = (options ?? Options()).copyWith(
       method: "POST",
       responseType: ResponseType.json,
       extra: {...?options?.extra, ...extra},
-      headers: {...?options?.headers, 'Accept': "application/json"},
+      headers: {
+        ...?options?.headers,
+        'Accept': "application/json",
+        if (fortunaAssignedIds != null)
+          "Fortuna-Assigned-Ids": fortunaAssignedIds,
+        if (fortunaReplayId != null) "Fortuna-Replay-Id": fortunaReplayId,
+        if (fortunaCopyCursor != null) "Fortuna-Copy-Cursor": fortunaCopyCursor,
+        if (ifMatch != null) "If-Match": ifMatch,
+      },
     );
     final response = await _transport.request<dynamic>(
       "/api/categories/" + id.toString() + "/restore",
@@ -387,6 +506,18 @@ abstract class CategoriesClient {
     @CancelRequest() CancelToken? cancelToken,
     Options? options,
     @Path('id') required String id,
+
+    /// Ids the client gave the records this request creates, as a JSON object of role to GUID (for example `{"account":"<guid>"}`); the server uses them instead of making its own. Honoured whatever `FORTUNA_SYNC_ENABLED` says. A malformed value is refused as `invalid-assigned-ids` (400) and an id already used as `id-taken` (409). An id a natural key answers with an existing server record comes back in `Fortuna-Superseded`.
+    @Header('Fortuna-Assigned-Ids') String? fortunaAssignedIds,
+
+    /// Names this delivery of the request, so that sending it again after a lost answer applies it once: the second delivery gets the first one's answer, with `Fortuna-Replayed: true`. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; not a GUID is refused (400). While the first delivery is still being applied the answer is 503 with `Retry-After`.
+    @Header('Fortuna-Replay-Id') String? fortunaReplayId,
+
+    /// The copy's feed cursor. Required with `Fortuna-Replay-Id` while sync is on; a cursor of another account is refused with 409 `copy-account-erased`.
+    @Header('Fortuna-Copy-Cursor') String? fortunaCopyCursor,
+
+    /// The record's version the client's change is based on, a non-negative whole number in quotes (for example `"42"`; 0 for a record never journaled). The write is refused as `changed-since` (412) when the record's current version is greater. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; a malformed value is refused (400).
+    @Header('If-Match') String? ifMatch,
   });
 }
 
@@ -429,6 +560,9 @@ class _CategoriesClientWithOptions extends _CategoriesClient {
     },
     CancelToken? cancelToken,
     Options? options,
+    String? fortunaAssignedIds,
+    String? fortunaReplayId,
+    String? fortunaCopyCursor,
     required CreateCategoryCommand body,
   }) {
     return options == null
@@ -436,12 +570,18 @@ class _CategoriesClientWithOptions extends _CategoriesClient {
             extra: extra,
             cancelToken: cancelToken,
             options: options,
+            fortunaAssignedIds: fortunaAssignedIds,
+            fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
             body: body,
           )
         : _postApiCategoriesWithOptions(
             extra: extra,
             cancelToken: cancelToken,
             options: options,
+            fortunaAssignedIds: fortunaAssignedIds,
+            fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
             body: body,
           );
   }
@@ -486,6 +626,10 @@ class _CategoriesClientWithOptions extends _CategoriesClient {
     CancelToken? cancelToken,
     Options? options,
     required String id,
+    String? fortunaAssignedIds,
+    String? fortunaReplayId,
+    String? fortunaCopyCursor,
+    String? ifMatch,
     required UpdateCategoryCommand body,
   }) {
     return options == null
@@ -494,6 +638,10 @@ class _CategoriesClientWithOptions extends _CategoriesClient {
             cancelToken: cancelToken,
             options: options,
             id: id,
+            fortunaAssignedIds: fortunaAssignedIds,
+            fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
+            ifMatch: ifMatch,
             body: body,
           )
         : _putApiCategoriesByIdWithOptions(
@@ -501,6 +649,10 @@ class _CategoriesClientWithOptions extends _CategoriesClient {
             cancelToken: cancelToken,
             options: options,
             id: id,
+            fortunaAssignedIds: fortunaAssignedIds,
+            fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
+            ifMatch: ifMatch,
             body: body,
           );
   }
@@ -515,6 +667,10 @@ class _CategoriesClientWithOptions extends _CategoriesClient {
     CancelToken? cancelToken,
     Options? options,
     required String id,
+    String? fortunaAssignedIds,
+    String? fortunaReplayId,
+    String? fortunaCopyCursor,
+    String? ifMatch,
   }) {
     return options == null
         ? super.deleteApiCategoriesById(
@@ -522,12 +678,20 @@ class _CategoriesClientWithOptions extends _CategoriesClient {
             cancelToken: cancelToken,
             options: options,
             id: id,
+            fortunaAssignedIds: fortunaAssignedIds,
+            fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
+            ifMatch: ifMatch,
           )
         : _deleteApiCategoriesByIdWithOptions(
             extra: extra,
             cancelToken: cancelToken,
             options: options,
             id: id,
+            fortunaAssignedIds: fortunaAssignedIds,
+            fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
+            ifMatch: ifMatch,
           );
   }
 
@@ -541,6 +705,10 @@ class _CategoriesClientWithOptions extends _CategoriesClient {
     CancelToken? cancelToken,
     Options? options,
     required String id,
+    String? fortunaAssignedIds,
+    String? fortunaReplayId,
+    String? fortunaCopyCursor,
+    String? ifMatch,
   }) {
     return options == null
         ? super.deleteApiCategoriesByIdHard(
@@ -548,12 +716,20 @@ class _CategoriesClientWithOptions extends _CategoriesClient {
             cancelToken: cancelToken,
             options: options,
             id: id,
+            fortunaAssignedIds: fortunaAssignedIds,
+            fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
+            ifMatch: ifMatch,
           )
         : _deleteApiCategoriesByIdHardWithOptions(
             extra: extra,
             cancelToken: cancelToken,
             options: options,
             id: id,
+            fortunaAssignedIds: fortunaAssignedIds,
+            fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
+            ifMatch: ifMatch,
           );
   }
 
@@ -567,6 +743,10 @@ class _CategoriesClientWithOptions extends _CategoriesClient {
     CancelToken? cancelToken,
     Options? options,
     required String id,
+    String? fortunaAssignedIds,
+    String? fortunaReplayId,
+    String? fortunaCopyCursor,
+    String? ifMatch,
     required ReassignCategoryTransactionsCommand body,
   }) {
     return options == null
@@ -575,6 +755,10 @@ class _CategoriesClientWithOptions extends _CategoriesClient {
             cancelToken: cancelToken,
             options: options,
             id: id,
+            fortunaAssignedIds: fortunaAssignedIds,
+            fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
+            ifMatch: ifMatch,
             body: body,
           )
         : _postApiCategoriesByIdReassignWithOptions(
@@ -582,6 +766,10 @@ class _CategoriesClientWithOptions extends _CategoriesClient {
             cancelToken: cancelToken,
             options: options,
             id: id,
+            fortunaAssignedIds: fortunaAssignedIds,
+            fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
+            ifMatch: ifMatch,
             body: body,
           );
   }
@@ -596,6 +784,10 @@ class _CategoriesClientWithOptions extends _CategoriesClient {
     CancelToken? cancelToken,
     Options? options,
     required String id,
+    String? fortunaAssignedIds,
+    String? fortunaReplayId,
+    String? fortunaCopyCursor,
+    String? ifMatch,
   }) {
     return options == null
         ? super.postApiCategoriesByIdRestore(
@@ -603,12 +795,20 @@ class _CategoriesClientWithOptions extends _CategoriesClient {
             cancelToken: cancelToken,
             options: options,
             id: id,
+            fortunaAssignedIds: fortunaAssignedIds,
+            fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
+            ifMatch: ifMatch,
           )
         : _postApiCategoriesByIdRestoreWithOptions(
             extra: extra,
             cancelToken: cancelToken,
             options: options,
             id: id,
+            fortunaAssignedIds: fortunaAssignedIds,
+            fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
+            ifMatch: ifMatch,
           );
   }
 }

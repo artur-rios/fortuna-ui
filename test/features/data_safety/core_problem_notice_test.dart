@@ -3,8 +3,13 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/bindings/core_dispatcher.dart';
+import 'package:fortuna_ui/core/bindings/core_library.dart';
 import 'package:fortuna_ui/core/bindings/worker_core_dispatcher.dart';
+import 'package:fortuna_ui/core/config/app_config.dart';
+import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/network/api_client.dart';
+import 'package:fortuna_ui/core/session/session.dart';
+import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/features/data_safety/ui/core_problem_notice.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -39,7 +44,10 @@ class FakeProblemDispatcher implements CoreDispatcher, CoreProblemSource {
 
 /// The app's shape around the notice: a router with the overview and setup,
 /// and the notice over whichever is shown.
-Future<List<FakeProblemDispatcher>> pumpNotice(WidgetTester tester) async {
+Future<List<FakeProblemDispatcher>> pumpNotice(
+  WidgetTester tester, {
+  bool holdsCopy = false,
+}) async {
   final dispatchers = <FakeProblemDispatcher>[];
   final router = GoRouter(
     routes: [
@@ -52,6 +60,20 @@ Future<List<FakeProblemDispatcher>> pumpNotice(WidgetTester tester) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (holdsCopy) ...[
+          preferencesStoreProvider.overrideWithValue(
+            InMemoryPreferencesStore(),
+          ),
+          appConfigProvider.overrideWithValue(
+            const AppConfig(
+              apiBaseUrl: 'https://fortuna.example',
+              googleClientId: '',
+              transport: Transport.http,
+              databasePath: '',
+            ),
+          ),
+          instanceConfigProvider.overrideWith(_CopyInstance.new),
+        ],
         coreDispatcherProvider.overrideWith((ref) {
           final dispatcher = FakeProblemDispatcher();
           dispatchers.add(dispatcher);
@@ -72,8 +94,37 @@ Future<List<FakeProblemDispatcher>> pumpNotice(WidgetTester tester) async {
   return dispatchers;
 }
 
+class _CopyInstance extends InstanceConfigController {
+  @override
+  InstanceConfig build() => const InstanceConfig(
+    address: 'https://fortuna.example',
+    mode: AppMode.connected,
+    coreLibrary: CoreLibraryAvailability.available,
+    localCopy: LocalCopyMarker(
+      address: 'https://fortuna.example',
+      subject: 's1',
+    ),
+  );
+}
+
 void main() {
   group('CoreProblemNotice', () {
+    testWidgets('GivenCopyHeld_WhenOpenElsewhereReported_ThenNoNotice', (
+      tester,
+    ) async {
+      final dispatchers = await pumpNotice(tester, holdsCopy: true);
+
+      dispatchers.single.report(CoreUnavailableKind.openElsewhere);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('core.openElsewhere')), findsNothing);
+      expect(find.text('The overview'), findsOneWidget);
+
+      dispatchers.single.report(CoreUnavailableKind.storageUnavailable);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('core.storageUnavailable')), findsOneWidget);
+    });
+
     testWidgets('Given no problem '
         'When the app is shown '
         'Then no notice', (tester) async {

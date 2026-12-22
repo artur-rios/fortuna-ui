@@ -3,7 +3,7 @@
 import 'package:dio/dio.dart'
     show Dio, Options, ResponseType, ResponseBody, CancelToken, RequestOptions;
 import 'package:retrofit/retrofit.dart'
-    show RestApi, Extras, CancelRequest, DELETE, ParseErrorLogger, Path;
+    show RestApi, Extras, CancelRequest, DELETE, ParseErrorLogger, Path, Header;
 
 import 'models/attachment_lifecycle_command_output_data_output_response.dart'
     show AttachmentLifecycleCommandOutputDataOutput$Response;
@@ -56,12 +56,24 @@ abstract class AttachmentsClient {
     CancelToken? cancelToken,
     Options? options,
     required String id,
+    String? fortunaAssignedIds,
+    String? fortunaReplayId,
+    String? fortunaCopyCursor,
+    String? ifMatch,
   }) async {
     final _options = (options ?? Options()).copyWith(
       method: "DELETE",
       responseType: ResponseType.json,
       extra: {...?options?.extra, ...extra},
-      headers: {...?options?.headers, 'Accept': "application/json"},
+      headers: {
+        ...?options?.headers,
+        'Accept': "application/json",
+        if (fortunaAssignedIds != null)
+          "Fortuna-Assigned-Ids": fortunaAssignedIds,
+        if (fortunaReplayId != null) "Fortuna-Replay-Id": fortunaReplayId,
+        if (fortunaCopyCursor != null) "Fortuna-Copy-Cursor": fortunaCopyCursor,
+        if (ifMatch != null) "If-Match": ifMatch,
+      },
     );
     final response = await _transport.request<dynamic>(
       "/api/attachments/" + id.toString(),
@@ -84,6 +96,18 @@ abstract class AttachmentsClient {
     @CancelRequest() CancelToken? cancelToken,
     Options? options,
     @Path('id') required String id,
+
+    /// Ids the client gave the records this request creates, as a JSON object of role to GUID (for example `{"account":"<guid>"}`); the server uses them instead of making its own. Honoured whatever `FORTUNA_SYNC_ENABLED` says. A malformed value is refused as `invalid-assigned-ids` (400) and an id already used as `id-taken` (409). An id a natural key answers with an existing server record comes back in `Fortuna-Superseded`.
+    @Header('Fortuna-Assigned-Ids') String? fortunaAssignedIds,
+
+    /// Names this delivery of the request, so that sending it again after a lost answer applies it once: the second delivery gets the first one's answer, with `Fortuna-Replayed: true`. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; not a GUID is refused (400). While the first delivery is still being applied the answer is 503 with `Retry-After`.
+    @Header('Fortuna-Replay-Id') String? fortunaReplayId,
+
+    /// The copy's feed cursor. Required with `Fortuna-Replay-Id` while sync is on; a cursor of another account is refused with 409 `copy-account-erased`.
+    @Header('Fortuna-Copy-Cursor') String? fortunaCopyCursor,
+
+    /// The record's version the client's change is based on, a non-negative whole number in quotes (for example `"42"`; 0 for a record never journaled). The write is refused as `changed-since` (412) when the record's current version is greater. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; a malformed value is refused (400).
+    @Header('If-Match') String? ifMatch,
   });
   Future<AttachmentLifecycleCommandOutputDataOutput$Response>
   _deleteApiAttachmentsByIdHardWithOptions({
@@ -94,12 +118,24 @@ abstract class AttachmentsClient {
     CancelToken? cancelToken,
     Options? options,
     required String id,
+    String? fortunaAssignedIds,
+    String? fortunaReplayId,
+    String? fortunaCopyCursor,
+    String? ifMatch,
   }) async {
     final _options = (options ?? Options()).copyWith(
       method: "DELETE",
       responseType: ResponseType.json,
       extra: {...?options?.extra, ...extra},
-      headers: {...?options?.headers, 'Accept': "application/json"},
+      headers: {
+        ...?options?.headers,
+        'Accept': "application/json",
+        if (fortunaAssignedIds != null)
+          "Fortuna-Assigned-Ids": fortunaAssignedIds,
+        if (fortunaReplayId != null) "Fortuna-Replay-Id": fortunaReplayId,
+        if (fortunaCopyCursor != null) "Fortuna-Copy-Cursor": fortunaCopyCursor,
+        if (ifMatch != null) "If-Match": ifMatch,
+      },
     );
     final response = await _transport.request<dynamic>(
       "/api/attachments/" + id.toString() + "/hard",
@@ -122,6 +158,18 @@ abstract class AttachmentsClient {
     @CancelRequest() CancelToken? cancelToken,
     Options? options,
     @Path('id') required String id,
+
+    /// Ids the client gave the records this request creates, as a JSON object of role to GUID (for example `{"account":"<guid>"}`); the server uses them instead of making its own. Honoured whatever `FORTUNA_SYNC_ENABLED` says. A malformed value is refused as `invalid-assigned-ids` (400) and an id already used as `id-taken` (409). An id a natural key answers with an existing server record comes back in `Fortuna-Superseded`.
+    @Header('Fortuna-Assigned-Ids') String? fortunaAssignedIds,
+
+    /// Names this delivery of the request, so that sending it again after a lost answer applies it once: the second delivery gets the first one's answer, with `Fortuna-Replayed: true`. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; not a GUID is refused (400). While the first delivery is still being applied the answer is 503 with `Retry-After`.
+    @Header('Fortuna-Replay-Id') String? fortunaReplayId,
+
+    /// The copy's feed cursor. Required with `Fortuna-Replay-Id` while sync is on; a cursor of another account is refused with 409 `copy-account-erased`.
+    @Header('Fortuna-Copy-Cursor') String? fortunaCopyCursor,
+
+    /// The record's version the client's change is based on, a non-negative whole number in quotes (for example `"42"`; 0 for a record never journaled). The write is refused as `changed-since` (412) when the record's current version is greater. Used only while `FORTUNA_SYNC_ENABLED` is on, ignored otherwise; a malformed value is refused (400).
+    @Header('If-Match') String? ifMatch,
   });
 }
 
@@ -138,6 +186,10 @@ class _AttachmentsClientWithOptions extends _AttachmentsClient {
     CancelToken? cancelToken,
     Options? options,
     required String id,
+    String? fortunaAssignedIds,
+    String? fortunaReplayId,
+    String? fortunaCopyCursor,
+    String? ifMatch,
   }) {
     return options == null
         ? super.deleteApiAttachmentsById(
@@ -145,12 +197,20 @@ class _AttachmentsClientWithOptions extends _AttachmentsClient {
             cancelToken: cancelToken,
             options: options,
             id: id,
+            fortunaAssignedIds: fortunaAssignedIds,
+            fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
+            ifMatch: ifMatch,
           )
         : _deleteApiAttachmentsByIdWithOptions(
             extra: extra,
             cancelToken: cancelToken,
             options: options,
             id: id,
+            fortunaAssignedIds: fortunaAssignedIds,
+            fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
+            ifMatch: ifMatch,
           );
   }
 
@@ -164,6 +224,10 @@ class _AttachmentsClientWithOptions extends _AttachmentsClient {
     CancelToken? cancelToken,
     Options? options,
     required String id,
+    String? fortunaAssignedIds,
+    String? fortunaReplayId,
+    String? fortunaCopyCursor,
+    String? ifMatch,
   }) {
     return options == null
         ? super.deleteApiAttachmentsByIdHard(
@@ -171,12 +235,20 @@ class _AttachmentsClientWithOptions extends _AttachmentsClient {
             cancelToken: cancelToken,
             options: options,
             id: id,
+            fortunaAssignedIds: fortunaAssignedIds,
+            fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
+            ifMatch: ifMatch,
           )
         : _deleteApiAttachmentsByIdHardWithOptions(
             extra: extra,
             cancelToken: cancelToken,
             options: options,
             id: id,
+            fortunaAssignedIds: fortunaAssignedIds,
+            fortunaReplayId: fortunaReplayId,
+            fortunaCopyCursor: fortunaCopyCursor,
+            ifMatch: ifMatch,
           );
   }
 }

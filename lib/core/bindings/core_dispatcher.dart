@@ -88,6 +88,16 @@ abstract interface class CoreDispatcher {
   Future<void> dispose();
 }
 
+/// A dispatcher that can stop its worker without shutting the core down:
+/// for a core it did not start. Natively the core library is one per
+/// process, so `fortuna_shutdown` from a dispatcher whose `initialize` was
+/// answered `409` would stop whoever did start it.
+abstract interface class AbandonableCoreDispatcher {
+  /// Stops the worker (the isolate, or the web worker) without the core's
+  /// shutdown, and lets go of what the dispatcher holds.
+  Future<void> abandon();
+}
+
 /// A dispatcher that reports the core's problems as they happen, for a screen
 /// to react to (the web worker's other tab, or its crash).
 abstract interface class CoreProblemSource {

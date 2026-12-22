@@ -41,6 +41,14 @@ enum FailureKind {
   /// at all (`501`). Not retryable — the core answers the same way every
   /// time — and [Failure.message] carries the core's reason.
   unavailableOffline,
+
+  /// The operation needs a subscription (or a payment in good standing):
+  /// the API's `402`. [Failure.code] says which refusal it is.
+  paymentRequired,
+
+  /// The request is refused for its size or for the storage it would need:
+  /// the API's and the core's `413`. [Failure.details] may carry the bytes.
+  tooLarge,
 }
 
 /// The outcome of an operation: [Success] or [Failure], and nothing else.
@@ -61,10 +69,8 @@ sealed class Result<T> {
   /// Maps a success's value, carrying a failure through untouched.
   Result<R> map<R>(R Function(T value) transform) => switch (this) {
     Success<T>(:final value) => Success<R>(transform(value)),
-    Failure<T>(:final message, :final kind) => Failure<R>(
-      message: message,
-      kind: kind,
-    ),
+    Failure<T>(:final message, :final kind, :final code, :final details) =>
+      Failure<R>(message: message, kind: kind, code: code, details: details),
   };
 }
 
@@ -92,17 +98,38 @@ final class Success<T> extends Result<T> {
 /// cannot see why something was refused cannot fix it.
 @immutable
 final class Failure<T> extends Result<T> {
-  const Failure({required this.message, required this.kind});
+  const Failure({
+    required this.message,
+    required this.kind,
+    this.code,
+    this.details = const {},
+  });
 
   final String message;
   final FailureKind kind;
 
-  @override
-  bool operator ==(Object other) =>
-      other is Failure<T> && other.message == message && other.kind == kind;
+  /// The API's machine-readable reason (`data.code`), where it sent one.
+  final String? code;
+
+  /// The rest of the envelope's `data` when it carried a [code].
+  final Map<String, Object?> details;
 
   @override
-  int get hashCode => Object.hash(message, kind);
+  bool operator ==(Object other) =>
+      other is Failure<T> &&
+      other.message == message &&
+      other.kind == kind &&
+      other.code == code &&
+      _sameDetails(other.details, details);
+
+  @override
+  int get hashCode => Object.hash(message, kind, code, details.length);
+
+  static bool _sameDetails(Map<String, Object?> a, Map<String, Object?> b) =>
+      a.length == b.length &&
+      a.entries.every(
+        (entry) => b.containsKey(entry.key) && b[entry.key] == entry.value,
+      );
 
   @override
   String toString() => 'Failure($kind: $message)';

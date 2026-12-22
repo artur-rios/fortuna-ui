@@ -20,7 +20,9 @@ otherwise be:
 A third convention is worth stating once rather than repeating in forty-eight alternative flow tables:
 **any use case can lose its session**. A token rejected mid-flow ends the session and returns the
 user to sign-in without replaying the interrupted action (`FR-SE-19`, `FR-SE-20`). It is enumerated
-only where it interacts with the flow in some particular way.
+only where it interacts with the flow in some particular way. A device holding a local copy is the one
+exception: the copy stays open, and its outbox is sent once the same subject signs in again (`FR-SE-36`,
+UC-57, UC-58).
 
 ### 1.2 Actors
 
@@ -30,7 +32,8 @@ only where it interacts with the flow in some particular way.
 | **Instance Administrator** | Runs a shared instance. Reaches the administrative area and no financial data whatsoever. |
 | **Desktop Offline User** | An account owner on a Windows, Linux or Android installation running in local mode, with no network. Signs in against a local account. Holds exactly the account owner's permissions. |
 | **Fortuna API** | The system this application consumes. The authority on every fact displayed. |
-| **Fortuna Core** | The same domain as a native library, reached across the FFI boundary in desktop offline mode. |
+| **Fortuna Core** | The same domain as a native library, reached across the FFI boundary in desktop offline mode and in a local copy. |
+| **Moneta** | The owner's billing system. Its checkout and customer area are opened in the browser at the address the API gives; the application sends it nothing. |
 | **Google Sign-In** | Issues the ID token the API exchanges for a session. The only external service this application touches directly. |
 
 ### 1.3 Use Case Overview
@@ -484,7 +487,7 @@ graph LR
 | **Description** | Resume a previous session from secure storage, verifying it before anything that depends on it is shown |
 | **Preconditions** | UC-01 has resolved a configuration |
 | **Postconditions** | A verified session is held, or the user is at sign-in with the stored token discarded |
-| **Requirements** | FR-SE-16, FR-SE-18, FR-DA-12 |
+| **Requirements** | FR-SE-16, FR-SE-18, FR-DA-12, FR-SY-06 |
 
 **Main Flow**
 
@@ -501,8 +504,9 @@ graph LR
 | AF-01 | No token is stored | The user is routed to sign-in; no screen holding data is shown first |
 | AF-02 | The API rejects the token | The token is discarded and the user is routed to sign-in |
 | AF-03 | The API is unreachable during verification | The system reports it and offers a retry, and does not admit the user on an unverified token |
-| AF-04 | Secure storage is unavailable on this platform | The system reports that the session cannot be restored and asks the user to sign in |
+| AF-04 | Secure storage can't be used on this device: it can be neither read nor reset, or a write to it fails | The system goes on to sign-in, never stopping at start-up. It can't keep the session: one signed in holds, in memory, until the app ends. Where the storage can't be read, the sign-in screen says *This device can't keep you signed in: you'll be asked to sign in each time Fortuna starts.* No copy is started on the device (UC-55) until Fortuna restarts |
 | AF-05 | A stored token names a role the current instance does not recognize | The token is discarded and the user signs in again |
+| AF-06 | The device holds a local copy and the API cannot be reached | The system opens the copy with the device key and admits the subject that holds it to the screens the core answers, verifying the token once the API is reachable (FR-SY-06, UC-57) |
 
 ---
 
@@ -516,7 +520,7 @@ graph LR
 | **Description** | Sign out deliberately, or have the session ended by an expired or rejected token, leaving nothing of the previous user behind |
 | **Preconditions** | A session is held |
 | **Postconditions** | The token, every cached reference value and every view's state are cleared; the user is at sign-in |
-| **Requirements** | FR-SE-17, FR-SE-19, FR-SE-20, FR-SE-21 |
+| **Requirements** | FR-SE-17, FR-SE-19, FR-SE-20, FR-SE-21, FR-SE-36 |
 
 **Main Flow**
 
@@ -530,10 +534,11 @@ graph LR
 | ID | Condition | Outcome |
 | --- | --- | --- |
 | AF-01 | A token is rejected mid-session | The system ends the session exactly as above and asks for credentials again, attempting no silent refresh |
-| AF-02 | An action was in flight when the session ended | The action is not replayed automatically after signing in again; the user decides whether to repeat it |
+| AF-02 | An action was in flight when the session ended | The action is not replayed automatically after signing in again; the user decides whether to repeat it. A local copy's outbox is the exception: it is sent once the same subject signs in again, and never under another subject's session (FR-SE-36) |
 | AF-03 | Sign-out is requested while a job is running | The job belongs to the API and continues there; the client stops tracking it and says so |
 | AF-04 | Clearing secure storage fails | The system reports it and does not present the user as signed out while the token remains |
 | AF-05 | The user signs out of a Google-authenticated session | The system also ends the Google session where the platform provides for it |
+| AF-06 | The device holds a local copy | Sign-out erases the copy and its device key, first offering to send or save the changes that have not reached the server (UC-60); a rejected token keeps the copy open instead (UC-57 AF-03) |
 
 ---
 
@@ -1755,6 +1760,398 @@ offered, and is cleared with the other fields when the screen is left (`FR-SE-17
 
 ---
 
+### UC-49: View the Plans
+
+| Field | Value |
+| --- | --- |
+| **ID** | UC-49 |
+| **Name** | View the Plans |
+| **Actors** | Account Owner, Fortuna API |
+| **Description** | See what the paid plans add to the free app and what they cost |
+| **Preconditions** | The instance the user would subscribe on is known (FR-BL-01) |
+| **Postconditions** | Nothing changes |
+| **Requirements** | FR-BL-01, FR-BL-02, FR-BL-03 |
+
+**Main Flow**
+
+1. The user opens Plans: from Settings, from the setup screen, or from a notice that names a plan.
+2. The system reads `GET /api/server` from that instance.
+3. The system shows the two plans with their allowances and their monthly and yearly prices in the locale's
+   currency, and the statements of FR-BL-03, with *Subscribe* on each (UC-50).
+
+**Alternative Flows**
+
+| ID | Condition | Outcome |
+| --- | --- | --- |
+| AF-01 | The instance reports payments disabled | Plans is not offered; reached by its address, it says this instance has no plans and every feature is free |
+| AF-02 | The instance lists no price for a plan, or none in the locale's currency | "Price at checkout", or the price in the other currency |
+| AF-03 | The instance cannot be reached | The API's reason, with *Try again* |
+| AF-04 | Local mode on a build without a default instance | Plans is not offered |
+| AF-05 | The user already subscribes | The current plan is marked, and its action is *Change* (UC-51) |
+
+### UC-50: Subscribe
+
+| Field | Value |
+| --- | --- |
+| **ID** | UC-50 |
+| **Name** | Subscribe |
+| **Actors** | Account Owner, Fortuna API, Moneta |
+| **Description** | Pay for a plan on Moneta's checkout and start using the server |
+| **Preconditions** | The instance takes payments |
+| **Postconditions** | The subscription admits the server and the device uses the server, with this device's data moved up if the user chose it; or nothing has changed |
+| **Requirements** | FR-BL-04, FR-BL-05, FR-BL-06, FR-BL-07, FR-BL-14, FR-BL-15, FR-BL-17 |
+
+**Main Flow**
+
+1. On Plans, the user chooses a plan and a period and selects *Subscribe*.
+2. Signed in through Heimdall, the system asks the API for a checkout and opens its address (FR-BL-05).
+3. The user pays on Moneta's page; Moneta returns them to the page that says to go back to Fortuna.
+4. The system, waiting (FR-BL-06), reads the subscription until it admits the server.
+5. The server holds no data for the account and this device holds local data: the system offers to bring it
+   up (FR-BL-14). The user accepts, enters the local account's password, and the system moves the data up,
+   showing the import's progress.
+6. The device now uses the server; Settings shows the plan (UC-51).
+
+**Alternative Flows**
+
+| ID | Condition | Outcome |
+| --- | --- | --- |
+| AF-01 | The user is in local mode or signed out | The system explains that subscribing needs an account on Fortuna's server, by invitation, and leads to sign-in or sign-up (UC-03, UC-48); the local data stays untouched, and the flow resumes at step 2 |
+| AF-02 | The server already holds data for the account and this device holds local data | The device's data is saved as an archive first (FR-BL-15), then the device uses the server's copy |
+| AF-03 | The user's previous subscription ended and the server still keeps their data | The server's copy is kept unless the user chooses this device's (FR-BL-17) |
+| AF-04 | The user closes the checkout, or an hour passes | The system stops waiting and says nothing was charged by Fortuna; the user may try again |
+| AF-05 | The user starts with an empty server at step 5 | The device uses the server; its local database stays in place, unused |
+| AF-06 | The import is refused (the archive's attachments exceed the plan's storage, or it is invalid) | The API's reason; the server stays empty and the device stays in local mode |
+| AF-07 | The API refuses the checkout (a live subscription, an unknown address, Moneta unavailable) | The API's message, by its code |
+
+### UC-51: Manage the Subscription
+
+| Field | Value |
+| --- | --- |
+| **ID** | UC-51 |
+| **Name** | Manage the Subscription |
+| **Actors** | Account Owner, Fortuna API, Moneta |
+| **Description** | See the plan and its usage, change it, cancel it, or reach Moneta's customer area |
+| **Preconditions** | Signed in through Heimdall on an instance that takes payments |
+| **Postconditions** | The requested change is with Moneta, or nothing has changed |
+| **Requirements** | FR-BL-05, FR-BL-08, FR-BL-09, FR-BL-10 |
+
+**Main Flow**
+
+1. The user opens Settings → Billing; the system reads `GET /api/subscription` and shows FR-BL-08's facts.
+2. The user selects *Change plan*, chooses on Plans, reads when it applies and its price (FR-BL-09), and
+   confirms; the system sends the change and says when it applies.
+
+**Alternative Flows**
+
+| ID | Condition | Outcome |
+| --- | --- | --- |
+| AF-01 | The user selects *Cancel* | FR-BL-10's confirmation; on confirming, the system sends the cancellation and shows the date the plan ends |
+| AF-02 | The user selects *Payments and receipts* | The system asks the API for the customer area's link and opens it (FR-BL-05) |
+| AF-03 | The user holds a grant | Source *Granted*, with its end or "no end"; the actions are *Subscribe* (UC-50), and no change or cancellation |
+| AF-04 | The user has no subscription, or it has ended | *Subscribe*, and for an ended one the deletion date and *Take my data* (UC-53) |
+| AF-05 | The API refuses (Moneta unavailable, nothing paid yet) | The API's message, by its code |
+
+### UC-52: Be Told What the Subscription Allows
+
+| Field | Value |
+| --- | --- |
+| **ID** | UC-52 |
+| **Name** | Be Told What the Subscription Allows |
+| **Actors** | Account Owner, Fortuna API |
+| **Description** | Learn, where it matters, that a plan is needed, a payment is late or overdue, a limit is reached, or the subscription has ended |
+| **Preconditions** | Signed in through Heimdall on an instance that takes payments |
+| **Postconditions** | Nothing changes |
+| **Requirements** | FR-BL-11, FR-BL-12, FR-BL-13 |
+
+**Main Flow**
+
+1. The system reads the subscription when the session starts, when the application returns to the
+   foreground, and every hour.
+2. A past-due or suspended subscription, or an ended one whose data the server still keeps, is stated across
+   the application (FR-BL-13), with its actions.
+
+**Alternative Flows**
+
+| ID | Condition | Outcome |
+| --- | --- | --- |
+| AF-01 | The API answers `402` `subscription-required` | FR-BL-11's notice in place of the owner's screens |
+| AF-02 | Creating or reauthenticating a bank connection is refused `402` `open-finance-required` | "Bank connections come with Sync + Open Finance", with *See plans* |
+| AF-03 | A connection is refused `409` `connection-limit` | "You have 5 of 5 bank connections. Remove one to add another." |
+| AF-04 | A synchronization is refused `402` `payment-overdue` | "Your payment is overdue, so bank synchronizations are paused.", with *Pay now* (UC-51 AF-02) |
+| AF-05 | An attachment or an import is refused `413` `attachment-quota` | The bytes used and allowed, formatted for the locale, and that deleting attachments frees space |
+
+### UC-53: Take the Server's Data into This Device
+
+| Field | Value |
+| --- | --- |
+| **ID** | UC-53 |
+| **Name** | Take the Server's Data into This Device |
+| **Actors** | Account Owner, Fortuna API, Fortuna Core |
+| **Description** | After a subscription ends, keep using Fortuna for free with the data the server held |
+| **Preconditions** | The subscription has ended and the server still keeps its data |
+| **Postconditions** | The device is in local mode with the server's data; its own earlier local data, if any, is saved as an archive |
+| **Requirements** | FR-BL-16 |
+
+**Main Flow**
+
+1. The user selects *Take my data* on the ended subscription's notice or in Settings → Billing.
+2. The system requests and downloads the server's personal-data archive (UC-43's flow).
+3. The device holds no local account: the system has the user create one (UC-06), shows its recovery codes,
+   and imports the archive into the core in `empty` mode.
+4. The system switches the device to local mode and signs in to the local account.
+
+**Alternative Flows**
+
+| ID | Condition | Outcome |
+| --- | --- | --- |
+| AF-01 | The device holds a local account with data | The system saves that data as an archive where the user chooses, then imports in `replace` mode after the local account's password is entered |
+| AF-02 | The user cancels the save | Nothing changes; the offer stays |
+| AF-03 | The import is refused or fails | The reason; the core holds what it held before, and the device stays on the server |
+| AF-04 | The server deleted the data | The offer is gone; the user may still use local mode with the device's own data |
+| AF-05 | The device holds a local copy | Nothing is downloaded: the device keeps its copy as its local data (UC-61) |
+
+### UC-54: Grant a Plan
+
+| Field | Value |
+| --- | --- |
+| **ID** | UC-54 |
+| **Name** | Grant a Plan |
+| **Actors** | Instance Administrator, Fortuna API |
+| **Description** | Give a user a plan without payment, or remove a grant |
+| **Preconditions** | Signed in as the instance administrator on an instance that takes payments |
+| **Postconditions** | The user holds the grant, or it has ended |
+| **Requirements** | FR-BL-18, FR-AD-03 |
+
+**Main Flow**
+
+1. The administrator opens Administration → Users; the system lists the users with FR-BL-18's facts, paged.
+2. The administrator selects a user, *Grant*, a plan and an end date or "no end", and confirms.
+3. The system sends the grant and shows the user's new subscription.
+
+**Alternative Flows**
+
+| ID | Condition | Outcome |
+| --- | --- | --- |
+| AF-01 | The administrator removes a grant | Confirmed, stating that the user loses the server and their data is deleted 30 days later unless they subscribe |
+| AF-02 | The user's paid subscription is live | The API's refusal |
+| AF-03 | The instance takes no payments | Users is not offered |
+
+### UC-55: Keep a Copy on This Device
+
+| Field | Value |
+| --- | --- |
+| **ID** | UC-55 |
+| **Name** | Keep a Copy on This Device |
+| **Actors** | Account Owner, Fortuna API, Fortuna Core |
+| **Description** | Download the account's data into this device's core and work in it from then on, offline included |
+| **Preconditions** | Signed in through Heimdall and admitted by the server, on a platform with the core, on an instance that offers local copies (FR-SY-01) |
+| **Postconditions** | The device holds a complete copy, opened with its device key, and its data path goes to the core; or nothing has changed |
+| **Requirements** | FR-SY-01, FR-SY-02, FR-SY-04 |
+
+**Main Flow**
+
+1. The user opens Settings → This device, which shows *Server only* selected, and chooses *Keep a copy on this
+   device*.
+2. Before anything is downloaded, the system asks the device's core what it holds, and checks that it holds no
+   data, or data already settled (FR-BL-14, FR-BL-15).
+3. The system makes the device key and keeps it in secure storage (FR-SY-04).
+4. The system downloads the account's copy into the core, showing its progress, and takes in the changes made
+   since (UC-58).
+5. The system switches the device's data path to the core (UC-57) and shows the status line (FR-SY-11).
+
+**Alternative Flows**
+
+| ID | Condition | Outcome |
+| --- | --- | --- |
+| AF-01 | The core holds local data not yet settled | The system has the user save it as an archive first (FR-BL-15); cancelling the save changes nothing |
+| AF-02 | The connection is lost, or the download fails, before the copy is complete | The reason; the device stays server only, and the partial copy and the device key are erased |
+| AF-03 | The server does not admit the user, or the instance does not offer local copies, or the platform has no core | *Keep a copy on this device* is not offered |
+| AF-04 | On the web, another tab already holds the core | That tab is the one that can keep the copy (FR-SY-15); this tab says that Fortuna is open elsewhere |
+| AF-05 | The core keeps the data an earlier copy kept as local data | The start stops before anything is downloaded and says *This device keeps the data of an earlier copy. Open it in local mode before keeping a new copy here.* Where the core loads, it offers *Use this device only*, which signs out and leads to the local sign-in, where the local account created adopts the data. That data is never offered for discarding |
+| AF-06 | The core holds a copy this device has no key for, or data no account here can open | The start stops before anything is downloaded and says *This device holds data that no account here can open. Discard it to keep a copy on this device.*, offering *Discard this device's copy* once the user has read its warning (*Changes made on this device that haven't reached the server can't be recovered: they are lost with the copy.*). Once the user confirms, the system checks the core again, trying the device key first, and forgets only such data; then the start goes on from step 3. A core that now holds something else is said as above; a discard that fails says *This device's copy could not be discarded.*, and the discard is offered again |
+| AF-07 | Secure storage was reset in this run (Android), or can't be used (UC-11 AF-04) | The start is refused before the core is opened and says *Restart Fortuna before keeping a copy on this device.*; it is refused until Fortuna restarts |
+| AF-08 | The device key can't be read or written | The start fails before anything is downloaded, says *Restart Fortuna before keeping a copy on this device.*, and can be tried again |
+
+### UC-56: Return This Device to Server Only
+
+| Field | Value |
+| --- | --- |
+| **ID** | UC-56 |
+| **Name** | Return This Device to Server Only |
+| **Actors** | Account Owner, Fortuna API, Fortuna Core |
+| **Description** | Stop keeping a copy on this device, once everything made in it has reached the server or been discarded |
+| **Preconditions** | The device holds a local copy |
+| **Postconditions** | The copy and its device key are erased and the data path goes to the server; or the copy is kept as it was |
+| **Requirements** | FR-SY-01, FR-SY-03 |
+
+**Main Flow**
+
+1. The user opens Settings → This device and chooses *Server only*.
+2. The system sends the whole outbox (UC-58).
+3. No conflict remains: the system erases the copy and its device key.
+4. The system switches the device's data path to the server.
+
+**Alternative Flows**
+
+| ID | Condition | Outcome |
+| --- | --- | --- |
+| AF-01 | The device is offline | The system says that sending the changes needs a connection, and the copy stays. A copy of an account that was erased (FR-SY-18) sends nothing: with nothing pending and no conflict it is erased without a connection, as the copy's own account signed in |
+| AF-02 | Conflicts remain after sending | The system lists them (UC-59): the user redoes or discards each, or keeps the copy |
+| AF-03 | Sending stops (a 401, a 402, the server unreachable) | The reason and the status line's state; the copy stays |
+
+### UC-57: Work in a Local Copy
+
+| Field | Value |
+| --- | --- |
+| **ID** | UC-57 |
+| **Name** | Work in a Local Copy |
+| **Actors** | Account Owner, Fortuna API, Fortuna Core |
+| **Description** | Use the application on a device holding a local copy, online or not, with each operation going where it runs |
+| **Preconditions** | The device holds a local copy |
+| **Postconditions** | Every change the core made is in its outbox, waiting to be sent |
+| **Requirements** | FR-SY-04, FR-SY-05, FR-SY-06, FR-SY-07, FR-SY-15 |
+
+**Main Flow**
+
+1. The application starts and opens the copy in the core with the device key from secure storage, asking for no
+   password.
+2. The system verifies the stored session against the API (UC-11) and starts sync (UC-58).
+3. The user works: every operation the core answers goes to the core, and each write the core makes is recorded
+   in its outbox in the same transaction.
+4. An operation that runs only on the server (FR-SY-05) goes to the server.
+
+**Alternative Flows**
+
+| ID | Condition | Outcome |
+| --- | --- | --- |
+| AF-01 | The API cannot be reached at start | The system opens the copy and admits the subject that holds it to the screens the core answers, without verifying the session; it verifies it once the API is reachable (FR-SY-06) |
+| AF-02 | The user reaches a server-only operation offline | The application's existing message that it needs a connection |
+| AF-03 | The API rejects the token | The token is discarded and the copy stays open; sync and the server-only operations pause, and the status line offers sign-in (FR-SY-07) |
+| AF-04 | On the web, the user opens the application in another tab | That tab works server only, online; its changes reach the tab holding the core through the feed (FR-SY-15) |
+
+### UC-58: Sync a Local Copy
+
+| Field | Value |
+| --- | --- |
+| **ID** | UC-58 |
+| **Name** | Sync a Local Copy |
+| **Actors** | Fortuna API, Fortuna Core |
+| **Description** | Send the changes made on the device to the server, take in the changes made elsewhere, and say where things stand. A mechanism rather than a screen, like UC-02 |
+| **Preconditions** | The device holds a local copy, and the application is open |
+| **Postconditions** | The outbox is empty or waiting for a reason the status line states; the copy holds the server's changes up to the cursor |
+| **Requirements** | FR-SY-08, FR-SY-09, FR-SY-10, FR-SY-11, FR-SY-14, FR-SY-18, FR-SE-36 |
+
+**Main Flow**
+
+1. A cycle starts: at start, when the application returns to the foreground, a few seconds after a local write,
+   or after 5 minutes.
+2. The system sends the outbox's changes in order; the server answers each with a 2xx, and the change is settled
+   (FR-SY-10).
+3. The system takes in the server's changes page by page until the server reports no more.
+4. The system downloads the attachment files the device lacks, in the background (FR-SY-14).
+5. The status line says *Synced*.
+
+**Alternative Flows**
+
+| ID | Condition | Outcome |
+| --- | --- | --- |
+| AF-01 | The server cannot be reached, times out or answers 5xx | The cycle stops and retries with backoff from 5 seconds, doubling to 5 minutes; the status line says *Offline*, or the number of changes waiting |
+| AF-02 | The server answers 401 | Sync stops until the same subject signs in again (FR-SE-36); the status line says *Paused — sign in* |
+| AF-03 | The server answers 402 | Sync stops and the billing notice shows (UC-52); the status line says *Paused — payment* |
+| AF-04 | The server answers 400, 403, 404, 409, 412, 413 or 422, except a 400 `invalid-cursor` (the cycle stops and retries with backoff, FR-SY-10) and a 409 `copy-account-erased` (AF-08) | The change moves to the conflict list with the server's message, with every later pending change that names a record it touched or created (unsent, "depends on a refused change"); the device takes the server's current state of those records, and the next change is sent; the status line shows the number of conflicts (UC-59) |
+| AF-05 | The server no longer serves the device's cursor | The system sends the outbox, then takes a fresh copy |
+| AF-06 | A file not yet downloaded is opened | Online, it downloads; offline, the system says it opens online only |
+| AF-07 | A file is attached offline | It goes through the outbox with its bytes; a refusal over the storage allowance becomes a conflict |
+| AF-08 | The server answers 409 `copy-account-erased` to a change or a Redo (FR-SY-18) | The change is not a conflict: sync stops, nothing more is sent or pulled, and the pending changes and conflicts stay; the status line says the copy belongs to an account that was erased, and offers to keep the copy as local data or to sign out |
+
+### UC-59: Resolve a Conflict
+
+| Field | Value |
+| --- | --- |
+| **ID** | UC-59 |
+| **Name** | Resolve a Conflict |
+| **Actors** | Account Owner, Fortuna API, Fortuna Core |
+| **Description** | See each change the server refused and why, and redo it on the server's current data or discard it |
+| **Preconditions** | The device holds a local copy with at least one conflict |
+| **Postconditions** | The conflict is redone on the server or discarded; or it stays, with its latest reason |
+| **Requirements** | FR-SY-12, FR-SY-13 |
+
+**Main Flow**
+
+1. The user opens the conflict list from the status line or Settings → This device.
+2. The system lists the conflicts oldest first: what each change was, when it was made, and the server's reason.
+3. The user selects *Redo* on one; the system sends it straight to the server against its current data
+   (FR-SY-13).
+4. The server accepts it, and the conflict leaves the list; the records it touched arrive through the next pull of
+   the feed.
+
+**Alternative Flows**
+
+| ID | Condition | Outcome |
+| --- | --- | --- |
+| AF-01 | The server refuses the redo | The conflict stays in the list with the new reason |
+| AF-02 | The device is offline | *Redo* is not available; the system says it needs a connection |
+| AF-03 | The user selects *Discard* | The conflict leaves the list; the device already holds the server's state |
+| AF-04 | A later conflict depends on an earlier one (a transaction in an account whose creation was refused) | The earlier one is listed first, so the user can redo it before the one that needs it |
+
+### UC-60: Sign Out of a Local Copy
+
+| Field | Value |
+| --- | --- |
+| **ID** | UC-60 |
+| **Name** | Sign Out of a Local Copy |
+| **Actors** | Account Owner, Fortuna API, Fortuna Core |
+| **Description** | Sign out of a device holding a local copy without leaving changes behind unknowingly |
+| **Preconditions** | The device holds a local copy |
+| **Postconditions** | The copy and its device key are erased and the session ended (UC-12), with the unsent changes sent or saved in an archive; or nothing has changed |
+| **Requirements** | FR-SY-16, FR-SE-21, FR-SE-36 |
+
+**Main Flow**
+
+1. The user signs out.
+2. The outbox is empty and no conflict remains: the system erases the copy and its device key and ends the
+   session (UC-12). The device keeps *Keep a copy on this device*.
+
+**Alternative Flows**
+
+| ID | Condition | Outcome |
+| --- | --- | --- |
+| AF-01 | Changes have not reached the server | The system says how many, conflicts included, and offers *Send them* (online), *Save a copy and sign out*, or *Cancel* |
+| AF-02 | The user chooses *Send them* | The system sends the outbox (UC-58); once nothing is waiting, sign-out continues; conflicts left are offered again as in AF-01 |
+| AF-03 | The user chooses *Save a copy and sign out* | The system saves the whole copy as a personal-data archive where the user chooses, then erases the copy and signs out |
+| AF-04 | Another subject signs in on this device | The copy's subject is signed out first, as in AF-01, without *Send them* (FR-SE-36) |
+| AF-05 | Someone signs in on this device later | Where FR-SY-01 admits them, their copy is downloaded again (UC-55), on the same checks: a core holding a local account is left for the user to choose (UC-55 AF-01), and what UC-55 AF-05 to AF-08 stop on stops this start too, before anything is downloaded, and is said in Settings → This device. What only the user's action changes (UC-55 AF-05, AF-06) is not tried again until the user acts on it or dismisses it |
+
+### UC-61: Keep the Local Copy When the Subscription Ends
+
+| Field | Value |
+| --- | --- |
+| **ID** | UC-61 |
+| **Name** | Keep the Local Copy When the Subscription Ends |
+| **Actors** | Account Owner, Fortuna API, Fortuna Core |
+| **Description** | Go on using a device's local copy for free, in local mode, once the subscription no longer admits the server |
+| **Preconditions** | The device holds a local copy, and the API reports that the subscription no longer admits the server |
+| **Postconditions** | The device is in local mode with its copy as its local data, under a local account |
+| **Requirements** | FR-SY-17, FR-SE-05 |
+
+**Main Flow**
+
+1. Sync stops on the API's `402` and the billing notice shows (UC-52), offering to keep this device's copy.
+2. The system says how many changes will not reach the server, conflicts included.
+3. The user sets a local-account password (UC-06) and the system shows the recovery codes once.
+4. The system drops the outbox and the conflict list, keeps the copy with every change applied on it, and
+   switches the device to local mode.
+
+**Alternative Flows**
+
+| ID | Condition | Outcome |
+| --- | --- | --- |
+| AF-01 | The user subscribes again instead (UC-50) | Sync resumes and the copy stays |
+| AF-02 | The user signs out instead | UC-60 |
+
+---
+
 ## 3. Use Case — Requirements Traceability
 
 | Use Case | Requirements |
@@ -1769,8 +2166,8 @@ offered, and is cleared with the other fields when the screen is left (`FR-SE-17
 | UC-08: Recover a Desktop Local Account | FR-SE-07, FR-SE-08 |
 | UC-09: Recover a Password and Verify an Address | FR-SE-10, FR-SE-11 |
 | UC-10: Manage Two-Factor Authentication | FR-SE-12, FR-SE-13, FR-SE-14, FR-SE-15 |
-| UC-11: Restore a Session at Start | FR-SE-16, FR-SE-18, FR-DA-12 |
-| UC-12: End a Session | FR-SE-17, FR-SE-19, FR-SE-20, FR-SE-21 |
+| UC-11: Restore a Session at Start | FR-SE-16, FR-SE-18, FR-DA-12, FR-SY-06 |
+| UC-12: End a Session | FR-SE-17, FR-SE-19, FR-SE-20, FR-SE-21, FR-SE-36 |
 | UC-13: Choose Theme, Locale and Display Currency | FR-PS-01, FR-PS-02, FR-PS-03, FR-PS-07, FR-PS-08, FR-PS-09 |
 | UC-14: Manage Financial Accounts | FR-HO-01, FR-HO-02, FR-HO-03, FR-HO-13 |
 | UC-15: Manage Credit Cards | FR-HO-04, FR-HO-05 |
@@ -1807,6 +2204,19 @@ offered, and is cleared with the other fields when the screen is left (`FR-SE-17
 | UC-46: Guard a Route by Session and Role | FR-AD-05, FR-AD-06, FR-AD-07 |
 | UC-47: Sign Up | FR-SE-02, FR-SE-24 … FR-SE-28 |
 | UC-48: Sign Up by Invitation | FR-SE-02, FR-SE-17, FR-SE-24, FR-SE-26, FR-SE-28, FR-SE-29 … FR-SE-35 |
+| UC-49: View the Plans | FR-BL-01, FR-BL-02, FR-BL-03 |
+| UC-50: Subscribe | FR-BL-04 … FR-BL-07, FR-BL-14, FR-BL-15, FR-BL-17 |
+| UC-51: Manage the Subscription | FR-BL-05, FR-BL-08, FR-BL-09, FR-BL-10 |
+| UC-52: Be Told What the Subscription Allows | FR-BL-11, FR-BL-12, FR-BL-13 |
+| UC-53: Take the Server's Data into This Device | FR-BL-16 |
+| UC-54: Grant a Plan | FR-BL-18, FR-AD-03 |
+| UC-55: Keep a Copy on This Device | FR-SY-01, FR-SY-02, FR-SY-04 |
+| UC-56: Return This Device to Server Only | FR-SY-01, FR-SY-03 |
+| UC-57: Work in a Local Copy | FR-SY-04 … FR-SY-07, FR-SY-15 |
+| UC-58: Sync a Local Copy | FR-SY-08 … FR-SY-11, FR-SY-14, FR-SE-36 |
+| UC-59: Resolve a Conflict | FR-SY-12, FR-SY-13 |
+| UC-60: Sign Out of a Local Copy | FR-SY-16, FR-SE-21, FR-SE-36 |
+| UC-61: Keep the Local Copy When the Subscription Ends | FR-SY-17, FR-SE-05 |
 
 Every functional requirement in System Requirements §3 appears at least once above.
 
@@ -1880,3 +2290,23 @@ stateDiagram-v2
 
 Every descent is reversible, which is what distinguishes a drill-down from a filter the user cannot
 undo.
+
+### 4.5 This Device's Data
+
+```mermaid
+stateDiagram-v2
+    [*] --> ServerOnly
+    ServerOnly --> Downloading : UC-55 keep a copy
+    Downloading --> ServerOnly : download failed
+    Downloading --> LocalCopy : copy complete
+    LocalCopy --> LocalCopy : UC-58 sync cycle, UC-59 conflict resolved
+    LocalCopy --> Sending : UC-56 server only, or UC-60 sign-out with changes waiting
+    Sending --> LocalCopy : offline, conflicts kept, or cancelled
+    Sending --> ServerOnly : sent or saved, copy erased
+    LocalCopy --> LocalMode : UC-61 subscription ended
+    LocalMode --> [*]
+```
+
+A change made in the copy leaves the outbox only by reaching the server or by being discarded from the
+conflict list, unless the user is first told it will not: at sign-out, where it can be saved in an archive,
+and when the subscription ends, where it stays applied in the device's local data (`BR-48`).

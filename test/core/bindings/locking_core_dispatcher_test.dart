@@ -4,6 +4,15 @@ import 'package:fortuna_ui/core/bindings/locking_core_dispatcher.dart';
 
 import 'core_dispatcher_test.dart' show FakeDispatcher;
 
+/// A dispatcher beneath that can be stopped without the core's shutdown.
+class _AbandonableDispatcher extends FakeDispatcher
+    implements AbandonableCoreDispatcher {
+  bool abandoned = false;
+
+  @override
+  Future<void> abandon() async => abandoned = true;
+}
+
 class FakeLock implements DatabaseLock {
   bool released = false;
 
@@ -135,5 +144,23 @@ void main() {
       expect(locks.asked, isEmpty);
       expect(inner.initializations, 1);
     });
+
+    test(
+      'Given the lock was taken '
+      'When the dispatcher is abandoned '
+      'Then the core beneath is not shut down, and the lock is released',
+      () async {
+        final inner = _AbandonableDispatcher();
+        final locks = FakeLocks();
+        final dispatcher = LockingCoreDispatcher(inner, acquire: locks.acquire);
+        await dispatcher.initialize(_configuration);
+
+        await dispatcher.abandon();
+
+        expect(inner.disposed, isFalse);
+        expect(inner.abandoned, isTrue);
+        expect(locks.given.single.released, isTrue);
+      },
+    );
   });
 }

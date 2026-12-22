@@ -13,7 +13,7 @@ library;
 
 import 'package:meta/meta.dart';
 
-import 'fortuna_routes.dart';
+import 'replica_routes.dart';
 
 /// One route the core serves, as the published header declares it.
 @immutable
@@ -69,7 +69,7 @@ List<String> _split(String path) {
 ResolvedRoute? resolveCoreRoute(
   String method, //
   String path, {
-  List<CoreRoute> routes = coreRoutes,
+  List<CoreRoute> routes = allCoreRoutes,
 }) {
   final wanted = method.toUpperCase();
   final actual = _split(path);

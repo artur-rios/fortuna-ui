@@ -6,6 +6,8 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/format/supported_locales.dart';
+import '../../billing/state/billing_refusals.dart';
+import '../../billing/ui/refusal_action.dart';
 import '../../preferences/state/preferences_controller.dart';
 import '../../session/ui/sign_out_action.dart';
 import '../data/connection_repository.dart';
@@ -182,9 +184,17 @@ class _ConnectionCard extends ConsumerWidget {
       SyncNotAttempted(:final reason) => reason,
       SyncFailed(:final reason) => reason,
     };
+    final action = switch (outcome) {
+      SyncFailed(:final action) => action,
+      _ => null,
+    };
 
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        action: refusalSnackBarAction(context, ref, action),
+      ),
+    );
   }
 
   Future<void> _reauthenticate(BuildContext context, WidgetRef ref) async {
@@ -215,10 +225,17 @@ class _ConnectionCard extends ConsumerWidget {
     final failure = await ref
         .read(connectionActionsProvider)
         .reauthenticate(connection.id);
-    if (failure == null || !context.mounted) return;
+    if (failure == null) return;
+    // UC-52 AF-02: a billing refusal is told by its code, in fixed words.
+    final refusal = await ref.read(billingRefusalProvider)(failure);
+    if (!context.mounted) return;
 
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(failure.message)));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(refusal?.text ?? failure.message),
+        action: refusalSnackBarAction(context, ref, refusal?.action),
+      ),
+    );
   }
 
   Future<void> _revoke(BuildContext context, WidgetRef ref) async {

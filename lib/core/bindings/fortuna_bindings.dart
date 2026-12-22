@@ -189,7 +189,8 @@ class FortunaBindings {
   /// GET /api/data-sources (Pluggy), POST /api/exchange-rates/sync (remote rate source),
   /// DELETE /api/users/{id} (no offline administrator), /api/me/consents/... (hosted
   /// external processing only), POST /api/local-accounts/password-reset (use recovery
-  /// codes), and the HTTP-host health routes.
+  /// codes), /api/sync/... (local copies sync with the server), and the HTTP-host health
+  /// routes.
   ///
   /// Every export is implemented offline: fortuna_capabilities lists no route under
   /// notImplemented.
@@ -2076,6 +2077,59 @@ class FortunaBindings {
             )
           >();
 
+  int fortuna_api_me_data_import_by_job_id_get(
+    ffi.Pointer<ffi.Char> request_json,
+    ffi.Pointer<ffi.Pointer<ffi.Char>> response_json,
+  ) {
+    return _fortuna_api_me_data_import_by_job_id_get(
+      request_json,
+      response_json,
+    );
+  }
+
+  late final _fortuna_api_me_data_import_by_job_id_getPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+          )
+        >
+      >('fortuna_api_me_data_import_by_job_id_get');
+  late final _fortuna_api_me_data_import_by_job_id_get =
+      _fortuna_api_me_data_import_by_job_id_getPtr
+          .asFunction<
+            int Function(
+              ffi.Pointer<ffi.Char>,
+              ffi.Pointer<ffi.Pointer<ffi.Char>>,
+            )
+          >();
+
+  int fortuna_api_me_data_import_post(
+    ffi.Pointer<ffi.Char> request_json,
+    ffi.Pointer<ffi.Pointer<ffi.Char>> response_json,
+  ) {
+    return _fortuna_api_me_data_import_post(request_json, response_json);
+  }
+
+  late final _fortuna_api_me_data_import_postPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+          )
+        >
+      >('fortuna_api_me_data_import_post');
+  late final _fortuna_api_me_data_import_post =
+      _fortuna_api_me_data_import_postPtr
+          .asFunction<
+            int Function(
+              ffi.Pointer<ffi.Char>,
+              ffi.Pointer<ffi.Pointer<ffi.Char>>,
+            )
+          >();
+
   int fortuna_api_me_erasure_post(
     ffi.Pointer<ffi.Char> request_json,
     ffi.Pointer<ffi.Pointer<ffi.Char>> response_json,
@@ -3089,6 +3143,583 @@ class FortunaBindings {
         int Function(ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Pointer<ffi.Char>>)
       >();
 
+  /// `PUT /api/replica/attachments/{id}/content`, core-only (not in `fortuna_capabilities`): stores
+  /// the file the server holds for an attachment of the local copy.
+  ///
+  /// Request: `{"token":"...","route":{"id":"<attachment id>"},"body":{"content":"<base64>"}}`.
+  /// Answers 204 with `data: null`; 400 for content that is empty or not base64, or whose length is
+  /// not the attachment's `sizeInBytes`; 404 for an unknown or deleted attachment; 409
+  /// `not-a-replica` in a core without a copy and 401 for a token that is not the copy's owner's.
+  /// It stamps nothing and adds no outbox or audit entry. The response is library-owned and must
+  /// be released with `fortuna_string_free`.
+  int fortuna_replica_attachment_content(
+    ffi.Pointer<ffi.Char> request_json,
+    ffi.Pointer<ffi.Pointer<ffi.Char>> response_json,
+  ) {
+    return _fortuna_replica_attachment_content(request_json, response_json);
+  }
+
+  late final _fortuna_replica_attachment_contentPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+          )
+        >
+      >('fortuna_replica_attachment_content');
+  late final _fortuna_replica_attachment_content =
+      _fortuna_replica_attachment_contentPtr
+          .asFunction<
+            int Function(
+              ffi.Pointer<ffi.Char>,
+              ffi.Pointer<ffi.Pointer<ffi.Char>>,
+            )
+          >();
+
+  /// `GET /api/replica/attachments/missing?limit={n}`, core-only (not in `fortuna_capabilities`):
+  /// the attachments whose file is not on this device, newest first, `{ids: [string]}`.
+  ///
+  /// Request: `{"token":"...","query":{"limit":100}}`; `limit` is the outbox's (default 100, 1 to
+  /// 1,000, else 400). Answers 409 `not-a-replica` in a core without a copy and 401 for a token
+  /// that is not the copy's owner's. The response is library-owned and must be released with
+  /// `fortuna_string_free`.
+  int fortuna_replica_attachments_missing(
+    ffi.Pointer<ffi.Char> request_json,
+    ffi.Pointer<ffi.Pointer<ffi.Char>> response_json,
+  ) {
+    return _fortuna_replica_attachments_missing(request_json, response_json);
+  }
+
+  late final _fortuna_replica_attachments_missingPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+          )
+        >
+      >('fortuna_replica_attachments_missing');
+  late final _fortuna_replica_attachments_missing =
+      _fortuna_replica_attachments_missingPtr
+          .asFunction<
+            int Function(
+              ffi.Pointer<ffi.Char>,
+              ffi.Pointer<ffi.Pointer<ffi.Char>>,
+            )
+          >();
+
+  /// `POST /api/replica/changes`, core-only (not in `fortuna_capabilities`): applies a page of the
+  /// server's feed to the local copy, verbatim, and stores its cursor, in one transaction.
+  ///
+  /// Request: `{"token":"...","body":{"changes":[Change],"rates":[Rate],"cursor":"...",
+  /// "hasMore":false}}`, a page of `GET /api/sync/changes`. Each change upserts or purges one record
+  /// in the archive's format; rates are upserted by pair, date and source. On the last page
+  /// (`hasMore: false`) the statements whose records or charges a catch-up changed are reconciled
+  /// with the server's figures. Answers 200 with `data: null`; 400 naming the change at fault (and
+  /// applying nothing); 409 `outbox-not-empty` while a write waits for the server; 409
+  /// `not-a-replica` in a core without a ready copy; 401 for a token that is not the copy's owner's.
+  /// Nothing it writes is an outbox or audit entry. The response is library-owned and must be
+  /// released with `fortuna_string_free`.
+  int fortuna_replica_changes(
+    ffi.Pointer<ffi.Char> request_json,
+    ffi.Pointer<ffi.Pointer<ffi.Char>> response_json,
+  ) {
+    return _fortuna_replica_changes(request_json, response_json);
+  }
+
+  late final _fortuna_replica_changesPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+          )
+        >
+      >('fortuna_replica_changes');
+  late final _fortuna_replica_changes = _fortuna_replica_changesPtr
+      .asFunction<
+        int Function(ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Pointer<ffi.Char>>)
+      >();
+
+  /// `PUT /api/replica/conflicts/{id}`, core-only (not in `fortuna_capabilities`): records that the
+  /// server refused a conflict's Redo again.
+  ///
+  /// Request: `{"token":"...","route":{"id":"<conflict id>"},"body":{"status":409,"code":"...",
+  /// "message":"..."}}`, validated as `fortuna_replica_refuse`'s. The conflict takes the new
+  /// status, code, message and refusal time, and no longer depends on another (the server refused
+  /// it on its own); it keeps its place in the list. Answers 204 with `data: null`, 400 for an
+  /// invalid body, 404 for an unknown id, 409 `not-a-replica` in a core without a copy and 401 for
+  /// a token that is not the copy's owner's. It touches neither the records nor the outbox. The
+  /// response is library-owned and must be released with `fortuna_string_free`.
+  int fortuna_replica_conflict_refused(
+    ffi.Pointer<ffi.Char> request_json,
+    ffi.Pointer<ffi.Pointer<ffi.Char>> response_json,
+  ) {
+    return _fortuna_replica_conflict_refused(request_json, response_json);
+  }
+
+  late final _fortuna_replica_conflict_refusedPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+          )
+        >
+      >('fortuna_replica_conflict_refused');
+  late final _fortuna_replica_conflict_refused =
+      _fortuna_replica_conflict_refusedPtr
+          .asFunction<
+            int Function(
+              ffi.Pointer<ffi.Char>,
+              ffi.Pointer<ffi.Pointer<ffi.Char>>,
+            )
+          >();
+
+  /// `POST /api/replica/conflicts/{id}/settle`, core-only (not in `fortuna_capabilities`): brings a
+  /// conflict's Redo, accepted by the server, into the copy.
+  ///
+  /// Request: `{"token":"...","route":{"id":"<conflict id>"},"body":{"superseded":{"<device id>":
+  /// "<server id>"},"records":[Change]}}`, either key optional. In one transaction: each superseded
+  /// device id is rewritten to the server's in every record, pending entry, other conflict and
+  /// statement to recompute, as `fortuna_replica_settle` does; `records` are applied verbatim at
+  /// their own versions, with no outbox guard, and leave the ids to refresh; the conflict is
+  /// removed. No version is substituted into any entry's base versions, and nothing written is an
+  /// outbox or audit entry. Answers 204 with `data: null`; 400 for any other key (`versions`,
+  /// `purged`, `range`, …), an id that is not a GUID or a record the core refuses, changing
+  /// nothing; 404 for an unknown id, as `fortuna_replica_discard` does; 409 `not-a-replica` in a
+  /// core without a copy and 401 for a token that is not the copy's owner's. The response is
+  /// library-owned and must be released with `fortuna_string_free`.
+  int fortuna_replica_conflict_settle(
+    ffi.Pointer<ffi.Char> request_json,
+    ffi.Pointer<ffi.Pointer<ffi.Char>> response_json,
+  ) {
+    return _fortuna_replica_conflict_settle(request_json, response_json);
+  }
+
+  late final _fortuna_replica_conflict_settlePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+          )
+        >
+      >('fortuna_replica_conflict_settle');
+  late final _fortuna_replica_conflict_settle =
+      _fortuna_replica_conflict_settlePtr
+          .asFunction<
+            int Function(
+              ffi.Pointer<ffi.Char>,
+              ffi.Pointer<ffi.Pointer<ffi.Char>>,
+            )
+          >();
+
+  /// `GET /api/replica/conflicts`, core-only (not in `fortuna_capabilities`): the changes the server
+  /// refused, oldest first by sequence, `{conflicts: [Conflict]}`.
+  ///
+  /// Request: `{"token":"..."}`. A conflict is an outbox entry (`fortuna_replica_outbox`'s `Entry`,
+  /// `ifMatch` included) plus `{id, refusedAt, status, code, message, dependsOn}`. Answers 409
+  /// `not-a-replica` in a core without a copy and 401 for a token that is not the copy's owner's.
+  /// The response is library-owned and must be released with `fortuna_string_free`.
+  int fortuna_replica_conflicts(
+    ffi.Pointer<ffi.Char> request_json,
+    ffi.Pointer<ffi.Pointer<ffi.Char>> response_json,
+  ) {
+    return _fortuna_replica_conflicts(request_json, response_json);
+  }
+
+  late final _fortuna_replica_conflictsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+          )
+        >
+      >('fortuna_replica_conflicts');
+  late final _fortuna_replica_conflicts = _fortuna_replica_conflictsPtr
+      .asFunction<
+        int Function(ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Pointer<ffi.Char>>)
+      >();
+
+  /// `DELETE /api/replica/conflicts/{id}`, core-only (not in `fortuna_capabilities`): removes a
+  /// conflict, discarded by the user or redone successfully.
+  ///
+  /// Request: `{"token":"...","route":{"id":"<conflict id>"}}`. Answers 204 with `data: null`, 404
+  /// for an unknown id, 409 `not-a-replica` in a core without a copy and 401 for a token that is
+  /// not the copy's owner's. It touches neither the records nor the outbox. The response is
+  /// library-owned and must be released with `fortuna_string_free`.
+  int fortuna_replica_discard(
+    ffi.Pointer<ffi.Char> request_json,
+    ffi.Pointer<ffi.Pointer<ffi.Char>> response_json,
+  ) {
+    return _fortuna_replica_discard(request_json, response_json);
+  }
+
+  late final _fortuna_replica_discardPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+          )
+        >
+      >('fortuna_replica_discard');
+  late final _fortuna_replica_discard = _fortuna_replica_discardPtr
+      .asFunction<
+        int Function(ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Pointer<ffi.Char>>)
+      >();
+
+  /// `POST /api/replica/end`, core-only (not in `fortuna_capabilities`): ends the local copy,
+  /// keeping or erasing its records.
+  ///
+  /// Request: `{"token":"...","body":{"keep":true}}` (`keep: false` also takes
+  /// `"discardPending": true`). In one transaction the outbox, the conflicts,
+  /// the ids to refresh, the statements to recompute and the replica marker (with the device key's
+  /// hash) are removed. `keep: false` then erases the copy's owner as `POST /api/me/erasure` does:
+  /// every record, the profile and its jobs, leaving the audit trail and erasure's single
+  /// `EraseUserCommand` row. `keep: true` leaves the records, now without a version, the profile
+  /// and the audit trail as they are, for the local account `POST /api/local-accounts` creates next,
+  /// which then owns them. Every session of the copy's owner ends with it. `keep: false` with
+  /// entries still in the outbox answers 409 `outbox-not-empty` and changes nothing unless
+  /// `discardPending` is true (conflicts don't count). Answers 200 with
+  /// `data: null`; 400 when `keep` is missing or not a boolean, or `discardPending` is present and
+  /// not a boolean; 409 `core-not-empty` while the start's import is pending or running; 409
+  /// `not-a-replica` in a core without a copy and 401 for a token that is not the copy's owner's.
+  /// The response is library-owned and must be released with `fortuna_string_free`.
+  int fortuna_replica_end(
+    ffi.Pointer<ffi.Char> request_json,
+    ffi.Pointer<ffi.Pointer<ffi.Char>> response_json,
+  ) {
+    return _fortuna_replica_end(request_json, response_json);
+  }
+
+  late final _fortuna_replica_endPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+          )
+        >
+      >('fortuna_replica_end');
+  late final _fortuna_replica_end = _fortuna_replica_endPtr
+      .asFunction<
+        int Function(ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Pointer<ffi.Char>>)
+      >();
+
+  /// `POST /api/replica/forget`, core-only (not in `fortuna_capabilities`): erases the local
+  /// copy without its device key, for a copy whose key is lost.
+  ///
+  /// Request: `{}` (no token; a body that is not JSON answers 400). Erases exactly as
+  /// `fortuna_replica_end` with `{"keep":false,"discardPending":true}` does: the records, the
+  /// outbox, the conflicts, the marker and the key's hash, leaving the audit trail and erasure's
+  /// single `EraseUserCommand` row. The owner is the marker's, and every session of it ends.
+  /// Answers 200 with `data: null`; 409 `core-not-empty` while the start's import is pending or
+  /// running. With no marker and no local account but leftovers (what `fortuna_replica_vacancy`
+  /// answers as `leftovers`: data no account here can open), it clears them instead and answers
+  /// 200 with `data: null`: every profile is erased as `POST /api/me/erasure` does (the audit
+  /// trail and erasure's row stay) and every other row a start counts goes. Answers 409
+  /// `not-a-replica`, touching nothing, for kept data (`keptData`, which the local account
+  /// created next adopts), a local account, or an empty core. The response is library-owned and
+  /// must be released with `fortuna_string_free`.
+  int fortuna_replica_forget(
+    ffi.Pointer<ffi.Char> request_json,
+    ffi.Pointer<ffi.Pointer<ffi.Char>> response_json,
+  ) {
+    return _fortuna_replica_forget(request_json, response_json);
+  }
+
+  late final _fortuna_replica_forgetPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+          )
+        >
+      >('fortuna_replica_forget');
+  late final _fortuna_replica_forget = _fortuna_replica_forgetPtr
+      .asFunction<
+        int Function(ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Pointer<ffi.Char>>)
+      >();
+
+  /// `POST /api/replica/open`, core-only (not in `fortuna_capabilities`): a session for the local
+  /// copy, given the device key it was started with.
+  ///
+  /// Request: `{"body":{"deviceKey":"<base64 of 32 bytes>"}}`, no token. Answers 200
+  /// `{token, expiresAt}`, 400 for a key that is not base64 of 32 bytes, 409 `not-a-replica` in a
+  /// core without a copy and 401 for another key. The request is copied only into zeroizing memory
+  /// and is never logged. The response is library-owned and must be released with
+  /// `fortuna_string_free`.
+  int fortuna_replica_open(
+    ffi.Pointer<ffi.Char> request_json,
+    ffi.Pointer<ffi.Pointer<ffi.Char>> response_json,
+  ) {
+    return _fortuna_replica_open(request_json, response_json);
+  }
+
+  late final _fortuna_replica_openPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+          )
+        >
+      >('fortuna_replica_open');
+  late final _fortuna_replica_open = _fortuna_replica_openPtr
+      .asFunction<
+        int Function(ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Pointer<ffi.Char>>)
+      >();
+
+  /// `GET /api/replica/outbox?limit={n}`, core-only (not in `fortuna_capabilities`): the local
+  /// copy's writes waiting for the server, oldest first, `{entries: [Entry]}`.
+  ///
+  /// Request: `{"token":"...","query":{"limit":100}}`. An entry is `{sequence, replayId, method,
+  /// route, query, body, upload, assignedIds, baseVersions, ifMatch, madeAt}`: `route` is the
+  /// concrete path, `upload` an attachment's `{fileName, contentType, content}` or null, and
+  /// `ifMatch` the base version of the record the route targets, or null. `limit` defaults to 100;
+  /// one outside 1 to 1,000 answers 400. Answers 409 `not-a-replica` in a core without a copy and
+  /// 401 for a token that is not the copy's owner's. The response is library-owned and must be
+  /// released with `fortuna_string_free`.
+  int fortuna_replica_outbox(
+    ffi.Pointer<ffi.Char> request_json,
+    ffi.Pointer<ffi.Pointer<ffi.Char>> response_json,
+  ) {
+    return _fortuna_replica_outbox(request_json, response_json);
+  }
+
+  late final _fortuna_replica_outboxPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+          )
+        >
+      >('fortuna_replica_outbox');
+  late final _fortuna_replica_outbox = _fortuna_replica_outboxPtr
+      .asFunction<
+        int Function(ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Pointer<ffi.Char>>)
+      >();
+
+  /// `POST /api/replica/records`, core-only (not in `fortuna_capabilities`): applies records the
+  /// app read from the server by id, verbatim, in one transaction, and removes them from the ids to
+  /// refresh.
+  ///
+  /// Request: `{"token":"...","body":{"records":[Change]}}`, the answer of `GET /api/sync/records`:
+  /// a `purge` without a `resource` removes the record of that id whatever its resource. The
+  /// statements they touch are reconciled at once; the cursor is untouched. Answers 200 with
+  /// `data: null`; 400 naming the record at fault (and applying nothing); 409 `outbox-not-empty`
+  /// when a waiting write names one of the ids, applying nothing and leaving the ids to refresh as
+  /// they were; 409 `not-a-replica` in a core without a ready copy;
+  /// 401 for a token that is not the copy's owner's. The response is library-owned and must be
+  /// released with `fortuna_string_free`.
+  int fortuna_replica_records(
+    ffi.Pointer<ffi.Char> request_json,
+    ffi.Pointer<ffi.Pointer<ffi.Char>> response_json,
+  ) {
+    return _fortuna_replica_records(request_json, response_json);
+  }
+
+  late final _fortuna_replica_recordsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+          )
+        >
+      >('fortuna_replica_records');
+  late final _fortuna_replica_records = _fortuna_replica_recordsPtr
+      .asFunction<
+        int Function(ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Pointer<ffi.Char>>)
+      >();
+
+  /// `POST /api/replica/outbox/{sequence}/refuse`, core-only (not in `fortuna_capabilities`): moves
+  /// the outbox entry the server refused, and every later entry that names or touched one of its
+  /// records (transitively), to the conflicts, in one transaction.
+  ///
+  /// Request: `{"token":"...","route":{"sequence":3},"body":{"status":412,"code":"changed-since",
+  /// "message":"..."}}`: the server's status (400 to 599), its refusal code (or null) and its
+  /// message (required). The refused entry keeps the server's reason; each dependant gets the
+  /// same status, the code `depends-on-refused-change`, the message `depends on a refused change`
+  /// and, in `dependsOn`, the sequence of the earliest moved entry it names. Answers 200 `{ids}`:
+  /// every id the moved entries touched or created, sorted, which the app reads through
+  /// `GET /api/sync/records` and applies with `fortuna_replica_records`; they stay in the state's
+  /// `toRefresh` until then, across restarts. Refusing a sequence that is already a conflict
+  /// answers the same ids again and changes nothing. Answers 400 for an invalid body, 404 when no
+  /// entry or conflict has that sequence, 409 `not-a-replica` in a core without a copy and 401 for
+  /// a token that is not the copy's owner's. The records are left as they are. The response is
+  /// library-owned and must be released with `fortuna_string_free`.
+  int fortuna_replica_refuse(
+    ffi.Pointer<ffi.Char> request_json,
+    ffi.Pointer<ffi.Pointer<ffi.Char>> response_json,
+  ) {
+    return _fortuna_replica_refuse(request_json, response_json);
+  }
+
+  late final _fortuna_replica_refusePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+          )
+        >
+      >('fortuna_replica_refuse');
+  late final _fortuna_replica_refuse = _fortuna_replica_refusePtr
+      .asFunction<
+        int Function(ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Pointer<ffi.Char>>)
+      >();
+
+  /// `POST /api/replica/outbox/{sequence}/settle`, core-only (not in `fortuna_capabilities`):
+  /// settles the outbox entry the server accepted, in one transaction.
+  ///
+  /// Request: `{"token":"...","route":{"sequence":3},"body":{"versions":{"<id>":42},
+  /// "purged":["<id>"],"superseded":{"<device id>":"<server id>"},"records":[Change]}}`: the
+  /// server's `Fortuna-Versions` and `Fortuna-Superseded` answers, and as `records` the bodies,
+  /// read through `GET /api/sync/records`, of the union of `observed` and (versions - {target,
+  /// unsuperseded assigned ids}) (R41): an observed id is sent with its body even when it is one
+  /// of the entry's assigned ids, since the body has no `observed` key and the core would
+  /// otherwise take it for a record this write created. In this order: each superseded device id
+  /// is rewritten to the server's in every record and every other entry and conflict (its record
+  /// removed when the server's is stored or carried in `records`, else re-keyed); `records` are
+  /// applied verbatim, at their own versions; the `versions` of the entry's target and of the
+  /// records it created that were not superseded are stored and substituted into later entries'
+  /// base versions, except for the ids in `records`, which are stored at their own version and
+  /// never substituted (R38a), and every other version is not taken (its record keeps the version
+  /// it has: never a version without its body); `purged` ids are removed; the entry's assigned
+  /// ids neither versioned nor superseded are dropped; the entry is removed. Answers 200 with
+  /// `data: null`; 400 for a body with an unknown key (a `range` included), an id that is not a
+  /// GUID, a version that is not a positive whole number, or a refused record, changing nothing;
+  /// 404 when no pending entry has that sequence; 409 `not-a-replica` in a core without a copy;
+  /// 401 for a token that is not the copy's owner's. Nothing it writes is an outbox or audit
+  /// entry. The response is library-owned and must be released with `fortuna_string_free`.
+  int fortuna_replica_settle(
+    ffi.Pointer<ffi.Char> request_json,
+    ffi.Pointer<ffi.Pointer<ffi.Char>> response_json,
+  ) {
+    return _fortuna_replica_settle(request_json, response_json);
+  }
+
+  late final _fortuna_replica_settlePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+          )
+        >
+      >('fortuna_replica_settle');
+  late final _fortuna_replica_settle = _fortuna_replica_settlePtr
+      .asFunction<
+        int Function(ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Pointer<ffi.Char>>)
+      >();
+
+  /// `POST /api/replica/start`, core-only (not in `fortuna_capabilities`): makes this core a local
+  /// copy of a server account, restored from the server's personal-data archive.
+  ///
+  /// Request: `{"body":{"serverAddress":"...","subject":"...","deviceKey":"<base64 of 32 bytes>",
+  /// "archive":{"fileName":"...","contentType":"...","content":"<base64>"}}}`, no token. Answers 202
+  /// `{jobId, token}`: the token is the copy's session, which polls the import through
+  /// `fortuna_api_me_data_import_by_job_id_get`. Answers 400 listing every invalid field, 400 with
+  /// the reason for an archive whose ZIP directory or manifest is refused (one without the
+  /// manifest's `syncCursor` and `syncSequence` included), and 409 `core-not-empty` exactly when
+  /// `fortuna_replica_vacancy` would not answer `null`: in a core with a copy, a local account, a
+  /// profile, records, or a row a copy's outbox, conflicts, statements to recompute or ids to
+  /// refresh left behind. An archive over the size limit gets 413 and is not decoded.
+  /// A start whose import fails later is undone, leaving the core as it was (the job is gone: its
+  /// poll answers 404). Only the device key's SHA-256 is kept; the request is copied only into
+  /// zeroizing memory and is never logged. The response is library-owned and must be released with
+  /// `fortuna_string_free`.
+  int fortuna_replica_start(
+    ffi.Pointer<ffi.Char> request_json,
+    ffi.Pointer<ffi.Pointer<ffi.Char>> response_json,
+  ) {
+    return _fortuna_replica_start(request_json, response_json);
+  }
+
+  late final _fortuna_replica_startPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+          )
+        >
+      >('fortuna_replica_start');
+  late final _fortuna_replica_start = _fortuna_replica_startPtr
+      .asFunction<
+        int Function(ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Pointer<ffi.Char>>)
+      >();
+
+  /// `GET /api/replica`, core-only (not in `fortuna_capabilities`): the local copy's summary,
+  /// `{serverAddress, subject, cursor, pending, conflicts, missingAttachments, toRefresh,
+  /// outboxTail}`.
+  ///
+  /// Request: `{"token":"..."}`. Answers 409 `not-a-replica` in a core without a copy and 401 for a
+  /// token that is not the copy's owner's. The response is library-owned and must be released with
+  /// `fortuna_string_free`.
+  int fortuna_replica_state(
+    ffi.Pointer<ffi.Char> request_json,
+    ffi.Pointer<ffi.Pointer<ffi.Char>> response_json,
+  ) {
+    return _fortuna_replica_state(request_json, response_json);
+  }
+
+  late final _fortuna_replica_statePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+          )
+        >
+      >('fortuna_replica_state');
+  late final _fortuna_replica_state = _fortuna_replica_statePtr
+      .asFunction<
+        int Function(ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Pointer<ffi.Char>>)
+      >();
+
+  /// `GET /api/replica/vacancy`, core-only (not in `fortuna_capabilities`): what this core holds
+  /// before a start, by the very rule `fortuna_replica_start` refuses a core with.
+  ///
+  /// Request: `{}` (no token; a body that is not JSON answers 400). Answers 200 with
+  /// `data: {"holds": null | "replica" | "localAccount" | "keptData" | "leftovers"}`, the first
+  /// that applies: `replica` when the core holds a copy (its marker); `localAccount` when it holds
+  /// a local account; `keptData` when it holds neither but exactly one profile, with or without
+  /// records, and no row of a copy's outbox, conflicts, statements to recompute or ids to refresh
+  /// (what `fortuna_replica_end` with `keep: true` leaves, and the local account created next
+  /// adopts); `leftovers` when it holds neither but such a row, more than one profile, or records
+  /// with no single profile to adopt them, which `fortuna_replica_forget` clears; `null` when it
+  /// holds no profile, record or such row, the only answer for which a start is not refused as
+  /// `core-not-empty`. Answers 409 `core-not-empty` while a start's import is pending or running.
+  /// The response is library-owned and must be released with `fortuna_string_free`.
+  int fortuna_replica_vacancy(
+    ffi.Pointer<ffi.Char> request_json,
+    ffi.Pointer<ffi.Pointer<ffi.Char>> response_json,
+  ) {
+    return _fortuna_replica_vacancy(request_json, response_json);
+  }
+
+  late final _fortuna_replica_vacancyPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+          )
+        >
+      >('fortuna_replica_vacancy');
+  late final _fortuna_replica_vacancy = _fortuna_replica_vacancyPtr
+      .asFunction<
+        int Function(ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Pointer<ffi.Char>>)
+      >();
+
   /// Shut down the current native core and invalidate all in-memory sessions.
   /// The response is library-owned and must be released with `fortuna_string_free`.
   int fortuna_shutdown(
@@ -3172,6 +3803,10 @@ const int FORTUNA_STATUS_NOT_IMPLEMENTED = 501;
 
 const int FORTUNA_STATUS_NOT_INITIALIZED = 503;
 
+const int FORTUNA_STATUS_NO_CONTENT = 204;
+
 const int FORTUNA_STATUS_OK = 200;
+
+const int FORTUNA_STATUS_PAYLOAD_TOO_LARGE = 413;
 
 const int FORTUNA_STATUS_UNAUTHORIZED = 401;

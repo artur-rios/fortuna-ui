@@ -206,7 +206,7 @@ void main() {
         result,
         const Failure<String>(
           message: 'The file is too large.',
-          kind: FailureKind.serverError,
+          kind: FailureKind.tooLarge,
         ),
       );
     });

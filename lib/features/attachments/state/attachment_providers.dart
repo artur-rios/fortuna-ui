@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/result/result.dart';
+import '../../billing/state/billing_refusals.dart';
 import '../../ingestion/data/file_picker_service.dart';
 import '../../insight/data/export_repository.dart' show ExportedFile;
 import '../../insight/data/export_saver.dart';
@@ -146,8 +147,14 @@ class AttachmentController extends Notifier<AttachmentActivity> {
         kind: FailureKind.unavailableOffline,
       ):
         state = AttachmentProblem(message);
-      case Failure<Attachment>(:final message):
-        state = AttachmentUploadFailed(message, file);
+      case final Failure<Attachment> failure:
+        // UC-52 AF-05: the storage being full is told by its code, with the
+        // bytes; sending the same file again would be refused the same way.
+        final refusal = await ref.read(billingRefusalProvider)(failure);
+        if (!ref.mounted) return;
+        state = refusal == null
+            ? AttachmentUploadFailed(failure.message, file)
+            : AttachmentProblem(refusal.text);
     }
   }
 

@@ -58,7 +58,8 @@ class _Reply {
 }
 
 /// Runs the core on a worker isolate.
-class IsolateCoreDispatcher implements CoreDispatcher {
+class IsolateCoreDispatcher
+    implements CoreDispatcher, AbandonableCoreDispatcher {
   IsolateCoreDispatcher({required this.libraryPath});
 
   final String libraryPath;
@@ -143,6 +144,17 @@ class IsolateCoreDispatcher implements CoreDispatcher {
       }
     }
 
+    _disposed = true;
+    _isolate?.kill(priority: Isolate.immediate);
+    _isolate = null;
+    _worker = null;
+  }
+
+  /// Kills the isolate without `fortuna_shutdown`: the library stays loaded
+  /// in the process, and so does the core whoever started it runs.
+  @override
+  Future<void> abandon() async {
+    if (_disposed) return;
     _disposed = true;
     _isolate?.kill(priority: Isolate.immediate);
     _isolate = null;

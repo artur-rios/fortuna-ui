@@ -13,11 +13,13 @@ import 'package:fortuna_ui/core/bindings/worker_core_dispatcher.dart';
 import 'package:fortuna_ui/core/config/app_config.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/network/api_client.dart';
+import 'package:fortuna_ui/core/network/copy_transport.dart';
 import 'package:fortuna_ui/core/network/date_only_fields.dart';
 import 'package:fortuna_ui/core/network/ffi_transport.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
+import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
 import 'package:json_annotation/json_annotation.dart'
     show CheckedFromJsonException, UnrecognizedKeysException;
@@ -36,6 +38,7 @@ class CapturingHttpAdapter implements HttpClientAdapter {
   final int status;
   final String contentType;
   Object? sent;
+  int requests = 0;
 
   @override
   Future<ResponseBody> fetch(
@@ -43,6 +46,7 @@ class CapturingHttpAdapter implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
+    requests++;
     sent = options.data;
     return ResponseBody.fromString(
       body,
@@ -195,6 +199,44 @@ const _signedIn = SignedIn(
 );
 
 void main() {
+  serverDioTests();
+  copyDioTests();
+  group('A 402 and the subscription (UC-52)', () {
+    Future<List<void>> signalsFor(String path, int status) async {
+      final signals = <void>[];
+      final dio =
+          ApiClientFactory(
+              baseUrl: 'https://fortuna.example',
+              tokenStore: InMemoryTokenStore(),
+              onPaymentRequired: () => signals.add(null),
+            ).create()
+            ..httpClientAdapter = CapturingHttpAdapter(
+              refusal('Refused.'),
+              status: status,
+            );
+      await failureOf(() => dio.get<Object?>(path));
+      return signals;
+    }
+
+    test(
+      'GivenA402_WhenAnythingIsRead_ThenTheSubscriptionIsToldToRead',
+      () async {
+        expect(await signalsFor('/api/transactions', 402), hasLength(1));
+      },
+    );
+
+    test(
+      'GivenA402OnTheSubscriptionRead_WhenAnswered_ThenNotToldToReadAgain',
+      () async {
+        expect(await signalsFor('/api/subscription', 402), isEmpty);
+      },
+    );
+
+    test('GivenAnotherRefusal_WhenAnswered_ThenNotTold', () async {
+      expect(await signalsFor('/api/transactions', 409), isEmpty);
+    });
+  });
+
   group('A 401 and the session (FR-SE-19)', () {
     test('Given the sign-up reads the mode and checks a code '
         'When their routes are looked up '
@@ -266,6 +308,29 @@ void main() {
   });
 
   group('failureFromDioException', () {
+    test(
+      'Given the core answers 413 with a code '
+      'When the failure is read '
+      'Then it is tooLarge with the code and details, as over HTTP',
+      () async {
+        final body = jsonEncode({
+          'data': {'code': 'attachment-quota', 'storedBytes': 1073741000},
+          'messages': <String>[],
+          'errors': ['The storage is full.'],
+          'success': false,
+        });
+        final overFfi = ffiDio(
+          CapturingDispatcher(CoreResponse(status: 413, body: body)),
+        );
+
+        final failure = await failureOf(() => overFfi.get<void>('/api/tags'));
+
+        expect(failure.kind, FailureKind.tooLarge);
+        expect(failure.code, 'attachment-quota');
+        expect(failure.details['storedBytes'], 1073741000);
+      },
+    );
+
     test('Given the API refuses with its reason in errors '
         'When the failure is read '
         "Then the API's own reason is what the user sees (FR-DA-14, "
@@ -937,6 +1002,51 @@ void main() {
       );
     });
 
+    test(
+      'GivenCopyHeld_WhenItsMarkerIsRewritten_ThenTheSameCoreIsKept',
+      () async {
+        // A refresh marks the copy's ending and clears it again: neither may
+        // shut down the core it is working in.
+        final container = ProviderContainer(
+          overrides: [
+            preferencesStoreProvider.overrideWithValue(
+              InMemoryPreferencesStore(),
+            ),
+            appConfigProvider.overrideWithValue(
+              const AppConfig(
+                apiBaseUrl: 'https://fortuna.example',
+                googleClientId: '',
+                transport: Transport.http,
+                databasePath: '',
+              ),
+            ),
+            coreLibraryProbeProvider.overrideWithValue(
+              const FixedCoreLibraryProbe(
+                CoreLibraryAvailability.available,
+                libraryPath: 'libfortuna_core.so',
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        const marker = LocalCopyMarker(
+          address: 'https://fortuna.example',
+          subject: 's1',
+        );
+        final instance = container.read(instanceConfigProvider.notifier);
+        await instance.useLocalCopy(marker);
+        final before = container.read(coreDispatcherProvider);
+        expect(before, isNotNull);
+
+        await instance.markLocalCopyEnding(LocalCopyEnding.refresh);
+        final marked = container.read(coreDispatcherProvider);
+        await instance.useLocalCopy(marker);
+
+        expect(marked, same(before));
+        expect(container.read(coreDispatcherProvider), same(before));
+      },
+    );
+
     test('Given an offline build with no FORTUNA_DB_PATH '
         'When the dispatcher is asked for '
         'Then the core is given fortuna.db beside the executable, not an '
@@ -1180,6 +1290,126 @@ void main() {
 
       expect(dates, dateOnlyRequestFields);
       expect(timestamps.intersection(dateOnlyRequestFields), isEmpty);
+    });
+  });
+}
+
+void copyDioTests() {
+  Future<ProviderContainer> copyHeld(CoreDispatcher dispatcher) async {
+    final container = ProviderContainer(
+      overrides: [
+        preferencesStoreProvider.overrideWithValue(InMemoryPreferencesStore()),
+        tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+        appConfigProvider.overrideWithValue(_connected),
+        coreDispatcherProvider.overrideWithValue(dispatcher),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container
+        .read(instanceConfigProvider.notifier)
+        .useLocalCopy(
+          const LocalCopyMarker(
+            address: 'https://fortuna.example',
+            subject: 's1',
+          ),
+        );
+    return container;
+  }
+
+  group('dioProvider in a local copy', () {
+    test('GivenCopyHeld_WhenServerRouteRequested_ThenServerNotCore', () async {
+      final dispatcher = CapturingDispatcher(
+        const CoreResponse(status: 200, body: '{}'),
+      );
+      final container = await copyHeld(dispatcher);
+
+      final dio = container.read(dioProvider);
+      expect(dio.options.baseUrl, 'https://fortuna.example');
+      expect(dio.httpClientAdapter, isA<RoutingHttpClientAdapter>());
+      final server = CapturingHttpAdapter('{"data":null}');
+      final routing = RoutingHttpClientAdapter(
+        core: (dio.httpClientAdapter as RoutingHttpClientAdapter).core,
+        server: server,
+        onLocalWrite: () {},
+        serverSessionVerified: () => true,
+      );
+      dio.httpClientAdapter = routing;
+      await dio.get<Object?>('/api/subscription');
+
+      expect(server.requests, 1, reason: 'the server leg got it');
+      expect(dispatcher.sent, isNull, reason: 'nothing reaches the core');
+    });
+  });
+}
+
+void serverDioTests() {
+  group('serverDioProvider', () {
+    test('GivenACoreInTheBuild_WhenServerDioRead_ThenItIsNeverTheCore', () {
+      final container = ProviderContainer(
+        overrides: [
+          appConfigProvider.overrideWithValue(_connected),
+          coreDispatcherProvider.overrideWithValue(
+            CapturingDispatcher(const CoreResponse(status: 200, body: '{}')),
+          ),
+          tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // The same configuration sends dioProvider to the core.
+      expect(
+        container.read(dioProvider).httpClientAdapter,
+        isA<FfiHttpClientAdapter>(),
+      );
+      final server = container.read(serverDioProvider);
+      expect(server.httpClientAdapter, isNot(isA<FfiHttpClientAdapter>()));
+      expect(server.options.baseUrl, 'https://fortuna.example');
+    });
+
+    test(
+      'GivenServerDio_WhenRequestSent_ThenInstanceAddressWithBearer',
+      () async {
+        final store = InMemoryTokenStore();
+        await store.write('a-token');
+        final container = ProviderContainer(
+          overrides: [
+            appConfigProvider.overrideWithValue(_connected),
+            coreLibraryProbeProvider.overrideWithValue(
+              const FixedCoreLibraryProbe(CoreLibraryAvailability.absent),
+            ),
+            tokenStoreProvider.overrideWithValue(store),
+          ],
+        );
+        addTearDown(container.dispose);
+        final stub = ApiStub();
+        final dio = container.read(serverDioProvider)..httpClientAdapter = stub;
+
+        await dio.get<void>('/api/sync/changes');
+
+        expect(
+          stub.request.uri.toString(),
+          'https://fortuna.example/api/sync/changes',
+        );
+        expect(stub.request.headers['Authorization'], 'Bearer a-token');
+      },
+    );
+
+    test('GivenServerDio_When402_ThenPaymentSignalCounts', () async {
+      final container = ProviderContainer(
+        overrides: [
+          appConfigProvider.overrideWithValue(_connected),
+          coreLibraryProbeProvider.overrideWithValue(
+            const FixedCoreLibraryProbe(CoreLibraryAvailability.absent),
+          ),
+          tokenStoreProvider.overrideWithValue(InMemoryTokenStore()),
+        ],
+      );
+      addTearDown(container.dispose);
+      final dio = container.read(
+        serverDioProvider,
+      )..httpClientAdapter = CapturingHttpAdapter(refusal('Pay.'), status: 402);
+      await failureOf(() => dio.get<void>('/api/sync/changes'));
+      expect(container.read(paymentRequiredSignalProvider), 1);
     });
   });
 }

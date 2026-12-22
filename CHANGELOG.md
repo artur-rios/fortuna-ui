@@ -7,6 +7,87 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-22
+
+### Added
+
+- Billing, on an instance that takes payments through Moneta (nothing about billing shows on an instance without
+  payments, or where payments cannot be read). *Plans* lists the plans with their prices and what each includes. It
+  shows in local mode too, from *Settings → Plans* and setup's *See plans*, with the plans of the app's own instance;
+  subscribing from there leads to signing in, or signing up with an invitation, and leaves this device's data as it
+  is. An account owner signed in through Heimdall subscribes to one through Moneta's checkout, in the browser, and
+  returns to the app with the subscription active. *Settings → Billing* shows the subscription and lets the owner
+  change plan, from there or from *Plans*, cancel it, and see the payments and their receipts. An owner who has never
+  subscribed is told so, with *Subscribe*. Administrators are offered neither *Plans* nor *Billing*.
+- Moving data between this device and the server, whole, and never replacing anything before what it replaces is
+  saved as an archive where the user chooses. Once a subscription admits the server and the account there holds no
+  data, *Bring this device's data* sends this device's data up (or *Start with an empty server*); a move up the
+  server refuses returns the device to local mode, with its data as it was. Before an account whose server copy holds
+  data is used, *Save this device's data* saves this device's own data as an archive (or *Go back to local mode*).
+  On subscribing again while the server still keeps the data, *Use this device's data* saves the server's copy as an
+  archive and replaces it with this device's (or *Keep the server's copy*). *Take my data*, offered once a
+  subscription has ended and while the server still keeps the data, saves this device's own data as an archive first
+  if it holds any (or creates its local account if it has none), puts the server's data into this device and
+  switches it to local mode.
+- On an instance that takes payments, the administrator's *Users* screen lists the users of the instance and grants
+  a plan to a user, or takes the grant back, without a payment.
+- The subscription is told where it matters, on an instance that takes payments and only to an account owner signed in
+  through Heimdall (never in local mode, and nothing where payments are off or cannot be read). A subscription the
+  server does not admit, or none at all, shows a notice in place of the owner's screens, with the plans, *Take my data*
+  while the server keeps it, Billing where there is a subscription to show, and sign-out, and leaves Plans, Settings
+  and Privacy open. A late payment, an overdue one (with *Pay now*) and an ended subscription whose data is kept
+  (with the deletion date, *Take my data* and *See plans*) show a banner over the screens. The subscription is read when the session starts, when the app returns to the front, every
+  hour and whenever the API answers `402`. A bank connection refused for want of Open Finance or at the limit of five, a
+  synchronization refused for an overdue payment, and an attachment or a file import refused for full storage (with
+  the bytes used and allowed) say so in fixed words, told apart by the API's code and never by its message.
+- A copy of the data on this device, for a subscriber on an instance that offers local copies. *Settings → This
+  device* offers *Keep a copy on this device*, and the copy opens without a password and works offline, except for the
+  operations that only the server can do. While the app is open, the changes made on the device are sent to the server
+  and the server's are taken in, with a status line saying where that stands. Changes the server refuses go to a
+  conflict list, where each one can be redone (*Redo*) or dropped (*Discard*). Signing out says how many changes
+  haven't been sent yet. When the subscription ends, the copy can be kept as local data. On the web, only one tab
+  keeps the copy. Turning the copy off returns the device to *Server only* once every change has been sent or settled
+  (conflicts included), and erasing the account erases the device's copy too. A copy that needs a fresh start takes
+  one from the server, but only once every change has been sent or settled. A copy whose key is lost from the device
+  can be discarded, so the device works on the server again, and the copy is erased from the device with it. So can a
+  copy its stored key no longer opens, as after a restore that brought the copy back without its key; a key back on
+  the device before the discard opens the copy instead, a discard that fails says so and is offered again, and a
+  discard another tab prevents says that tab keeps the copy. Once a copy is discarded, a session the server hadn't
+  confirmed yet goes on if the server accepts it when it next answers, and ends with the reason if it refuses it. An
+  account erased while its copy's key is lost has that copy discarded, or, where that fails, erased the next time
+  Fortuna starts. A change made in another tab while the sign-out question is open is always noticed, and the question
+  asked again. A change the server accepted is settled on the device even when the server can no longer list
+  everything it changed, or the device's copy can't take that list: the records are read again from the server, and
+  the sync goes on. A redone change shows on the device at once, and a change that depended on it is redone with the
+  server's ids; once the change another one depended on has left the conflict list, that one says it can be redone.
+  Keeping the copy as local data says how many changes stay on the device, and apart, how many changes the server
+  refused won't be kept. Before anything is downloaded, a copy's start asks what the device already holds: data no
+  account here can open, or a copy it has no key for, is said, with *Discard this device's copy* (after its warning),
+  and once discarded the start goes on; data an earlier copy kept as local data is never offered for discarding: the
+  start says to open it in local mode first and offers *Use this device only*, which signs out and leads to the local
+  sign-in, where the local account created adopts it. On the web, a tab whose account no longer matches the copy
+  another tab took signs out and says why, and an account erased from another tab has its copy erased by the tab that
+  keeps it. On Android, an error reading the device's secure storage doesn't erase the key that opens the copy; the
+  one exception is a storage that can't be opened at all, which is reset, and that drops the key: a copy can't then
+  be started until Fortuna restarts, which the start says before anything is downloaded. A copy whose account
+  was erased stops syncing, also after Fortuna starts again, keeps its changes and conflicts, and offers to keep it as
+  local data or to sign out; with nothing left to send and no conflict, *Server only* erases it.
+
+### Fixed
+
+- A stored session that can't be read is dropped and the app goes on to sign-in, instead of stopping at start-up.
+- On Android, a secure storage that can't be opened at all, as after a restore onto another phone, is reset instead of
+  stopping the app at start-up. That also drops a local copy's key, so that copy can then only be discarded.
+- A device whose secure storage can't be used at all (neither read nor reset) no longer stops at start-up: the app goes
+  on to sign-in, and the session signed in holds until Fortuna closes, as it now does where the storage can't save the
+  session. Where the storage can't be read, the sign-in screen says the device can't keep the user signed in; either
+  way, a copy can't be started until Fortuna restarts. A copy's start whose device key can't be read or written fails
+  and can be tried again, instead of staying at its first step.
+- Local mode on the web is offered where the server sends the core's module, `core/fortuna_core_bg.wasm`, as a generic
+  binary (`application/octet-stream` or `binary/octet-stream`), as a server whose types do not know `.wasm` does, and
+  not only as `application/wasm`. The core loads the same way in Chromium, Firefox and WebKit, compiled from its bytes
+  instead of as it downloads. A missing module answered with the app's page (`text/html`) still offers no local mode.
+
 ## [2.1.0] - 2026-12-19
 
 ### Added
@@ -341,7 +422,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The bindings generator reports how many routes it wrote, instead of printing the literal
   `${matches.length}`.
 
-[Unreleased]: https://github.com/artur-rios/fortuna-ui/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/artur-rios/fortuna-ui/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/artur-rios/fortuna-ui/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/artur-rios/fortuna-ui/compare/v2.0.2...v2.1.0
 [2.0.2]: https://github.com/artur-rios/fortuna-ui/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/artur-rios/fortuna-ui/compare/v2.0.0...v2.0.1

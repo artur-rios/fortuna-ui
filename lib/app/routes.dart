@@ -150,8 +150,40 @@ abstract final class Routes {
 
   static const audit = '/audit';
 
+  /// Plans and prices: read before anyone signs in, and by owners too.
+  static const plans = '/plans';
+
+  /// Where Moneta sends the browser back to: after paying, after closing the
+  /// checkout, and after leaving its portal. They read nothing and call
+  /// nothing, so a browser that never set Fortuna up may open them.
+  static const billingSubscribed = '/billing/subscribed';
+  static const billingCheckoutClosed = '/billing/checkout-closed';
+  static const billingDone = '/billing/done';
+
+  /// The three return pages.
+  static const Set<String> billingReturns = {
+    billingSubscribed,
+    billingCheckoutClosed,
+    billingDone,
+  };
+
+  /// The owner's subscription, under settings (owners only: [settings] is
+  /// shared, but only by exact match).
+  static const settingsBilling = '$settings/billing';
+
+  /// This device: server only, or a copy kept on it (`UC-55`), and the
+  /// copy's sync status. Owners only: [settings] is shared, but only by
+  /// exact match.
+  static const settingsDevice = '$settings/device';
+
+  /// The changes the server refused, waiting for Redo or Discard (`UC-59`).
+  static const settingsDeviceConflicts = '$settingsDevice/conflicts';
+
   // Instance administrator.
   static const admin = '/admin';
+
+  /// The instance's users and their grants (administrators only, by prefix).
+  static const adminUsers = '$admin/users';
 
   /// The query parameter carrying where the user was going before sign-in
   /// (`UC-46 AF-02`).

@@ -4,8 +4,11 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/bindings/core_dispatcher.dart';
+import 'package:fortuna_ui/core/config/app_config.dart';
+import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/network/api_client.dart';
 import 'package:fortuna_ui/core/network/offline_capabilities.dart';
+import 'package:fortuna_ui/core/storage/preferences_store.dart';
 
 /// The core's reasons, as `fortuna_capabilities` words them.
 const transfersReason =
@@ -319,6 +322,43 @@ void main() {
   });
 
   group('coreCapabilitiesProvider', () {
+    test('GivenCopyHeld_WhenCapabilitiesRead_ThenNoneAndCoreNotRead', () async {
+      final dispatcher = CountingDispatcher(
+        () => CoreResponse(status: 200, body: capabilitiesBody()),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          preferencesStoreProvider.overrideWithValue(
+            InMemoryPreferencesStore(),
+          ),
+          appConfigProvider.overrideWithValue(
+            const AppConfig(
+              apiBaseUrl: 'https://fortuna.example',
+              googleClientId: '',
+              transport: Transport.http,
+              databasePath: '',
+            ),
+          ),
+          coreDispatcherProvider.overrideWithValue(dispatcher),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container
+          .read(instanceConfigProvider.notifier)
+          .useLocalCopy(
+            const LocalCopyMarker(
+              address: 'https://fortuna.example',
+              subject: 's1',
+            ),
+          );
+
+      expect(
+        await container.read(coreCapabilitiesProvider.future),
+        same(CoreCapabilities.none),
+      );
+      expect(dispatcher.calls, isEmpty);
+    });
+
     test('Given the HTTP transport '
         'When the capabilities are read '
         'Then nothing is unavailable and no core is asked', () async {

@@ -14,6 +14,10 @@ import '../../../core/format/supported_locales.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
 import '../../../shared/widgets/money_text.dart';
+import '../../billing/data/billing_repository.dart';
+import '../../billing/state/plans_controller.dart';
+import '../../local_copy/state/eligibility.dart';
+import '../../local_copy/ui/local_copy_texts.dart';
 import '../../session/ui/sign_out_action.dart';
 import '../state/currency_providers.dart';
 import '../state/preferences_controller.dart';
@@ -41,6 +45,34 @@ class SettingsScreen extends ConsumerWidget {
           SignedIn(role: Role.accountOwner) => true,
           _ => false,
         };
+
+    // Plans and Billing are an account owner's: an administrator holds no
+    // subscription (the API refuses their checkout, and `/settings/billing`
+    // sends them home).
+    final session = ref.watch(sessionProvider);
+    final owner = session is SignedIn && session.role == Role.accountOwner;
+    final paymentsEnabled =
+        ref.watch(offerProvider).value?.paymentsEnabled ?? false;
+
+    // FR-BL-02: nothing about plans unless the instance takes payments, and
+    // no entry for someone whose subscription already admits the server. In
+    // local mode too: the plans of the build's instance (FR-BL-01).
+    final offersPlans =
+        owner &&
+        paymentsEnabled &&
+        !(ref.watch(ownSubscriptionProvider).value?.admitsServer ?? false);
+
+    // FR-BL-08: Billing for an owner signed in through Heimdall (not in local
+    // mode, where there is no subscription) on an instance that takes payments.
+    final showsBilling =
+        owner && paymentsEnabled && session.mode != AppMode.local;
+
+    // FR-SY-01: This device where a copy may be kept, and wherever one is,
+    // so that it can be returned to server only (UC-56).
+    final showsDevice =
+        owner &&
+        (ref.watch(instanceConfigProvider).holdsLocalCopy ||
+            (ref.watch(localCopyEligibilityProvider).value ?? false));
 
     return Scaffold(
       appBar: AppBar(
@@ -162,6 +194,44 @@ class SettingsScreen extends ConsumerWidget {
               subtitle: const Text('A second step when you sign in'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => context.push<void>(Routes.twoFactorSettings),
+            ),
+          ],
+
+          if (offersPlans) ...[
+            const Divider(),
+            ListTile(
+              key: const Key('settings.plans'),
+              leading: const Icon(Icons.workspace_premium_outlined),
+              title: const Text('Plans'),
+              subtitle: const Text('What the paid plans add, and their prices'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push<void>(Routes.plans),
+            ),
+          ],
+
+          if (showsBilling) ...[
+            const Divider(),
+            ListTile(
+              key: const Key('settings.billing'),
+              leading: const Icon(Icons.receipt_long_outlined),
+              title: const Text('Billing'),
+              subtitle: const Text('Your subscription, its usage and payments'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push<void>(Routes.settingsBilling),
+            ),
+          ],
+
+          if (showsDevice) ...[
+            const Divider(),
+            ListTile(
+              key: const Key('settings.device'),
+              leading: const Icon(Icons.devices_outlined),
+              title: const Text(thisDeviceTitle),
+              subtitle: const Text(
+                'Server only, or a copy of your data kept on this device',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push<void>(Routes.settingsDevice),
             ),
           ],
 

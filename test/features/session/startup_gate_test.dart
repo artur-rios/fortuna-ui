@@ -204,7 +204,8 @@ void main() {
 
     testWidgets('Given secure storage is unavailable '
         'When the gate settles '
-        'Then it says so and offers no retry (UC-11 AF-04)', (tester) async {
+        'Then the application is shown, never stuck at start-up '
+        '(UC-11 AF-04)', (tester) async {
       await tester.pumpWidget(
         harness(
           tokenStore: _UnavailableStore(),
@@ -213,8 +214,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Could not restore your session'), findsOneWidget);
-      expect(find.widgetWithText(FilledButton, 'Retry'), findsNothing);
+      expect(find.text('the application'), findsOneWidget);
+      expect(find.text('Could not restore your session'), findsNothing);
     });
 
     for (final (name, key) in [
@@ -357,4 +358,7 @@ class _UnavailableStore implements TokenStore {
 
   @override
   Future<void> clear() async {}
+
+  @override
+  bool get usable => true;
 }

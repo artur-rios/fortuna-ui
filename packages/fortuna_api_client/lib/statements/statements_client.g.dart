@@ -79,12 +79,22 @@ class _StatementsClient extends StatementsClient {
     CancelToken? cancelToken,
     Options? options,
     required String id,
+    String? fortunaAssignedIds,
+    String? fortunaReplayId,
+    String? fortunaCopyCursor,
+    String? ifMatch,
   }) async {
     final _extra = <String, dynamic>{};
     _extra.addAll(extra);
     final queryParameters = <String, dynamic>{};
     queryParameters.removeWhere((k, v) => v == null);
-    final _headers = <String, dynamic>{r'Accept': 'application/json'};
+    final _headers = <String, dynamic>{
+      r'Accept': 'application/json',
+      r'Fortuna-Assigned-Ids': fortunaAssignedIds,
+      r'Fortuna-Replay-Id': fortunaReplayId,
+      r'Fortuna-Copy-Cursor': fortunaCopyCursor,
+      r'If-Match': ifMatch,
+    };
     _headers.removeWhere((k, v) => v == null);
     const Map<String, dynamic>? _data = null;
     final _options =
@@ -127,6 +137,10 @@ class _StatementsClient extends StatementsClient {
     CancelToken? cancelToken,
     Options? options,
     required String id,
+    String? fortunaAssignedIds,
+    String? fortunaReplayId,
+    String? fortunaCopyCursor,
+    String? ifMatch,
     required SettleCreditCardStatementCommand body,
   }) async {
     final _extra = <String, dynamic>{};
@@ -136,6 +150,10 @@ class _StatementsClient extends StatementsClient {
     final _headers = <String, dynamic>{
       r'Accept': 'application/json',
       r'Content-Type': 'application/json',
+      r'Fortuna-Assigned-Ids': fortunaAssignedIds,
+      r'Fortuna-Replay-Id': fortunaReplayId,
+      r'Fortuna-Copy-Cursor': fortunaCopyCursor,
+      r'If-Match': ifMatch,
     };
     _headers.removeWhere((k, v) => v == null);
     final _data = <String, dynamic>{};

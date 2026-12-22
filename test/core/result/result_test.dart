@@ -147,4 +147,28 @@ void main() {
       );
     });
   });
+
+  group('Failure code and details', () {
+    test('GivenFailureWithCode_WhenMapped_ThenCodeKept', () {
+      const failure = Failure<int>(
+        message: 'Pay.',
+        kind: FailureKind.paymentRequired,
+        code: 'payment-overdue',
+        details: {'storedBytes': 1},
+      );
+
+      final mapped = failure.map((value) => '$value') as Failure<String>;
+
+      expect(mapped.code, 'payment-overdue');
+      expect(mapped.details, {'storedBytes': 1});
+      expect(mapped.kind, FailureKind.paymentRequired);
+    });
+
+    test('GivenFailureWithoutCode_WhenRead_ThenNullCodeAndEmptyDetails', () {
+      const failure = Failure<int>(message: 'x', kind: FailureKind.conflict);
+
+      expect(failure.code, isNull);
+      expect(failure.details, isEmpty);
+    });
+  });
 }

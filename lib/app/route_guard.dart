@@ -26,11 +26,19 @@ String? resolveRedirect({
   required String location,
   String? destination,
 }) {
+  // Moneta sends the browser back to these, and a browser that never set
+  // Fortuna up may be the one it sends: they read nothing, so they come first.
+  if (Routes.billingReturns.contains(location)) return null;
+
   // Nothing works without somewhere to send requests, so setup precedes even
   // sign-in (UC-01).
   if (!instance.isResolved) {
     return location == Routes.setup ? null : Routes.setup;
   }
+
+  // Plans are read signed in or not, in every mode, once there is an instance
+  // to ask. An owner on them is not sent home.
+  if (location == Routes.plans) return null;
 
   final offline = instance.mode == AppMode.local;
 
@@ -96,6 +104,15 @@ String? resolveRedirect({
   }
 
   final signedIn = session as SignedIn;
+
+  // A copy stays open while the server session is unverified or ended; signing
+  // in again is how it is verified, so sign-in stays reachable. The two-factor
+  // screen answers a challenge, and a session has none pending (a challenge
+  // is not a SignedIn).
+  if (signedIn.server != ServerSession.verified) {
+    if (location == Routes.signIn) return null;
+    if (location == Routes.twoFactor) return Routes.signIn;
+  }
 
   // An authenticated user has no business on the anonymous routes — but if they
   // arrived carrying a remembered destination, that is where they were going.

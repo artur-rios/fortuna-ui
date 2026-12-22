@@ -12,12 +12,16 @@
 /// has no way to guess which it was.
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:meta/meta.dart';
 
+import '../../../core/config/instance_config.dart';
 import '../../../core/result/result.dart';
 import '../../../core/session/session_controller.dart';
 import '../../ingestion/data/connection_repository.dart';
+import '../../local_copy/state/local_copy_eraser.dart';
+import '../../local_copy/state/sync_controller.dart';
+import '../../local_copy/ui/local_copy_texts.dart';
 import '../data/erasure_repository.dart';
 
 @immutable
@@ -126,6 +130,10 @@ class ErasureController extends Notifier<ErasureState> {
 
     switch (result) {
       case Success<ErasureReport>(:final value):
+        // A68: the account is gone. Marked before the report shows, so an
+        // app closed on the report still erases the copy at its next start.
+        await _markCopyErased();
+        if (!ref.mounted) return;
         state = ErasureDone(value);
 
       // AF-02 and AF-03. The API rolls back entirely, so the account is
@@ -137,16 +145,77 @@ class ErasureController extends Notifier<ErasureState> {
     }
   }
 
+  /// Marks the copy, where this device keeps one, `ending: eraseAccount`
+  /// (A68): the start-up resolver then erases it whatever is unsent, and
+  /// signs out. A failed write is reported: [finish] marks it again.
+  ///
+  /// Marked under sync's lock (A74), as every ending is: a cycle or an
+  /// ending running rewrites the marker (a fresh copy clears its ending),
+  /// so the mark waits for it and is the last word. Nothing syncs after it:
+  /// the account is gone, and [finish] erases the copy.
+  Future<void> _markCopyErased() async {
+    try {
+      if (!ref.read(instanceConfigProvider).holdsLocalCopy) return;
+      await ref.read(syncControllerProvider.notifier).exclusive(() async {
+        // The copy may have gone while the lock was waited for.
+        if (!ref.mounted || !ref.read(instanceConfigProvider).holdsLocalCopy) {
+          return;
+        }
+        await ref
+            .read(instanceConfigProvider.notifier)
+            .markLocalCopyEnding(LocalCopyEnding.eraseAccount);
+      });
+    } on Object catch (error, stack) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: 'privacy',
+          context: ErrorDescription("while marking this device's copy"),
+        ),
+      );
+    }
+  }
+
   /// Step 6, second half: end the session and clear everything local.
   ///
   /// Separate from [erase] so the report can be read before the application
   /// returns to sign-in. The token is worthless now regardless, which is why
   /// this uses the path that ends a session even if the store misbehaves.
+  ///
+  /// A device keeping a copy erases it first, under sync's lock (A15, A16),
+  /// with nothing sent: the account is gone. If the copy can't be erased the
+  /// session still ends, since the account no longer exists, and the user
+  /// is told; the marker keeps `ending: eraseAccount`, so the next start
+  /// finishes the erase whatever is unsent (A8a, A68) rather than leaving
+  /// the data on the device unsaid.
   Future<void> finish() async {
-    await ref
-        .read(sessionProvider.notifier)
-        .rejectedByApi(
-          reason: 'Your account was erased. Nothing of it remains here.',
-        );
+    var reason = accountErasedText;
+    try {
+      if (ref.read(instanceConfigProvider).holdsLocalCopy) {
+        final erased = await ref
+            .read(syncControllerProvider.notifier)
+            .exclusive(
+              () => eraseLocalCopy(
+                ref,
+                ending: LocalCopyEnding.eraseAccount,
+                keepEndingOnFailure: true,
+              ),
+            );
+        if (erased is Failure<void>) reason = accountErasedCopyNotYet;
+      }
+    } on Object catch (error, stack) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: 'privacy',
+          context: ErrorDescription("while erasing this device's copy"),
+        ),
+      );
+      reason = accountErasedCopyNotYet;
+    }
+    if (!ref.mounted) return;
+    await ref.read(sessionProvider.notifier).endSession(reason: reason);
   }
 }

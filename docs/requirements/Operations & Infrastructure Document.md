@@ -330,7 +330,7 @@ copies the installation.
 
 ### 6.3 Web deployment
 
-**The web core.** The core assets are served from `core/` beside the application: `worker.js`, `fortuna_core.js` and `fortuna_core_bg.wasm`. The Dockerfile's `core` stage builds them, and `.wasm` stays within 2.5 MB gzip-compressed (`NFR-21`). nginx's `location /core/` answers 404 for a file that does not exist, never the `try_files` fallback to `index.html`, so a missing asset fails as a missing asset. At start-up the application sends one HEAD request for `core/fortuna_core_bg.wasm`, and offers local mode only when it answers 200 as `application/wasm` (the stock `mime.types`); a server that answers a missing file with the application's page (`text/html`) therefore offers no local mode, rather than one that fails on every request. A request that fails or takes longer than 3 seconds offers no local mode on that start either, and setup says to check the connection and reload, because a reload that reaches the core runs local mode again. The application downloads these files only in local mode (`NFR-22`).
+**The web core.** The core assets are served from `core/` beside the application: `worker.js`, `fortuna_core.js` and `fortuna_core_bg.wasm`. The Dockerfile's `core` stage builds them, and `.wasm` stays within 2.5 MB gzip-compressed (`NFR-21`). nginx's `location /core/` answers 404 for a file that does not exist, never the `try_files` fallback to `index.html`, so a missing asset fails as a missing asset. At start-up the application sends one HEAD request for `core/fortuna_core_bg.wasm`, and offers local mode only when it answers 200 as `application/wasm` (the stock `mime.types`), or as a generic binary (`application/octet-stream` or `binary/octet-stream`) from a server whose types do not know `.wasm`, which the core's loader then compiles from its bytes; a server that answers a missing file with the application's page (`text/html`) therefore offers no local mode, rather than one that fails on every request. A request that fails or takes longer than 3 seconds offers no local mode on that start either, and setup says to check the connection and reload, because a reload that reaches the core runs local mode again. The application downloads these files only in local mode (`NFR-22`).
 
 The web image runs on a **VPS under Docker**, once per environment (development, homologation and
 production, each from its own build), behind **Traefik** as the reverse proxy and TLS terminator. Traefik routes to the container and obtains the certificate; the container serves static
@@ -368,6 +368,19 @@ the token page's history entry, and the pages after them get the default policy
 sends home within the same document, keeps `no-referrer` until the page is reloaded. `/sign-up` is deliberately
 not in that map: the sign-up page offers Google sign-in, and Google Identity Services needs the browser's default
 `strict-origin-when-cross-origin`, which `no-referrer` would withhold from it.
+
+**Billing return pages.** fortuna-api's `FORTUNA_MONETA_SUCCESS_URL`, `FORTUNA_MONETA_CANCEL_URL` and
+`FORTUNA_MONETA_RETURN_URL` name pages of this build, served, like the emailed links, by the `try_files`
+fallback:
+
+| Moneta returns the user | Address | Read by |
+| --- | --- | --- |
+| After a paid checkout | `https://<ui host>/billing/subscribed` | UC-50 |
+| After a closed checkout | `https://<ui host>/billing/checkout-closed` | UC-50 |
+| From the customer area | `https://<ui host>/billing/done` | UC-51 |
+
+Moneta adds nothing to these addresses that the pages read; the application that opened the checkout learns its
+outcome from the API (FR-BL-06).
 
 An emailed link's token or code is in the request line, and the container logs it: the base image's
 `nginx.conf` writes every request to standard output in its `main` format, whose `"$request"` is the whole

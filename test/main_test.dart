@@ -5,11 +5,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/app/entry_location.dart';
 import 'package:fortuna_ui/app/routes.dart';
+import 'package:fortuna_ui/core/storage/device_key_store.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
+import 'package:fortuna_ui/core/storage/secure_storage_health.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
 import 'package:fortuna_ui/main.dart';
 
-ProviderContainer startedWith(WidgetTester tester, String defaultRouteName) {
+ProviderContainer startedWith(
+  WidgetTester tester,
+  String defaultRouteName, {
+  SecureStorageHealth? storageHealth,
+}) {
   tester.binding.platformDispatcher.defaultRouteNameTestValue =
       defaultRouteName;
   addTearDown(tester.binding.platformDispatcher.clearDefaultRouteNameTestValue);
@@ -18,6 +24,8 @@ ProviderContainer startedWith(WidgetTester tester, String defaultRouteName) {
     overrides: startupOverrides(
       preferences: InMemoryPreferencesStore(),
       tokens: InMemoryTokenStore(),
+      deviceKeys: InMemoryDeviceKeyStore(),
+      storageHealth: storageHealth ?? SecureStorageHealth(),
     ),
   );
   addTearDown(container.dispose);
@@ -61,6 +69,16 @@ void main() {
         container.read(entryLocationProvider).take(),
         '/sign-up?code=ABCD-1234',
       );
+    });
+
+    testWidgets('GivenTheSecureStorageHealthTheTokenStoreKeeps_WhenStartUp'
+        'BuildsItsProviders_ThenTheAppReadsThatOne (A74)', (tester) async {
+      final health = SecureStorageHealth();
+      final container = startedWith(tester, '/', storageHealth: health);
+
+      health.markReset();
+
+      expect(container.read(secureStorageHealthProvider).resetThisRun, isTrue);
     });
   });
 }

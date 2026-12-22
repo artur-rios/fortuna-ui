@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/bindings/core_dispatcher.dart';
 import 'package:fortuna_ui/core/bindings/core_library.dart';
@@ -14,6 +15,8 @@ import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/features/attachments/data/attachment_repository.dart';
 import 'package:fortuna_ui/features/attachments/ui/attachments_section.dart';
+import 'package:fortuna_ui/features/billing/data/billing_repository.dart';
+import 'package:fortuna_ui/features/billing/domain/plans.dart';
 import 'package:fortuna_ui/features/ingestion/data/file_picker_service.dart';
 import 'package:fortuna_ui/features/insight/data/export_repository.dart'
     show ExportedFile;
@@ -192,6 +195,7 @@ Future<void> pumpSection(
   bool offline = false,
   bool canAttach = true,
   bool settle = true,
+  List<Override> overrides = const [],
 }) async {
   tester.view.physicalSize = const Size(900, 1600);
   tester.view.devicePixelRatio = 1;
@@ -206,6 +210,7 @@ Future<void> pumpSection(
         ),
         exportSaverProvider.overrideWithValue(saver ?? FakeSaver()),
         preferencesStoreProvider.overrideWithValue(InMemoryPreferencesStore()),
+        ...overrides,
         if (offline) ...[
           appConfigProvider.overrideWithValue(
             const AppConfig(
@@ -370,6 +375,63 @@ void main() {
         'The file is larger than the 10 MB limit.',
       );
       expect(fake.uploaded, isEmpty);
+    });
+
+    testWidgets('GivenAttachmentQuota_WhenUploading_ThenBytesUsedAndAllowed '
+        '(UC-52 AF-05)', (tester) async {
+      final fake = FakeAttachments(
+        onUpload: () => const Failure(
+          message: 'Some other words of the API.',
+          kind: FailureKind.tooLarge,
+          code: 'attachment-quota',
+          details: {'storedBytes': 1610612736, 'allowedBytes': 1073741824},
+        ),
+      );
+      await pumpSection(
+        tester,
+        fake,
+        picker: FakePicker(() => picked('receipt.pdf')),
+        overrides: [
+          offerProvider.overrideWith(
+            (ref) => const ServerOffer(paymentsEnabled: true, plans: []),
+          ),
+        ],
+      );
+
+      await tester.tap(byKey('attachments.add'));
+      await tester.pumpAndSettle();
+
+      expect(
+        textOf(tester, 'attachments.problem'),
+        'Your attachments use 1.5 GB of the 1 GB your plan stores. '
+        'Deleting attachments frees space.',
+      );
+      // Sending the same file again would be refused the same way.
+      expect(byKey('attachments.uploadRetry'), findsNothing);
+    });
+
+    testWidgets('GivenPaymentsOff_WhenQuotaRefusedByCode_ThenTheAPIsWords', (
+      tester,
+    ) async {
+      final fake = FakeAttachments(
+        onUpload: () => const Failure(
+          message: 'The API said no.',
+          kind: FailureKind.tooLarge,
+          code: 'attachment-quota',
+          details: {'storedBytes': 2, 'allowedBytes': 1},
+        ),
+      );
+      await pumpSection(
+        tester,
+        fake,
+        picker: FakePicker(() => picked('receipt.pdf')),
+        overrides: [offerProvider.overrideWith((ref) => null)],
+      );
+
+      await tester.tap(byKey('attachments.add'));
+      await tester.pumpAndSettle();
+
+      expect(textOf(tester, 'attachments.problem'), 'The API said no.');
     });
 
     testWidgets('Given an upload that fails '

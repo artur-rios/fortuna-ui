@@ -21,9 +21,11 @@ import '../result/result.dart';
 import '../session/session.dart';
 import '../session/session_controller.dart';
 import '../storage/token_store.dart';
+import 'copy_transport.dart';
 import 'date_only_fields.dart';
 import 'explicit_nulls.dart';
 import 'ffi_transport.dart';
+import 'local_copy_access.dart';
 
 /// Routes a caller reaches without a session (`UC-03`, `UC-04`, `UC-05`, `UC-09`,
 /// `UC-47`, `UC-48`). A 401 from one of them is the API refusing what was submitted — a
@@ -45,13 +47,30 @@ const anonymousAuthPaths = <String>{
   '/api/auth/invitations/check',
 };
 
+/// The subscription's own read, which a `402` does not ask to read again.
+const subscriptionPath = '/api/subscription';
+
+/// Counts the `402` answers the API gave (UC-52), for whatever shows the
+/// subscription to watch: one anywhere means it may have changed.
+final paymentRequiredSignalProvider =
+    NotifierProvider<PaymentRequiredSignal, int>(PaymentRequiredSignal.new);
+
+class PaymentRequiredSignal extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void signal() => state++;
+}
+
 /// Builds the application's `dio` instance.
 class ApiClientFactory {
   const ApiClientFactory({
     required this.baseUrl,
     required this.tokenStore,
     this.onUnauthenticated,
+    this.onPaymentRequired,
     this.offlineDispatcher,
+    this.adapter,
   });
 
   final String baseUrl;
@@ -62,11 +81,20 @@ class ApiClientFactory {
   /// (`UC-02`, `FR-DA-02`).
   final CoreDispatcher? offlineDispatcher;
 
+  /// The way out of the `dio`, which wins over [offlineDispatcher]: a local
+  /// copy's routing between the core and the server.
+  final HttpClientAdapter? adapter;
+
   /// Invoked when the API rejects the token, so the session can end
   /// (`FR-SE-19`). Deliberately a callback rather than a direct dependency on
   /// the session: the network layer reports the fact, and does not decide what
   /// to do about it.
   final void Function()? onUnauthenticated;
+
+  /// Invoked when the API answers `402` to a request: the subscription may
+  /// have changed, so whoever shows it reads it again (UC-52). The read of
+  /// the subscription itself is left out, so that it cannot ask for itself.
+  final void Function()? onPaymentRequired;
 
   Dio create() {
     final dio = Dio(
@@ -80,7 +108,10 @@ class ApiClientFactory {
     );
 
     final dispatcher = offlineDispatcher;
-    if (dispatcher != null) {
+    final custom = adapter;
+    if (custom != null) {
+      dio.httpClientAdapter = custom;
+    } else if (dispatcher != null) {
       dio.httpClientAdapter = FfiHttpClientAdapter(dispatcher);
     }
 
@@ -112,6 +143,10 @@ class ApiClientFactory {
           );
           if (error.response?.statusCode == 401 && !anonymous) {
             onUnauthenticated?.call();
+          }
+          if (error.response?.statusCode == 402 &&
+              error.requestOptions.path != subscriptionPath) {
+            onPaymentRequired?.call();
           }
           handler.next(error);
         },
@@ -161,8 +196,11 @@ Failure<T> failureFromDioException<T>(DioException exception) {
     400 || 422 => FailureKind.invalidInput,
     401 => FailureKind.unauthenticated,
     403 => FailureKind.forbidden,
+    402 => FailureKind.paymentRequired,
     404 => FailureKind.notFound,
     409 => FailureKind.conflict,
+    // The API's and the offline core's FORTUNA_STATUS_PAYLOAD_TOO_LARGE.
+    413 => FailureKind.tooLarge,
     // The offline core's FORTUNA_STATUS_NOT_IMPLEMENTED, and the adapter's own
     // refusal of a route the core does not export. The API itself never
     // answers 501, so over HTTP this changes nothing. Ahead of the 5xx below,
@@ -193,7 +231,22 @@ Failure<T> failureFromDioException<T>(DioException exception) {
         _ => 'The request could not be completed.',
       };
 
-  return Failure<T>(message: message, kind: kind);
+  final data = _dataOf(exception.response?.data);
+  final code = data?['code'];
+  return Failure<T>(
+    message: message,
+    kind: kind,
+    code: code is String ? code : null,
+    details: code is String ? Map<String, Object?>.of(data!) : const {},
+  );
+}
+
+/// The envelope's `data` when it is an object, or `null`.
+Map<String, Object?>? _dataOf(Object? body) {
+  final envelope = _decodedBody(body);
+  if (envelope is! Map) return null;
+  final data = envelope['data'];
+  return data is Map ? data.cast<String, Object?>() : null;
 }
 
 /// Translates an answer the generated client could not read into a
@@ -286,8 +339,20 @@ final databasePathResolverProvider = Provider<String Function(String)>(
 /// `null` on every other transport, which is what makes the offline branch in
 /// [dioProvider] a single question rather than a mode flag threaded everywhere.
 final coreDispatcherProvider = Provider<CoreDispatcher?>((ref) {
-  final instance = ref.watch(instanceConfigProvider);
-  if (instance.mode != AppMode.local) return null;
+  // Only what decides whether there is a core: a rewrite of the copy's
+  // marker (its ending, marked and cleared around a refresh) must not shut
+  // down the core the copy is working in.
+  final (:mode, :holdsLocalCopy) = ref.watch(
+    instanceConfigProvider.select(
+      (instance) =>
+          (mode: instance.mode, holdsLocalCopy: instance.holdsLocalCopy),
+    ),
+  );
+  // A device that holds a local copy opens the same core, for the copy
+  // (FR-SY-15): unless another tab holds it, when this one works on the
+  // server only.
+  final holdsCopy = holdsLocalCopy && !ref.watch(copyHeldElsewhereProvider);
+  if (mode != AppMode.local && !holdsCopy) return null;
 
   final path = ref.watch(coreLibraryProbeProvider).libraryPath;
   if (path == null) return null;
@@ -295,20 +360,25 @@ final coreDispatcherProvider = Provider<CoreDispatcher?>((ref) {
   final config = ref.watch(appConfigProvider);
   final dispatcher = InitializingCoreDispatcher(
     createCoreDispatcher(libraryPath: path),
-    configurationJson: jsonEncode({
-      // An empty FORTUNA_DB_PATH means fortuna.db beside the executable, which
-      // is what makes the portable package portable; the core needs the path
-      // itself, so it is resolved here (#113).
-      'databasePath': ref.watch(databasePathResolverProvider)(
-        config.databasePath,
-      ),
-      'localAuthEnabled': true,
-      'tokenLifetimeSeconds': 3600,
-    }),
+    configurationJson: coreConfigurationJson(
+      ref.watch(databasePathResolverProvider)(config.databasePath),
+    ),
   );
 
   ref.onDispose(() => unawaited(dispatcher.dispose()));
   return dispatcher;
+});
+
+/// The configuration the core is initialized from, on the database at
+/// [databasePath]: the same for the main dispatcher and for a short-lived
+/// session that moves this device's data (billing's `LocalCoreSession`).
+String coreConfigurationJson(String databasePath) => jsonEncode({
+  // An empty FORTUNA_DB_PATH means fortuna.db beside the executable, which
+  // is what makes the portable package portable; the core needs the path
+  // itself, so it is resolved by the caller (#113).
+  'databasePath': databasePath,
+  'localAuthEnabled': true,
+  'tokenLifetimeSeconds': 3600,
 });
 
 /// The local core's problems as they happen — another tab holds the web core,
@@ -329,20 +399,72 @@ final coreProblemProvider = StreamProvider<CoreUnavailableKind>((ref) {
 /// that pointing the application at a different instance rebuilds the client
 /// that talks to it, with no step for anyone to forget.
 final dioProvider = Provider<Dio>((ref) {
-  final instance = ref.watch(instanceConfigProvider);
-  final dispatcher = ref.watch(coreDispatcherProvider);
+  // M1: only what the client is built from. A copy's marker rewritten (its
+  // ending marked) does not replace the client, nor the requests in flight.
+  final (address, _, holdsLocalCopy) = ref.watch(
+    instanceConfigProvider.select(
+      (instance) => (instance.address, instance.mode, instance.holdsLocalCopy),
+    ),
+  );
+  final copyDispatcher = holdsLocalCopy && !ref.watch(copyHeldElsewhereProvider)
+      ? ref.watch(coreDispatcherProvider)
+      : null;
+  // In a local copy each request goes to the core or to the server (FR-SY-15).
+  final dispatcher = holdsLocalCopy ? null : ref.watch(coreDispatcherProvider);
 
   return ApiClientFactory(
     // In offline mode nothing is ever sent anywhere, but `dio` still requires a
     // base against which to resolve a path. This one names the transport rather
     // than a host, so a request that somehow escaped would fail visibly instead
     // of reaching a real address.
-    baseUrl: dispatcher != null ? 'core://fortuna/' : instance.address,
+    baseUrl: dispatcher != null ? 'core://fortuna/' : address,
     tokenStore: ref.watch(tokenStoreProvider),
     offlineDispatcher: dispatcher,
+    adapter: copyDispatcher == null
+        ? null
+        : RoutingHttpClientAdapter(
+            core: CopyCoreAdapter(
+              FfiHttpClientAdapter(copyDispatcher),
+              ref.read(localCopyAccessProvider.notifier),
+            ),
+            server: ref.watch(copyServerAdapterProvider),
+            onLocalWrite: () {
+              if (ref.mounted) {
+                ref.read(localWriteSignalProvider.notifier).signal();
+              }
+            },
+            serverSessionVerified: () =>
+                ref.mounted && ref.read(serverSessionVerifiedProvider),
+          ),
     // FR-SE-19: a rejected token ends the session. No silent refresh, and no
     // replay of whatever was interrupted (FR-SE-20).
     onUnauthenticated: () =>
         unawaited(ref.read(sessionProvider.notifier).rejectedByApi()),
+    // UC-52: a 402 anywhere has the subscription read again.
+    // Not once this client has been replaced and its ref disposed.
+    onPaymentRequired: () {
+      if (ref.mounted) {
+        ref.read(paymentRequiredSignalProvider.notifier).signal();
+      }
+    },
+  ).create();
+});
+
+/// A `dio` on the instance's address that never reaches the in-process core
+/// (sync's server side, FR-SY): the bearer token, `onUnauthenticated` and
+/// `onPaymentRequired` as [dioProvider] has them.
+final serverDioProvider = Provider<Dio>((ref) {
+  final instance = ref.watch(instanceConfigProvider);
+
+  return ApiClientFactory(
+    baseUrl: instance.address,
+    tokenStore: ref.watch(tokenStoreProvider),
+    onUnauthenticated: () =>
+        unawaited(ref.read(sessionProvider.notifier).rejectedByApi()),
+    onPaymentRequired: () {
+      if (ref.mounted) {
+        ref.read(paymentRequiredSignalProvider.notifier).signal();
+      }
+    },
   ).create();
 });
