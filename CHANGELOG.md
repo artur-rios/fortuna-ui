@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-22
+
 ### Added
 
 - Billing, on an instance that takes payments through Moneta (nothing about billing shows on an instance without
@@ -420,7 +422,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The bindings generator reports how many routes it wrote, instead of printing the literal
   `${matches.length}`.
 
-[Unreleased]: https://github.com/artur-rios/fortuna-ui/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/artur-rios/fortuna-ui/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/artur-rios/fortuna-ui/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/artur-rios/fortuna-ui/compare/v2.0.2...v2.1.0
 [2.0.2]: https://github.com/artur-rios/fortuna-ui/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/artur-rios/fortuna-ui/compare/v2.0.0...v2.0.1
