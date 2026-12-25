@@ -30,6 +30,7 @@ import 'package:fortuna_ui/core/storage/token_store.dart';
 import 'package:fortuna_ui/core/time/clock.dart';
 import 'package:fortuna_ui/features/administration/data/health_repository.dart';
 import 'package:fortuna_ui/features/audit/data/audit_repository.dart';
+import 'package:fortuna_ui/features/auth/data/credentials_repository.dart';
 import 'package:fortuna_ui/features/auth/data/registration_repository.dart';
 import 'package:fortuna_ui/features/auth/data/two_factor_repository.dart';
 import 'package:fortuna_ui/features/billing/data/billing_repository.dart';
@@ -73,6 +74,7 @@ class Screen {
     this.configured = true,
     this.core = CoreLibraryAvailability.absent,
     this.overrides = const <Override>[],
+    this.repositories = _repositories,
     this.settles = true,
     this.act,
     required this.expects,
@@ -99,6 +101,11 @@ class Screen {
 
   /// What this screen alone answers differently.
   final List<Override> overrides;
+
+  /// The repositories it is drawn with: the fixtures', or the fixtures' with
+  /// one answering differently. A provider is overridden once per container,
+  /// so a repository the fixtures hold is changed here, not in [overrides].
+  final List<Override> Function() repositories;
 
   /// Whether the screen comes to rest. One showing work in progress (an
   /// import still running) animates for as long as it is shown, and is drawn
@@ -367,6 +374,31 @@ final List<Screen> extraScreens = <Screen>[
     ],
     expects: const <String>['Last archive saved: Dec 1, 2026.', r'R$51,203.84'],
   ),
+  // The sign-in after a refused attempt: its notice.
+  Screen(
+    'sign-in-refused',
+    at: '/sign-in',
+    session: const SignedOut(),
+    overrides: <Override>[
+      credentialsRepositoryProvider.overrideWithValue(_RefusingCredentials()),
+    ],
+    act: _signInRefused,
+    expects: const <String>[_refusal],
+  ),
+  // A list that could not be read: Bifrost's error state and its retry.
+  Screen(
+    'audit-failed',
+    at: '/audit',
+    repositories: _auditUnreadable,
+    expects: const <String>[_unreachable, 'Retry'],
+  ),
+  // A list with nothing in it yet: Bifrost's empty state and its first step.
+  Screen(
+    'accounts-empty',
+    at: '/accounts',
+    repositories: _noAccounts,
+    expects: const <String>['No accounts yet', 'Add an account'],
+  ),
 ];
 
 /// The texts of [screen]'s `expects` that are nowhere in the tree now. Call
@@ -430,6 +462,19 @@ Future<void> _tap(WidgetTester tester, Finder target) async {
 /// From the sign-in, its link to the first step of password recovery.
 Future<void> _openPasswordRecovery(WidgetTester tester) =>
     _tap(tester, find.byKey(const Key('signIn.recover')));
+
+/// Signs in with a password the fixtures refuse.
+Future<void> _signInRefused(WidgetTester tester) async {
+  await tester.enterText(
+    find.byKey(const Key('signIn.email')),
+    'ana.souza@example.com',
+  );
+  await tester.enterText(
+    find.byKey(const Key('signIn.password')),
+    'not-the-password',
+  );
+  await _tap(tester, find.byKey(const Key('signIn.submit')));
+}
 
 /// Below the app's wide layout, **More** opens the rest of the destinations;
 /// from it, the sidebar holds them all, and is scrolled to its last one.
@@ -503,7 +548,7 @@ ProviderContainer screenContainer(Screen screen) {
       clockProvider.overrideWithValue(() => fixedNow),
       dioProvider.overrideWithValue(api.dio),
       serverDioProvider.overrideWithValue(api.dio),
-      ..._repositories(),
+      ...screen.repositories(),
       ...screen.overrides,
     ],
   );
@@ -547,8 +592,11 @@ Future<void> pumpScreen(
 
 // --- The repositories -------------------------------------------------------
 
-List<Override> _repositories() => <Override>[
-  accountRepositoryProvider.overrideWithValue(_Accounts()),
+List<Override> _repositories({
+  AccountRepository? accounts,
+  AuditRepository? audit,
+}) => <Override>[
+  accountRepositoryProvider.overrideWithValue(accounts ?? _Accounts()),
   creditCardRepositoryProvider.overrideWithValue(_CreditCards()),
   statementRepositoryProvider.overrideWithValue(_Statements()),
   investmentRepositoryProvider.overrideWithValue(_Investments()),
@@ -564,7 +612,7 @@ List<Override> _repositories() => <Override>[
   connectionRepositoryProvider.overrideWithValue(_Connections()),
   dataSourceRepositoryProvider.overrideWithValue(_DataSources()),
   deletedRecordRepositoryProvider.overrideWithValue(_DeletedRecords()),
-  auditRepositoryProvider.overrideWithValue(_Audit()),
+  auditRepositoryProvider.overrideWithValue(audit ?? _Audit()),
   consentRepositoryProvider.overrideWithValue(_Consents()),
   currencyRepositoryProvider.overrideWithValue(_Currencies()),
   healthRepositoryProvider.overrideWithValue(_Health()),
@@ -574,6 +622,12 @@ List<Override> _repositories() => <Override>[
   plansRepositoryProvider.overrideWithValue(_Billing()),
   offerProvider.overrideWith((ref) async => _offer),
 ];
+
+/// The fixtures, with an audit trail that cannot be read.
+List<Override> _auditUnreadable() => _repositories(audit: _UnreadableAudit());
+
+/// The fixtures, with no accounts yet.
+List<Override> _noAccounts() => _repositories(accounts: _NoAccounts());
 
 /// Answers whatever a fake does not by listing it in [unansweredCalls] and
 /// failing it, so a screen that asks for more than the fixtures hold is
@@ -660,6 +714,35 @@ class _Accounts with _Unanswered implements AccountRepository {
   @override
   Future<Result<AccountBalance>> balance(String id) async =>
       Success(AccountBalance(balance: _balances[id]!, asOf: _day(12, 15)));
+}
+
+/// What the API says to a password it refuses, in the sign-in-refused
+/// capture.
+const String _refusal = 'The email or password is not correct.';
+
+/// What a list that could not be read says, in the audit-failed capture.
+const String _unreachable =
+    'The instance could not be reached. Check the connection and try again.';
+
+class _RefusingCredentials with _Unanswered implements CredentialsRepository {
+  @override
+  Future<Result<SignInOutcome>> signIn({
+    required String email,
+    required String password,
+  }) async =>
+      const Failure(message: _refusal, kind: FailureKind.unauthenticated);
+}
+
+class _UnreadableAudit with _Unanswered implements AuditRepository {
+  @override
+  Future<Result<PagedList<AuditEntry>>> read(AuditFilter filter) async =>
+      const Failure(message: _unreachable, kind: FailureKind.unreachable);
+}
+
+class _NoAccounts with _Unanswered implements AccountRepository {
+  @override
+  Future<Result<List<FinancialAccount>>> list() async =>
+      const Success(<FinancialAccount>[]);
 }
 
 final List<CreditCard> _cards = <CreditCard>[
