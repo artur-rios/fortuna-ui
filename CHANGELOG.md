@@ -22,8 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   text, and JetBrains Mono for codes, identifiers and file names (recovery codes, the authenticator's secret, an
   imported row's own text and its reference, the audit trail's record ids, an attachment's file name and the name of
   the file chosen for an import). *Settings → Appearance* offers the same three choices as before, the system's theme
-  by default. Nothing about the data, the API, the screens' addresses or
-  what each screen does has changed.
+  by default. Nothing about the data, the API, the screens' addresses or what each screen does has changed.
 - The themes' text and accent colours are the design system's, each held to WCAG AA contrast on the grounds it is
   drawn on, in both themes, by Bifrost's own check of its colours; a button with the keyboard's focus is ringed in the
   accent colour; and on the web and on Android buttons, checkboxes and dropdowns are at least 48 px high (44 px on
