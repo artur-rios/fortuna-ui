@@ -116,6 +116,7 @@ const List<_Route> _routes = <_Route>[
   _Route('/settings/billing', keyline: ['billing.settings.changePlan']),
   _Route('/plans', rows: ['Sync']),
   _Route('/settings/device', keyline: ['localCopy.notOffered']),
+  _Route('/settings/device/conflicts'),
   _Route('/privacy', keyline: ['privacy.controller']),
   _Route('/admin', rows: ['Instance', 'import-queue'], session: administrator),
   _Route('/admin/users', keyline: ['billing.users.u1'], session: administrator),

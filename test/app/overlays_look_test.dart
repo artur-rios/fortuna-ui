@@ -1,9 +1,12 @@
 /// The bands the app draws across the top of the window, over every screen:
-/// the backup reminder, the subscription's notice, the core's problem and
-/// the copy's status line. Each is drawn in the real app, at a phone's width
-/// and a desktop's, in both themes, and looked at for what it must keep:
-/// words that read on its ground, content that starts where the shell's
-/// does, a phone's bottom bar left free, and its action wired as before.
+/// the backup reminder, the subscription's notice, the core's problem, the
+/// copy's status line, and a data move's two bands (an unknown move up, and
+/// a move's outcome once back in local mode). Each is drawn at a phone's
+/// width and a desktop's, in both themes, and looked at for what it must
+/// keep: words and action labels that read on its ground, content that
+/// starts where the shell's does, a phone's bottom bar left free, and its
+/// action wired as before. The first four are drawn in the real app; the
+/// move's bands over a rig of the move, as the move's own tests draw them.
 library;
 
 import 'dart:math' show max, min;
@@ -14,13 +17,18 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/app/router.dart';
 import 'package:fortuna_ui/app/routes.dart';
+import 'package:fortuna_ui/app/theme.dart';
 import 'package:fortuna_ui/core/bindings/core_dispatcher.dart';
 import 'package:fortuna_ui/core/network/api_client.dart';
+import 'package:fortuna_ui/core/result/result.dart';
+import 'package:fortuna_ui/features/billing/data/data_import_repository.dart';
 import 'package:fortuna_ui/features/billing/state/subscription_watch.dart';
+import 'package:fortuna_ui/features/billing/ui/data_move_screens.dart';
 import 'package:fortuna_ui/features/data_safety/state/backup_reminder_state.dart';
 import 'package:fortuna_ui/features/local_copy/state/sync_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../features/billing/support/data_move_rig.dart';
 import '../support/app_fixtures.dart';
 
 const _phone = Size(360, 760);
@@ -35,6 +43,7 @@ class _Band {
     this.after,
     this.action,
     this.acted,
+    this.drawn,
   });
 
   final String name;
@@ -51,7 +60,34 @@ class _Band {
 
   /// Checks what the action did once tapped.
   final void Function(WidgetTester tester, ProviderContainer container)? acted;
+
+  /// Draws the band outside the app, for a band whose state the fixtures
+  /// cannot reach; such a band has no shell, and so no bottom bar, under it.
+  final Future<ProviderContainer> Function(WidgetTester tester)? drawn;
 }
+
+/// [home] over [rig], in Fortuna's theme.
+Future<ProviderContainer> _pumpMove(
+  WidgetTester tester,
+  DataMoveRig rig,
+  Widget home,
+) async {
+  addTearDown(rig.container.dispose);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: rig.container,
+      child: MaterialApp(
+        theme: FortunaTheme.light(),
+        darkTheme: FortunaTheme.dark(),
+        home: home,
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return rig.container;
+}
+
+const _screens = Scaffold(body: Text('screens'));
 
 final _bands = <_Band>[
   _Band(
@@ -103,6 +139,49 @@ final _bands = <_Band>[
     acted: (tester, container) =>
         expect(find.byKey(const Key('localCopy.statusLine')), findsNothing),
   ),
+  _Band(
+    "move up's unknown end",
+    words: 'billing.move.pendingNotice',
+    drawn: (tester) async {
+      final rig = DataMoveRig();
+      final container = await _pumpMove(
+        tester,
+        rig,
+        const LocalDataGate(child: _screens),
+      );
+      rig.serverImports.result = importOutcomeUnknown(
+        'No answer.',
+        jobId: 'job-1',
+      );
+      await rig.controller.moveUp(name: 'Ana', password: 'correct horse');
+      await tester.pumpAndSettle();
+      return container;
+    },
+  ),
+  _Band(
+    "move's outcome",
+    words: 'billing.move.outcomeNotice',
+    drawn: (tester) async {
+      final rig = DataMoveRig();
+      final container = await _pumpMove(
+        tester,
+        rig,
+        const DataMoveOutcomeNotice(child: _screens),
+      );
+      rig.serverImports.result = const Failure(
+        message: 'The archive needs more storage than your plan has.',
+        kind: FailureKind.tooLarge,
+      );
+      await rig.controller.moveUp(name: 'Ana', password: 'correct horse');
+      await tester.pumpAndSettle();
+      return container;
+    },
+    action: 'billing.move.outcomeDismiss',
+    acted: (tester, container) => expect(
+      find.byKey(const Key('billing.move.outcomeNotice')),
+      findsNothing,
+    ),
+  ),
 ];
 
 double _contrast(Color a, Color b) {
@@ -118,6 +197,13 @@ Future<ProviderContainer> _pump(
 ) async {
   tester.platformDispatcher.platformBrightnessTestValue = brightness;
   addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+  if (band.drawn case final drawn?) {
+    tester.view
+      ..physicalSize = window
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    return drawn(tester);
+  }
   final container = fixtureContainer(
     repositories: fixtureRepositories(),
     overrides: band.overrides,
@@ -160,6 +246,25 @@ void main() {
           final colour = tester.widget<Text>(words).style!.color!;
           expect(_contrast(colour, fill), greaterThanOrEqualTo(4.5));
 
+          // And each action's label, in the colour its button gives it.
+          final labels = find.descendant(
+            of: find.descendant(
+              of: ground,
+              matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+            ),
+            matching: find.byType(Text),
+          );
+          expect(labels, findsWidgets, reason: 'every band has an action');
+          for (final label in labels.evaluate()) {
+            final text = (label.widget as Text).data;
+            final colour = DefaultTextStyle.of(label).style.color!;
+            expect(
+              _contrast(colour, fill),
+              greaterThanOrEqualTo(4.5),
+              reason: 'the label "$text"',
+            );
+          }
+
           // The band's first glyph: from the wide layout up where the
           // shell's panels start, on a phone where the title does.
           final icon = find
@@ -174,7 +279,7 @@ void main() {
           // The band runs the window's width.
           expect(tester.getSize(ground).width, window.width);
 
-          if (window == _phone) {
+          if (window == _phone && band.drawn == null) {
             final destinations = find.byType(NavigationDestination);
             expect(destinations, findsWidgets);
             final band = tester.getRect(ground);
