@@ -398,6 +398,9 @@ class _Grid extends ConsumerWidget {
           child: DataTable(
             key: const Key('transactions.grid'),
             checkboxHorizontalMargin: 0,
+            // Tall enough for the select-all checkbox's tap target: the
+            // theme's heading row (38) would cut it short on a touch screen.
+            headingRowHeight: BifrostSizes.minTarget,
             sortColumnIndex: TransactionColumn.values.indexOf(view.sortBy),
             sortAscending: !view.descending,
             columns: [

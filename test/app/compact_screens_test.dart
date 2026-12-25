@@ -10,9 +10,24 @@
 /// - put its content on the page's keyline: the left edge of each widget
 ///   named in the route's `keyline` is the left edge of the page's title (16
 ///   at 360 px, 40 from the content panel's edge at 1440 px);
-/// - draw every button it shows at least 48 px high (the test runs on a touch
-///   platform, where Bifrost's controls are `BifrostSizes.controlTouch` high),
-///   and let each be scrolled to and reached by a tap.
+/// - draw every button, checkbox and dropdown it shows at least 48 px high
+///   (the test runs on a touch platform, where Bifrost's controls are
+///   `BifrostSizes.controlTouch` high), and let each be scrolled to and
+///   reached by a tap.
+///
+/// What it does not see, by design:
+///
+/// - items a lazy list has not built: only what the first screenful builds
+///   (and what `ensureVisible` brings in) is measured;
+/// - text clipped sideways inside a scroll view, such as the grid's columns
+///   past the window's edge: clipping is not a cut line;
+/// - the drill-down under the insight chart, which needs a tap on a bar to
+///   appear;
+/// - the width of a `DataTable`'s checkboxes: the table sizes its checkbox
+///   column to the box (18) and its margins, whatever the tap target, so no
+///   look of the screen's can make it 48 wide. The row around it is 60 high
+///   and runs the table's width; the heading's select-all is the one that
+///   stays narrow (a finding, reported).
 ///
 /// A screen is added by adding its route to [_routes]: one line.
 library;
@@ -91,14 +106,17 @@ List<String> _cut(WidgetTester tester) {
   ];
 }
 
-/// The buttons of every kind the screen shows: Material's (filled, outlined,
-/// text, segmented and icon buttons are all `ButtonStyleButton`s), the icon
-/// button itself and the floating action button.
+/// The controls of every kind the screen shows: Material's buttons (filled,
+/// outlined, text, segmented and icon buttons are all `ButtonStyleButton`s),
+/// the icon button itself, the floating action button, the checkbox and the
+/// dropdown, bare or in a form field (whose `DropdownButton` it builds).
 final Finder _buttons = find.byWidgetPredicate(
   (widget) =>
       widget is ButtonStyleButton ||
       widget is IconButton ||
-      widget is FloatingActionButton,
+      widget is FloatingActionButton ||
+      widget is Checkbox ||
+      widget is DropdownButton,
 );
 
 String _describe(Element element) {
@@ -256,8 +274,24 @@ void main() {
             // The keyline: the title's left edge, and each named widget's.
             final bar = tester.widget<AppBar>(find.byType(AppBar).first);
             final title = tester.getTopLeft(find.byWidget(bar.title!)).dx;
+            final page = find
+                .ancestor(
+                  of: find.byType(AppBar).first,
+                  matching: find.byType(Scaffold),
+                )
+                .first;
+            expect(
+              title - tester.getTopLeft(page).dx,
+              tester.element(page).bifrostPageInset,
+              reason: "the title starts at the page's inset",
+            );
             if (window.width < 840) {
               expect(title, BifrostSizes.pageInsetCompact);
+            } else {
+              expect(
+                title - tester.getTopLeft(page).dx,
+                BifrostSizes.pageInsetExpanded,
+              );
             }
             for (final key in route.keyline) {
               final target = find.byKey(Key(key));
@@ -269,7 +303,8 @@ void main() {
               );
             }
 
-            // Every button: 48 high, and reachable.
+            // Every control: 48 high (a checkbox 48 wide as well), and
+            // reachable.
             final buttons = _buttons.evaluate().toList();
             for (final element in buttons) {
               if (!element.mounted) continue;
@@ -280,6 +315,17 @@ void main() {
                 greaterThanOrEqualTo(BifrostSizes.controlTouch),
                 reason: '$what is too short',
               );
+              if (element.widget is Checkbox &&
+                  find
+                      .ancestor(of: button, matching: find.byType(DataTable))
+                      .evaluate()
+                      .isEmpty) {
+                expect(
+                  tester.getSize(button).width,
+                  greaterThanOrEqualTo(BifrostSizes.controlTouch),
+                  reason: '$what is too narrow',
+                );
+              }
               await tester.ensureVisible(button);
               await tester.pumpAndSettle();
               expect(
