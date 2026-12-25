@@ -91,6 +91,7 @@ Work happens in `/home/dev/repositories/fortuna-ui` on branch `feature/bifrost-r
 
 - [ ] **Step 1: Failing tests:** an error or warning notice shows an icon with its text (not colour alone) in both themes; an empty and a failed state use Bifrost's state views (`BifrostStateView` or its named constructors: read `docs/components.md`) with the same text, the same retry button Key and callback; a status or state chip is a `BifrostStatusPill` with the same label and a tone by meaning (success, warning, error, neutral); `PageBar` keeps its four Keys and draws no typed elevation; an over-budget or negative figure is marked by sign or icon as well as colour.
 - [ ] **Step 2:** Redraw each in place: same class name, constructor, Keys and texts. Where the copies of one name differ in content, each keeps its own content.
+- [ ] **`PageBar`'s inset (added after Task 3's review):** its typed horizontal 16 becomes `context.bifrostPageInset`, so the pager lines up with the title and the rows from 840 px.
 - [ ] **Step 3:** Gate; list every existing assertion that changed (a chip's widget type) with its reason.
 - [ ] **Step 4: Commit** (`feat: redraw notices, states and chips`).
 
@@ -102,6 +103,7 @@ Work happens in `/home/dev/repositories/fortuna-ui` on branch `feature/bifrost-r
 
 - [ ] **Step 1: Failing test:** `compact_screens_test.dart` opens each of this task's routes in the real app at 360x760 and at 1440x900, light and dark, with the harness's fixtures: no exception (overflow included), no text cut past its line limit, every button the screen shows is at least 48 px high and reachable by scrolling.
 - [ ] **Step 2: Per screen:** spacing and sizes from tokens where a line is touched; cards and list tiles as the theme draws them (drop local shapes, elevations and typed radii); forms at most `BifrostSizes.formMax` wide and their primary button full width in compact; section titles from the text theme; figures with `MoneyText` unchanged.
+- [ ] **Keyline (added after Task 3's review):** from 840 px the shell's title sits on `context.bifrostPageInset` (40), so a screen's `ListTile` rows, section headers, filters, notices and empty/failed states sit on it too (a list padded by the inset with `contentPadding: EdgeInsets.zero`, as heimdall-ui does, or `contentPadding` horizontal = the inset). Test per screen of this task: at 1440 the title's left edge equals the first row's text left edge; at 360 both are 16.
 - [ ] **Step 3: Transactions.** From 840 px the `DataTable` stays, in its two-way scroll view under `transactions.grid`. Below 840 px the same rows are cards (Bifrost's `BifrostAdaptiveCollection` if it can keep the row Keys and the tap targets the tests use; otherwise the table stays and its container is restyled: say which and why). The page never scrolls sideways (FR-TB-08) at 360 px: test it. `PageBar` stays the `bottomNavigationBar`.
 - [ ] **Step 4:** Gate; `SHOTS=after`; look at every main screen of this task at 360 and 1440 in both themes.
 - [ ] **Step 5: Commits**, one per feature folder (`feat: restyle the insight screens`, …).
@@ -114,6 +116,7 @@ Work happens in `/home/dev/repositories/fortuna-ui` on branch `feature/bifrost-r
 
 - [ ] **Step 1:** Add the routes to the compact test; see them fail where they do.
 - [ ] **Step 2:** The same per-screen rules as Task 5. Lists with a trailing state use the pill; filters wrap instead of overflowing; an imported record's reference is mono.
+- [ ] **Keyline (added after Task 3's review):** from 840 px the shell's title sits on `context.bifrostPageInset` (40), so a screen's `ListTile` rows, section headers, filters, notices and empty/failed states sit on it too (a list padded by the inset with `contentPadding: EdgeInsets.zero`, as heimdall-ui does, or `contentPadding` horizontal = the inset). Test per screen of this task: at 1440 the title's left edge equals the first row's text left edge; at 360 both are 16.
 - [ ] **Step 3:** Gate; `SHOTS=after`; look at each of these screens at 360 and 1440.
 - [ ] **Step 4: Commits**, one per feature folder.
 
@@ -125,6 +128,8 @@ Work happens in `/home/dev/repositories/fortuna-ui` on branch `feature/bifrost-r
 
 - [ ] **Step 1: Failing tests:** the routes in the compact test; each overlay over the overview at 360 and 1440, light and dark: its text meets 4.5:1 on its surface, it does not cover the bottom bar's items, its action keeps its Key and callback.
 - [ ] **Step 2:** The same per-screen rules. The theme choice in *Settings* stays the three radio tiles under "Appearance", drawn by the theme (the spec keeps Fortuna's switch where it is).
+- [ ] **Keyline (added after Task 3's review):** from 840 px the shell's title sits on `context.bifrostPageInset` (40), so a screen's `ListTile` rows, section headers, filters, notices and empty/failed states sit on it too (a list padded by the inset with `contentPadding: EdgeInsets.zero`, as heimdall-ui does, or `contentPadding` horizontal = the inset). Test per screen of this task: at 1440 the title's left edge equals the first row's text left edge; at 360 both are 16.
+- [ ] **The stand-in screens' bars (added after Task 3's review):** the two data-move screens, the subscription gate and the keep-a-copy screen are drawn above the shell; their `AppBar`s are wrapped in `bifrostPageBar` now that the app publishes its window class above the router, and their content takes the page inset. Look at each at 360 and 1440.
 - [ ] **Step 3:** Gate; `SHOTS=after`; look at settings, billing, plans, device, privacy and the overlay capture.
 - [ ] **Step 4: Commits**, one per feature folder.
 
