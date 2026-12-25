@@ -7,6 +7,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -436,70 +437,100 @@ class _DataMoveScreenState extends ConsumerState<DataMoveScreen> {
     });
 
     final waiting = state is DataMoveCodesShown || state is DataMoveConfirmSave;
+    // One content, framed by where the move is shown: a page of the shell
+    // when it is pushed inside it (from the billing settings, or as the
+    // plans' page), the entry screens' frame when it stands in for the
+    // shell. Where it is cannot change while it is shown.
+    final inShell =
+        context.findAncestorWidgetOfExactType<BifrostScaffold>() != null;
+    final title = Text(_title(widget.kind));
+    final Widget content = switch (state) {
+      DataMoveIdle() ||
+      DataMoveOffered() => _Offer(kind: widget.kind, onFinished: _finish),
+      DataMoveNeedsCredentials() => _Prompt(
+        state: state,
+        name: _name,
+        password: _password,
+        onSubmit: _submit,
+        onCancel: _finish,
+      ),
+      DataMoveWorking(:final step) => _Progress(step: step),
+      DataMoveCodesShown(:final account) => LocalRecoveryCodes(
+        account: account,
+        onConfirmed: _controller.confirmCodesKept,
+        continueLabel: 'Continue',
+      ),
+      DataMoveConfirmSave(:final fileName) => _ConfirmSave(
+        fileName: fileName,
+        onSaved: _controller.confirmSaved,
+        onNotSaved: _controller.declineSaved,
+      ),
+      DataMoveDone() => _Done(state: state, onContinue: _finish),
+      DataMoveNothingChanged(:final reason) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _Notice(
+            key: const Key('billing.move.nothingChanged'),
+            text: '$reason Nothing has changed.',
+          ),
+          const SizedBox(height: BifrostSpace.s24),
+          _Offer(kind: widget.kind, onFinished: _finish),
+        ],
+      ),
+      DataMoveFailed() => _Failed(
+        state: state,
+        kind: widget.kind,
+        onFinished: _finish,
+      ),
+      DataMoveReturnedToLocal() => _Outcome(
+        text: _returnedText(context, state),
+        onContinue: _finish,
+      ),
+      DataMoveReplacedNotSwitched(:final reason) => _Outcome(
+        text: _notSwitchedText(reason),
+        onContinue: _finish,
+        onLocalMode: () => unawaited(_controller.goBackToLocalMode()),
+      ),
+    };
     return PopScope(
       onPopInvokedWithResult: (didPop, _) {
         if (didPop && waiting) _controller.leaveIfWaiting();
       },
-      child: Scaffold(
-        // In place of the shell: one task in the middle of the window, in
-        // the entry screens' frame.
-        appBar: entryPageBar(
-          context,
-          title: Text(_title(widget.kind)),
-          automaticallyImplyLeading: false,
-        ),
-        body: EntryPage(
-          child: switch (state) {
-            DataMoveIdle() ||
-            DataMoveOffered() => _Offer(kind: widget.kind, onFinished: _finish),
-            DataMoveNeedsCredentials() => _Prompt(
-              state: state,
-              name: _name,
-              password: _password,
-              onSubmit: _submit,
-              onCancel: _finish,
-            ),
-            DataMoveWorking(:final step) => _Progress(step: step),
-            DataMoveCodesShown(:final account) => LocalRecoveryCodes(
-              account: account,
-              onConfirmed: _controller.confirmCodesKept,
-              continueLabel: 'Continue',
-            ),
-            DataMoveConfirmSave(:final fileName) => _ConfirmSave(
-              fileName: fileName,
-              onSaved: _controller.confirmSaved,
-              onNotSaved: _controller.declineSaved,
-            ),
-            DataMoveDone() => _Done(state: state, onContinue: _finish),
-            DataMoveNothingChanged(:final reason) => Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _Notice(
-                  key: const Key('billing.move.nothingChanged'),
-                  text: '$reason Nothing has changed.',
+      child: inShell
+          ? Scaffold(
+              appBar: bifrostPageBar(
+                context,
+                AppBar(title: title, automaticallyImplyLeading: false),
+              ),
+              // A form: on the page's keyline, at most a form's width.
+              body: LayoutBuilder(
+                builder: (context, constraints) => SingleChildScrollView(
+                  padding: EdgeInsetsDirectional.fromSTEB(
+                    context.bifrostPageInset,
+                    BifrostSpace.s16,
+                    math.max(
+                      context.bifrostPageInset,
+                      constraints.maxWidth -
+                          context.bifrostPageInset -
+                          BifrostSizes.formMax,
+                    ),
+                    BifrostSpace.s16,
+                  ),
+                  child: content,
                 ),
-                const SizedBox(height: BifrostSpace.s24),
-                _Offer(kind: widget.kind, onFinished: _finish),
-              ],
+              ),
+            )
+          : Scaffold(
+              // In place of the shell: one task in the middle of the
+              // window, in the entry screens' frame.
+              appBar: entryPageBar(
+                context,
+                title: title,
+                automaticallyImplyLeading: false,
+              ),
+              body: EntryPage(child: content),
             ),
-            DataMoveFailed() => _Failed(
-              state: state,
-              kind: widget.kind,
-              onFinished: _finish,
-            ),
-            DataMoveReturnedToLocal() => _Outcome(
-              text: _returnedText(context, state),
-              onContinue: _finish,
-            ),
-            DataMoveReplacedNotSwitched(:final reason) => _Outcome(
-              text: _notSwitchedText(reason),
-              onContinue: _finish,
-              onLocalMode: () => unawaited(_controller.goBackToLocalMode()),
-            ),
-          },
-        ),
-      ),
     );
   }
 }
