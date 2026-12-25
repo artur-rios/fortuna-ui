@@ -1,6 +1,6 @@
 /// The frame of the screens shown before, or outside, the signed-in
 /// application: setup, the sign-ins, sign-up, the recovery pages, Moneta's
-/// return pages and the not-found screen.
+/// return pages and the not-found screen, and the bar of those that have one.
 library;
 
 import 'package:bifrost_ui/bifrost_ui.dart';
@@ -83,4 +83,34 @@ class EntryPage extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The app bar of a screen framed by [EntryPage], with [title], and
+/// [leading] and [actions] as an [AppBar] takes them.
+///
+/// Where the frame floats its card on the ground, the bar is painted that
+/// ground and stays flat when the page scrolls under it, so the page reads
+/// as one ground with the back button and the title above the card; the
+/// status bar's icons follow, as the [AppBar] draws them for its colour. In a
+/// compact window, where the frame runs edge to edge, it is the theme's bar.
+AppBar entryPageBar(
+  BuildContext context, {
+  required Widget title,
+  Widget? leading,
+  List<Widget>? actions,
+}) {
+  if (context.bifrostWindowClass == BifrostWindowClass.compact) {
+    return AppBar(title: title, leading: leading, actions: actions);
+  }
+
+  final ground = BifrostColors.of(context).ground;
+  return AppBar(
+    title: title,
+    leading: leading,
+    actions: actions,
+    backgroundColor: ground,
+    surfaceTintColor: ground,
+    elevation: 0,
+    scrolledUnderElevation: 0,
+  );
 }

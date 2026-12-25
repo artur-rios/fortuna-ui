@@ -444,7 +444,7 @@ class _Frame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(title)),
+    appBar: entryPageBar(context, title: Text(title)),
     body: EntryPage(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

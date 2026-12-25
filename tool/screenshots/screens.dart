@@ -237,6 +237,18 @@ final List<Screen> extraScreens = <Screen>[
     session: SignedOut(),
     expects: <String>['Invitation code (optional)'],
   ),
+  // Its first step, opened from the sign-in: a framed screen with a bar and
+  // a back button of its own.
+  const Screen(
+    'password-recovery',
+    at: '/sign-in',
+    session: SignedOut(),
+    act: _openPasswordRecovery,
+    expects: <String>[
+      'Recover your password',
+      'Enter the address for your account and we will send a reset link.',
+    ],
+  ),
   Screen(
     'two-factor',
     at: '/sign-in/two-factor',
@@ -414,6 +426,10 @@ Future<void> _tap(WidgetTester tester, Finder target) async {
   await tester.tap(target);
   await tester.pumpAndSettle();
 }
+
+/// From the sign-in, its link to the first step of password recovery.
+Future<void> _openPasswordRecovery(WidgetTester tester) =>
+    _tap(tester, find.byKey(const Key('signIn.recover')));
 
 /// Below the app's wide layout, **More** opens the rest of the destinations;
 /// from it, the sidebar holds them all, and is scrolled to its last one.

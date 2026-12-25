@@ -65,7 +65,8 @@ class _LocalRecoveryScreenState extends ConsumerState<LocalRecoveryScreen> {
     });
 
     return Scaffold(
-      appBar: AppBar(
+      appBar: entryPageBar(
+        context,
         title: const Text('Recover your account'),
         leading: switch ((widget.onBack, state)) {
           (

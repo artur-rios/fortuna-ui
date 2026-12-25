@@ -24,7 +24,7 @@ class NotFoundScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Not found')),
+      appBar: entryPageBar(context, title: const Text('Not found')),
       body: EntryPage(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -73,7 +73,8 @@ class PlaceholderScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(
+      appBar: entryPageBar(
+        context,
         title: Text(title),
         actions: signedIn ? const [SignOutAction()] : null,
       ),

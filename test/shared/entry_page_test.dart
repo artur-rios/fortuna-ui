@@ -2,10 +2,15 @@
 /// card, edge to edge on a phone.
 library;
 
+import 'dart:math' show max, min;
+
 import 'package:bifrost_ui/bifrost_ui.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/app/routes.dart';
 import 'package:fortuna_ui/app/theme.dart';
+import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/shared/widgets/entry_page.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -115,5 +120,109 @@ void main() {
 
     expect(tester.state(find.byType(TextField)), same(state));
     expect(find.text('ana@example.com'), findsOneWidget);
+  });
+
+  group('The bar over the frame', () {
+    const owner = SignedIn(
+      role: Role.accountOwner,
+      mode: AppMode.connected,
+      subjectReference: 'owner',
+    );
+
+    /// The not-found screen, the frame under a bar of the screen's own, in
+    /// the whole application [width] wide, in [brightness].
+    Future<void> openNotFound(
+      WidgetTester tester,
+      double width,
+      Brightness brightness,
+    ) async {
+      _useWindow(tester, Size(width, 900));
+      tester.platformDispatcher.platformBrightnessTestValue = brightness;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      await pumpApp(
+        tester,
+        session: owner,
+        at: '/reports/2026/annual-summary',
+        wholeApp: true,
+      );
+    }
+
+    final bar = find.byType(AppBar);
+
+    Color paintedBehind(WidgetTester tester) => tester
+        .widget<Material>(
+          find.descendant(of: bar, matching: find.byType(Material)).first,
+        )
+        .color!;
+
+    Color titleColour(WidgetTester tester) => tester
+        .renderObject<RenderParagraph>(
+          find.descendant(of: bar, matching: find.text('Not found')),
+        )
+        .text
+        .style!
+        .color!;
+
+    double contrast(Color a, Color b) {
+      final la = a.computeLuminance();
+      final lb = b.computeLuminance();
+      return (max(la, lb) + 0.05) / (min(la, lb) + 0.05);
+    }
+
+    for (final brightness in Brightness.values) {
+      testWidgets('Given a desktop window in the ${brightness.name} theme '
+          'When a screen with a bar of its own is framed '
+          "Then the bar is painted the frame's ground, flat, its title "
+          'readable on it and the status bar icons drawn for it', (
+        tester,
+      ) async {
+        await openNotFound(tester, 1440, brightness);
+        final colors = BifrostColors.of(tester.element(find.byType(EntryPage)));
+
+        expect(paintedBehind(tester), colors.ground);
+        expect(
+          contrast(titleColour(tester), colors.ground),
+          greaterThanOrEqualTo(4.5),
+        );
+        final appBar = tester.widget<AppBar>(bar);
+        expect(appBar.elevation, 0);
+        expect(appBar.scrolledUnderElevation, 0);
+        final overlay = tester.widget<AnnotatedRegion<SystemUiOverlayStyle>>(
+          find
+              .descendant(
+                of: bar,
+                matching: find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
+              )
+              .first,
+        );
+        expect(
+          overlay.value.statusBarIconBrightness,
+          brightness == Brightness.light ? Brightness.dark : Brightness.light,
+        );
+      });
+    }
+
+    testWidgets('Given a phone-wide window '
+        'When a screen with a bar of its own is framed '
+        "Then the bar is the screen's own colour, as the frame runs edge to "
+        'edge', (tester) async {
+      await openNotFound(tester, 360, Brightness.light);
+      final colors = BifrostColors.of(tester.element(find.byType(EntryPage)));
+
+      expect(paintedBehind(tester), colors.background);
+      expect(
+        tester
+            .widget<ColoredBox>(
+              find
+                  .descendant(
+                    of: find.byType(EntryPage),
+                    matching: find.byType(ColoredBox),
+                  )
+                  .first,
+            )
+            .color,
+        colors.background,
+      );
+    });
   });
 }

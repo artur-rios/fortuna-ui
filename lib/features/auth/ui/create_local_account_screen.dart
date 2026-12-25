@@ -115,7 +115,10 @@ class _CreateLocalAccountScreenState
         if (await _confirmLeaving()) navigator.pop();
       },
       child: Scaffold(
-        appBar: AppBar(title: const Text('Create a local account')),
+        appBar: entryPageBar(
+          context,
+          title: const Text('Create a local account'),
+        ),
         body: EntryPage(
           child: switch (state) {
             LocalAccountCodesShown(:final account) => LocalRecoveryCodes(
