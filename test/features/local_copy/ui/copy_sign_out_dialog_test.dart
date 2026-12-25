@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/bindings/core_library.dart';
@@ -345,6 +346,36 @@ void main() {
       await tester.tap(_key('localCopy.signOut.save'));
       await tester.pump();
       expect(signOut.calls.last, 'saveAndSignOut');
+    });
+
+    testWidgets('Given another account\'s sign-in held over the copy '
+        'When its notice is drawn '
+        "Then it is drawn as the theme's dialogs are, at most a dialog's "
+        'width', (tester) async {
+      final signOut = FakeCopySignOut()
+        ..onBegin = (c) => c.become(
+          const CopySignOutAsk(
+            unsent: 2,
+            canSend: false,
+            forAnotherSubject: true,
+          ),
+        );
+      final container = await _pump(tester, signOut: signOut);
+      container
+          .read(heldSignInProvider.notifier)
+          .hold(HeldSignIn(token: _tokenFor('other'), subject: 'other'));
+      await tester.pumpAndSettle();
+
+      final notice = _key('localCopy.heldSignIn');
+      final dialogs = DialogTheme.of(tester.element(notice));
+      final material = tester.widget<Material>(notice);
+      expect(material.color, dialogs.backgroundColor);
+      expect(material.shape, dialogs.shape);
+      expect(material.borderRadius, isNull);
+      expect(
+        tester.getSize(notice).width,
+        lessThanOrEqualTo(BifrostSizes.dialogMax),
+      );
     });
 
     testWidgets('GivenAnotherSubjectHeldNothingUnsent_WhenAsked_ThenSignOut'

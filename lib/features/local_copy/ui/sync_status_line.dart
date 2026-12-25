@@ -10,6 +10,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -19,6 +20,7 @@ import '../../../core/config/instance_config.dart';
 import '../../../core/network/local_copy_access.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
+import '../../../shared/widgets/band_inset.dart';
 import '../domain/sync_status.dart';
 import '../state/keep_copy_controller.dart';
 import '../state/sync_controller.dart';
@@ -147,20 +149,27 @@ class _Line extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final colors = BifrostColors.of(context);
     final text = this.text;
+    // A band of the neutral tone, from the shell's edge: the copy's state
+    // is news, not a warning.
     return Material(
       key: const Key('localCopy.statusLine'),
-      color: scheme.secondaryContainer,
+      color: colors.container,
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+          padding: EdgeInsetsDirectional.fromSTEB(
+            bandInset(context),
+            BifrostSpace.s4,
+            BifrostSpace.s8,
+            BifrostSpace.s4,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _row(context, scheme, text),
+              _row(context, colors, text),
               if (accountErased) const _AccountErasedActions(),
             ],
           ),
@@ -169,8 +178,12 @@ class _Line extends StatelessWidget {
     );
   }
 
-  Widget _row(BuildContext context, ColorScheme scheme, String? text) => Row(
+  Widget _row(BuildContext context, BifrostColors colors, String? text) => Row(
     children: [
+      if (text != null) ...[
+        Icon(Icons.sync, size: BifrostSpace.s20, color: colors.text),
+        const SizedBox(width: BifrostSpace.s12),
+      ],
       Expanded(
         child: Semantics(
           container: true,
@@ -180,7 +193,7 @@ class _Line extends StatelessWidget {
               : Text(
                   text,
                   key: const Key('localCopy.statusText'),
-                  style: TextStyle(color: scheme.onSecondaryContainer),
+                  style: TextStyle(color: colors.text),
                 ),
         ),
       ),
@@ -216,7 +229,7 @@ class _AccountErasedActions extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => Align(
     alignment: Alignment.centerRight,
     child: Wrap(
-      spacing: 8,
+      spacing: BifrostSpace.s8,
       children: [
         TextButton(
           key: const Key('localCopy.accountErased.keep'),

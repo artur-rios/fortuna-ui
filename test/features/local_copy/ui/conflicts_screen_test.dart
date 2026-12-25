@@ -1,3 +1,4 @@
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
@@ -11,6 +12,7 @@ import 'package:fortuna_ui/features/local_copy/domain/replica.dart';
 import 'package:fortuna_ui/features/local_copy/domain/sync_status.dart';
 import 'package:fortuna_ui/features/local_copy/state/sync_controller.dart';
 import 'package:fortuna_ui/features/local_copy/ui/conflicts_screen.dart';
+import 'package:fortuna_ui/features/local_copy/ui/local_copy_texts.dart';
 import 'package:fortuna_ui/features/preferences/state/preferences_controller.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -216,6 +218,37 @@ void main() {
       await _pump(tester);
 
       expect(_key('noConflicts'), findsOneWidget);
+    });
+
+    testWidgets('Given no conflicts '
+        'When the screen says so '
+        "Then it is Bifrost's empty state, keyed as before", (tester) async {
+      await _pump(tester);
+
+      expect(
+        find.ancestor(
+          of: find.text(noConflictsText),
+          matching: find.byType(BifrostEmptyState),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Given the core cannot be reached '
+        'When the screen says so '
+        "Then it is Bifrost's error state, holding the reason and the keyed "
+        'retry', (tester) async {
+      await _pump(tester, arrange: (rig) => rig.replica.reachable = false);
+
+      final state = find.byType(BifrostErrorState);
+      expect(
+        find.descendant(of: state, matching: find.text(coreUnreachableMessage)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: state, matching: _key('conflictsRetry')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('GivenCoreUnreachable_WhenShown_ThenItsMessageAndTryAgain', (

@@ -1,3 +1,4 @@
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +18,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../support/copy_instance.dart';
+import '../../../support/look_expectations.dart';
 import '../support/fake_controllers.dart';
 
 const _owner = SignedIn(
@@ -135,6 +137,25 @@ void main() {
       expect(
         syncStoppedText('The server does not keep local copies.'),
         isNot(offlineText),
+      );
+    });
+
+    testWidgets('Given a copy that is synced '
+        'When the line says so '
+        'Then it is a band of the neutral tone: the words in the text '
+        'colour, beside the sync icon, on the container', (tester) async {
+      await _pump(tester);
+
+      final colors = BifrostColors.of(tester.element(_line));
+      expect(tester.widget<Material>(_line).color, colors.container);
+      expectInTextColour(tester, find.byKey(const Key('localCopy.statusText')));
+      expect(
+        tester
+            .widget<Icon>(
+              find.descendant(of: _line, matching: find.byIcon(Icons.sync)),
+            )
+            .color,
+        colors.text,
       );
     });
 
