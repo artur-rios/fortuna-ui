@@ -43,58 +43,37 @@ class DeletedRecordsScreen extends ConsumerWidget {
       body: records.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         // AF-03 arrives here too.
-        error: (error, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '$error',
-                  key: const Key('deleted.error'),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 24),
-                FilledButton(
-                  key: const Key('deleted.retry'),
-                  onPressed: () => ref.invalidate(deletedRecordsProvider),
-                  child: const Text('Try again'),
-                ),
-              ],
-            ),
+        error: (error, _) => BifrostErrorState(
+          key: const Key('deleted.error'),
+          title: '$error',
+          action: FilledButton(
+            key: const Key('deleted.retry'),
+            onPressed: () => ref.invalidate(deletedRecordsProvider),
+            child: const Text('Try again'),
           ),
         ),
         data: (list) {
           // AF-04.
           if (list.isEmpty) {
-            return const Center(
+            return const BifrostEmptyState(
               key: Key('deleted.empty'),
-              child: Padding(
-                padding: EdgeInsets.all(32),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.delete_outline, size: 40),
-                    SizedBox(height: 16),
-                    Text('Nothing is deleted'),
-                    SizedBox(height: 8),
-                    Text(
-                      'Records you delete appear here, where they can be '
-                      'brought back or removed for good.',
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
-                ),
-              ),
+              icon: Icons.delete_outline,
+              title: 'Nothing is deleted',
+              message:
+                  'Records you delete appear here, where they can be '
+                  'brought back or removed for good.',
             );
           }
 
-          return ListView.builder(
+          // The keyline: the cards on the page's inset, a token apart.
+          return ListView.separated(
             padding: EdgeInsets.symmetric(
               horizontal: context.bifrostPageInset,
               vertical: BifrostSpace.s12,
             ),
             itemCount: list.length,
+            separatorBuilder: (context, index) =>
+                const SizedBox(height: BifrostSpace.s12),
             itemBuilder: (context, index) => _RecordTile(record: list[index]),
           );
         },
@@ -155,7 +134,7 @@ class _RecordTileState extends ConsumerState<_RecordTile> {
               '${record.kind.label} "${record.label}" will be removed for '
               'good.',
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
             // FR-LC-03, in as many words.
             const Text(
               'This cannot be undone. Unlike deleting, there is no way to '
@@ -165,14 +144,27 @@ class _RecordTileState extends ConsumerState<_RecordTile> {
 
             // AF-06: what else this would reach, before the decision.
             if (record.isStillReferenced) ...[
-              const SizedBox(height: 12),
-              Text(
-                '${record.stillUsedBy} other '
-                '${record.stillUsedBy == 1 ? 'record' : 'records'} still '
-                'refer to this one. The instance may refuse to remove it, or '
-                'may take them with it.',
-                key: const Key('deleted.purge.stillReferenced'),
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              const SizedBox(height: BifrostSpace.s12),
+              // The error's icon in its colour, the words in the text colour.
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.error_outline,
+                    size: BifrostSpace.s20,
+                    color: BifrostColors.of(context).error,
+                  ),
+                  const SizedBox(width: BifrostSpace.s8),
+                  Expanded(
+                    child: Text(
+                      '${record.stillUsedBy} other '
+                      '${record.stillUsedBy == 1 ? 'record' : 'records'} still '
+                      'refer to this one. The instance may refuse to remove '
+                      'it, or may take them with it.',
+                      key: const Key('deleted.purge.stillReferenced'),
+                    ),
+                  ),
+                ],
               ),
             ],
           ],
@@ -224,39 +216,23 @@ class _RecordTileState extends ConsumerState<_RecordTile> {
     return Card(
       key: Key('deleted.item.${record.id}'),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(BifrostSpace.s16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                // Step 1: marked as deleted, in words as well as by being
-                // here at all. It wraps rather than overflows on a narrow
-                // phone.
-                Flexible(
-                  child: Container(
-                    key: Key('deleted.badge.${record.id}'),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      'Deleted ${record.kind.label.toLowerCase()}',
-                      style: theme.textTheme.labelSmall,
-                    ),
-                  ),
-                ),
-              ],
+            // Step 1: marked as deleted, in words as well as by being here
+            // at all: a state, so a pill, neutral, with the bin for its
+            // icon.
+            BifrostStatusPill(
+              key: Key('deleted.badge.${record.id}'),
+              label: 'Deleted ${record.kind.label.toLowerCase()}',
+              icon: Icons.delete_outline,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: BifrostSpace.s8),
             Text(record.label, style: theme.textTheme.titleMedium),
             if (record.amount != null || record.occurredOn != null)
               Wrap(
-                spacing: 8,
+                spacing: BifrostSpace.s8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   if (record.amount case final amount?)
@@ -276,7 +252,7 @@ class _RecordTileState extends ConsumerState<_RecordTile> {
               Text(detail, style: theme.textTheme.bodySmall),
 
             if (record.isStillReferenced) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: BifrostSpace.s8),
               Text(
                 '${record.stillUsedBy} other '
                 '${record.stillUsedBy == 1 ? 'record' : 'records'} still '
@@ -287,22 +263,35 @@ class _RecordTileState extends ConsumerState<_RecordTile> {
             ],
 
             if (_reason case final reason?) ...[
-              const SizedBox(height: 12),
-              Text(
-                reason,
-                key: Key('deleted.reason.${record.id}'),
-                style: TextStyle(color: theme.colorScheme.error),
+              const SizedBox(height: BifrostSpace.s12),
+              // The error's icon in its colour, the words in the text colour.
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.error_outline,
+                    size: BifrostSpace.s20,
+                    color: BifrostColors.of(context).error,
+                  ),
+                  const SizedBox(width: BifrostSpace.s8),
+                  Expanded(
+                    child: Text(
+                      reason,
+                      key: Key('deleted.reason.${record.id}'),
+                    ),
+                  ),
+                ],
               ),
             ],
 
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
             // Wraps rather than overflows where both do not fit on a line.
             Align(
               alignment: AlignmentDirectional.centerEnd,
               child: Wrap(
                 alignment: WrapAlignment.end,
-                spacing: 8,
-                runSpacing: 8,
+                spacing: BifrostSpace.s8,
+                runSpacing: BifrostSpace.s8,
                 children: [
                   // Step 2. Ordinary, and needing no ceremony: a restore can
                   // be undone by deleting again.

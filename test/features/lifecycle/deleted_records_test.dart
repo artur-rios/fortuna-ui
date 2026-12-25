@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/app/theme.dart';
@@ -11,6 +12,8 @@ import 'package:fortuna_ui/features/lifecycle/data/deleted_record_repository.dar
 import 'package:fortuna_ui/features/lifecycle/state/deleted_record_providers.dart';
 import 'package:fortuna_ui/features/lifecycle/ui/deleted_records_screen.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../support/look_expectations.dart';
 
 class FakeDeletedRecords implements DeletedRecordRepository {
   FakeDeletedRecords({this.onList, this.onRestore, this.onPurge});
@@ -316,6 +319,118 @@ void main() {
 
       expect(find.byKey(const Key('deleted.badge.r1')), findsOneWidget);
       expect(find.text('Deleted transaction'), findsOneWidget);
+    });
+
+    testWidgets('Given a deleted record '
+        'When it is listed '
+        'Then its mark is a neutral pill with the bin for its icon', (
+      tester,
+    ) async {
+      await pumpDeleted(tester, FakeDeletedRecords());
+
+      final pill = tester.widget(find.byKey(const Key('deleted.badge.r1')));
+      expect(pill, isA<BifrostStatusPill>());
+      pill as BifrostStatusPill;
+      expect(pill.label, 'Deleted transaction');
+      expect(pill.tone, BifrostTone.neutral);
+      expect(pill.icon, Icons.delete_outline);
+    });
+
+    testWidgets('Given two deleted records '
+        'When they are listed '
+        'Then their cards are a token apart', (tester) async {
+      await pumpDeleted(
+        tester,
+        FakeDeletedRecords(onList: () => Success([record(), record(id: 'r2')])),
+      );
+
+      expect(
+        tester.getTopLeft(find.byKey(const Key('deleted.item.r2'))).dy -
+            tester.getBottomLeft(find.byKey(const Key('deleted.item.r1'))).dy,
+        BifrostSpace.s12,
+      );
+    });
+
+    testWidgets('Given the list cannot be read '
+        'When the screen settles '
+        'Then its keyed failure is Bifrost\'s error state, holding the '
+        'keyed retry', (tester) async {
+      await pumpDeleted(
+        tester,
+        FakeDeletedRecords(
+          onList: () => const Failure(
+            message: 'Deleted records could not be read.',
+            kind: FailureKind.serverError,
+          ),
+        ),
+      );
+
+      final failed = find.byKey(const Key('deleted.error'));
+      expect(tester.widget(failed), isA<BifrostErrorState>());
+      expect(
+        find.descendant(
+          of: failed,
+          matching: find.byKey(const Key('deleted.retry')),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Given nothing is deleted '
+        'When the screen settles '
+        'Then its keyed empty state is Bifrost\'s', (tester) async {
+      await pumpDeleted(
+        tester,
+        FakeDeletedRecords(onList: () => const Success([])),
+      );
+
+      expect(
+        tester.widget(find.byKey(const Key('deleted.empty'))),
+        isA<BifrostEmptyState>(),
+      );
+    });
+
+    testWidgets('Given restoration is refused '
+        'When its reason is shown '
+        'Then the error\'s icon is beside the words, in the text colour', (
+      tester,
+    ) async {
+      await pumpDeleted(
+        tester,
+        FakeDeletedRecords(
+          onRestore: () => const Failure(
+            message: 'That record cannot be restored.',
+            kind: FailureKind.conflict,
+          ),
+        ),
+      );
+
+      await tester.tap(find.byKey(const Key('deleted.restore.r1')));
+      await tester.pumpAndSettle();
+
+      expectErrorLine(tester, find.byKey(const Key('deleted.reason.r1')));
+    });
+
+    testWidgets('Given a record others still refer to '
+        'When its removal is confirmed '
+        'Then the warning\'s icon is beside the words, in the text colour', (
+      tester,
+    ) async {
+      await pumpDeleted(
+        tester,
+        FakeDeletedRecords(
+          onList: () =>
+              Success([record(kind: RecordKind.category, stillUsedBy: 12)]),
+        ),
+      );
+
+      await tester.tap(find.byKey(const Key('deleted.purge.r1')));
+      await tester.pumpAndSettle();
+
+      expectErrorLine(
+        tester,
+        find.byKey(const Key('deleted.purge.stillReferenced')),
+      );
     });
 
     testWidgets('Given a phone-wide window '
