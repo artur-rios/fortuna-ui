@@ -165,6 +165,33 @@ void main() {
       expect(colourOf('1'), colors.error);
     });
 
+    testWidgets('Given a failed import that imported nothing '
+        'When its outcomes are shown '
+        'Then the zero imported reads muted, as a zero rejected does', (
+      tester,
+    ) async {
+      final (_, _) = await pumpJobs(
+        tester,
+        () => Success([
+          job(
+            state: JobState.failed,
+            processed: 0,
+            imported: 0,
+            duplicates: 3,
+            rejected: 0,
+            failureReason: 'No amount column.',
+          ),
+        ]),
+      );
+
+      final zeros = find.text('0');
+      expect(zeros, findsNWidgets(2));
+      final colors = BifrostColors.of(tester.element(zeros.first));
+      for (final zero in zeros.evaluate()) {
+        expect((zero.widget as Text).style?.color, colors.muted);
+      }
+    });
+
     testWidgets('Given a running import '
         'When it is shown '
         'Then progress is indeterminate and no percentage is invented '

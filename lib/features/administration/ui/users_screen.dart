@@ -215,48 +215,64 @@ class _UserRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final id = user.id;
     final created = user.createdAt;
-    return ListTile(
-      key: Key('billing.users.$id'),
-      contentPadding: EdgeInsets.zero,
-      isThreeLine: true,
-      title: Text(_nameOf(user), key: Key('billing.users.$id.name')),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(user.email, key: Key('billing.users.$id.email')),
-          if (created != null)
-            Text(
-              'Created ${DateFormat.yMMMd(tag).format(created.toLocal())}',
-              key: Key('billing.users.$id.created'),
+    // On a phone the buttons go under the text, at the row's end, so the
+    // text keeps the row's width; wider, they sit beside it. One tree at
+    // every width, so nothing is lost as the window changes, and the text
+    // is read before the buttons either way.
+    final compact = context.bifrostWindowClass == BifrostWindowClass.compact;
+    return Flex(
+      direction: compact ? Axis.vertical : Axis.horizontal,
+      crossAxisAlignment: compact
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.center,
+      children: [
+        Flexible(
+          flex: compact ? 0 : 1,
+          child: ListTile(
+            key: Key('billing.users.$id'),
+            contentPadding: EdgeInsets.zero,
+            isThreeLine: true,
+            title: Text(_nameOf(user), key: Key('billing.users.$id.name')),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(user.email, key: Key('billing.users.$id.email')),
+                if (created != null)
+                  Text(
+                    'Created ${DateFormat.yMMMd(tag).format(created.toLocal())}',
+                    key: Key('billing.users.$id.created'),
+                  ),
+                Text(
+                  _subscriptionText(user, tag),
+                  key: Key('billing.users.$id.subscription'),
+                ),
+              ],
             ),
-          Text(
-            _subscriptionText(user, tag),
-            key: Key('billing.users.$id.subscription'),
           ),
-        ],
-      ),
-      trailing: Wrap(
-        spacing: BifrostSpace.s8,
-        children: [
-          OutlinedButton(
-            key: Key('billing.users.$id.grant'),
-            onPressed: onGrant,
-            child: const Text('Grant'),
-          ),
-          // An ended grant has nothing left to remove (the API refuses it).
-          if (user.subscription
-              case UserSubscription(
-                source: SubscriptionSource.grant,
-                :final state,
-              )
-              when state != SubscriptionStateKind.ended)
-            TextButton(
-              key: Key('billing.users.$id.remove'),
-              onPressed: onRemove,
-              child: const Text('Remove grant'),
+        ),
+        Wrap(
+          spacing: BifrostSpace.s8,
+          children: [
+            OutlinedButton(
+              key: Key('billing.users.$id.grant'),
+              onPressed: onGrant,
+              child: const Text('Grant'),
             ),
-        ],
-      ),
+            // An ended grant has nothing left to remove (the API refuses it).
+            if (user.subscription
+                case UserSubscription(
+                  source: SubscriptionSource.grant,
+                  :final state,
+                )
+                when state != SubscriptionStateKind.ended)
+              TextButton(
+                key: Key('billing.users.$id.remove'),
+                onPressed: onRemove,
+                child: const Text('Remove grant'),
+              ),
+          ],
+        ),
+      ],
     );
   }
 }

@@ -320,14 +320,16 @@ class _Links extends ConsumerWidget {
       );
     }
 
-    Widget link(String name, String label, String page) => TextButton(
+    Widget link(String name, String label, String page) => BifrostLinkButton(
       key: Key('billing.plans.link.$name'),
       onPressed: () => open(page),
-      child: Text(label),
+      label: Text(label),
     );
 
-    // On the keyline, under the plans.
+    // On the keyline, under the plans: links whose text starts on it.
     return Wrap(
+      spacing: BifrostSpace.s16,
+      runSpacing: BifrostSpace.s8,
       children: [
         link('features', 'Features', PublicPages.features),
         link('plans', 'Prices', PublicPages.plans),

@@ -218,7 +218,7 @@ class _Outcomes extends StatelessWidget {
             _Count(
               label: 'imported',
               value: job.imported,
-              colour: colors.success,
+              colour: job.imported > 0 ? colors.success : muted,
             ),
             _Count(
               label: 'skipped as duplicates',

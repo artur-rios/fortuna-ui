@@ -305,6 +305,22 @@ void main() {
       expect(tester.getRect(card).width, BifrostSizes.formMax);
     });
 
+    testWidgets('Given a desktop window '
+        'When the legal links are shown under the plans '
+        "Then they are links whose first label starts on the page's keyline", (
+      tester,
+    ) async {
+      await _pump(tester);
+
+      final features = find.byKey(const Key('billing.plans.link.features'));
+      expect(tester.widget(features), isA<BifrostLinkButton>());
+      final label = find.descendant(
+        of: features,
+        matching: find.text('Features'),
+      );
+      expect(tester.getTopLeft(label).dx, pageInsetAt(tester, label));
+    });
+
     testWidgets('GivenUnreachable_WhenShown_ThenReasonAndTryAgain (AF-03)', (
       tester,
     ) async {

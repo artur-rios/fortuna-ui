@@ -23,6 +23,7 @@ import 'package:fortuna_ui/features/privacy/ui/privacy_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../support/copy_instance.dart';
+import '../../support/look_expectations.dart';
 import '../local_copy/support/fake_sync_timers.dart';
 import '../local_copy/support/replica_rig.dart';
 import 'consent_test.dart' show FakeConnections, FakeConsents;
@@ -504,6 +505,34 @@ void main() {
       final style = tester.widget<FilledButton>(confirm).style!;
       expect(style.backgroundColor!.resolve({}), colors.error);
       expect(style.foregroundColor!.resolve({}), colors.onError);
+    });
+
+    testWidgets('Given a wide window '
+        'When erasure is begun '
+        "Then the confirmation's field and buttons, and the export's button, "
+        "are at most a form's width on the keyline", (tester) async {
+      await pumpPrivacy(tester, erasure: FakeErasure());
+
+      final request = find.byKey(const Key('export.request'));
+      final inset = pageInsetAt(tester, request);
+      expect(tester.getRect(request).left, inset);
+      expect(tester.getRect(request).width, BifrostSizes.formMax);
+
+      final begin = find.byKey(const Key('erasure.begin'));
+      expect(tester.getRect(begin).width, BifrostSizes.formMax);
+
+      await tester.tap(begin);
+      await tester.pumpAndSettle();
+
+      for (final key in [
+        'erasure.confirmation',
+        'erasure.confirm',
+        'erasure.cancel',
+      ]) {
+        final rect = tester.getRect(find.byKey(Key(key)));
+        expect(rect.left, inset, reason: key);
+        expect(rect.width, BifrostSizes.formMax, reason: key);
+      }
     });
 
     testWidgets('Given erasure is begun '

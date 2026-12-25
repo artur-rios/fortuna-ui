@@ -404,6 +404,40 @@ void main() {
       expect(tester.getTopLeft(name).dx, pageInsetAt(tester, name));
     });
 
+    testWidgets('Given a row with both its buttons on a phone '
+        'When the users are listed '
+        'Then the buttons go under the text at the row\'s end, the text '
+        'keeps the row\'s width, and a wider window puts them back beside it '
+        'in the same widgets', (tester) async {
+      await _pump(tester, held: [_bo]);
+      final grant = find.byKey(const Key('billing.users.u2.grant'));
+      final remove = find.byKey(const Key('billing.users.u2.remove'));
+      final email = find.byKey(const Key('billing.users.u2.email'));
+      final wide = tester.element(grant);
+      // Beside the text on a wide window.
+      expect(
+        tester.getTopLeft(grant).dy,
+        lessThan(tester.getBottomLeft(email).dy),
+      );
+
+      // A phone's window class; 420 wide, because the test's square glyphs
+      // overflow the pager's own row at 360.
+      tester.view.physicalSize = const Size(420, 3000);
+      await tester.pumpAndSettle();
+
+      expect(tester.element(grant), same(wide), reason: 'one tree');
+      final subscription = find.byKey(
+        const Key('billing.users.u2.subscription'),
+      );
+      expect(
+        tester.getTopLeft(grant).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(subscription).dy),
+      );
+      expect(tester.getTopRight(remove).dx, 420 - pageInsetAt(tester, remove));
+      final name = find.byKey(const Key('billing.users.u2.name'));
+      expect(tester.getSize(name).width, greaterThan(200));
+    });
+
     testWidgets('Given no users on the page '
         'When the screen says so '
         "Then it is Bifrost's empty state", (tester) async {

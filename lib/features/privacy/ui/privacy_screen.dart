@@ -261,6 +261,16 @@ class _PersonalExport extends ConsumerWidget {
     final controller = ref.read(personalExportControllerProvider.notifier);
     final theme = Theme.of(context);
 
+    // Controls at most a form's width, on the keyline; the reading text
+    // around them keeps the page's reading width.
+    Widget formWide(Widget child) => Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: BifrostSizes.formMax),
+        child: SizedBox(width: double.infinity, child: child),
+      ),
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -280,7 +290,7 @@ class _PersonalExport extends ConsumerWidget {
         ),
         const SizedBox(height: BifrostSpace.s16),
 
-        switch (state) {
+        formWide(switch (state) {
           PersonalExportIdle() => FilledButton(
             key: const Key('export.request'),
             onPressed: () => unawaited(controller.request()),
@@ -378,7 +388,7 @@ class _PersonalExport extends ConsumerWidget {
             message: 'Saved to $where ($sizeBytes bytes).',
             isError: false,
           ),
-        },
+        }),
       ],
     );
   }
@@ -408,6 +418,16 @@ class _ErasureState extends ConsumerState<_Erasure> {
     final controller = ref.read(erasureControllerProvider.notifier);
     final theme = Theme.of(context);
 
+    // Controls at most a form's width, on the keyline; the reading text
+    // around them keeps the page's reading width.
+    Widget formWide(Widget child) => Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: BifrostSizes.formMax),
+        child: SizedBox(width: double.infinity, child: child),
+      ),
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -433,10 +453,12 @@ class _ErasureState extends ConsumerState<_Erasure> {
                 'undone.',
               ),
               const SizedBox(height: BifrostSpace.s12),
-              OutlinedButton(
-                key: const Key('erasure.begin'),
-                onPressed: () => unawaited(controller.begin()),
-                child: const Text('Erase my account'),
+              formWide(
+                OutlinedButton(
+                  key: const Key('erasure.begin'),
+                  onPressed: () => unawaited(controller.begin()),
+                  child: const Text('Erase my account'),
+                ),
               ),
             ],
           ),
@@ -485,30 +507,36 @@ class _ErasureState extends ConsumerState<_Erasure> {
                 style: theme.textTheme.bodyMedium,
               ),
               const SizedBox(height: BifrostSpace.s8),
-              TextField(
-                key: const Key('erasure.confirmation'),
-                controller: _typed,
-                autocorrect: false,
-                decoration: const InputDecoration(),
-                onChanged: (_) => setState(() {}),
+              formWide(
+                TextField(
+                  key: const Key('erasure.confirmation'),
+                  controller: _typed,
+                  autocorrect: false,
+                  decoration: const InputDecoration(),
+                  onChanged: (_) => setState(() {}),
+                ),
               ),
               const SizedBox(height: BifrostSpace.s12),
-              FilledButton(
-                key: const Key('erasure.confirm'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: BifrostColors.of(context).error,
-                  foregroundColor: BifrostColors.of(context).onError,
+              formWide(
+                FilledButton(
+                  key: const Key('erasure.confirm'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: BifrostColors.of(context).error,
+                    foregroundColor: BifrostColors.of(context).onError,
+                  ),
+                  onPressed: ErasureController.isConfirmed(_typed.text)
+                      ? () => unawaited(controller.erase(_typed.text))
+                      : null,
+                  child: const Text('Erase everything, permanently'),
                 ),
-                onPressed: ErasureController.isConfirmed(_typed.text)
-                    ? () => unawaited(controller.erase(_typed.text))
-                    : null,
-                child: const Text('Erase everything, permanently'),
               ),
               const SizedBox(height: BifrostSpace.s8),
-              TextButton(
-                key: const Key('erasure.cancel'),
-                onPressed: controller.cancel,
-                child: const Text('Keep my account'),
+              formWide(
+                TextButton(
+                  key: const Key('erasure.cancel'),
+                  onPressed: controller.cancel,
+                  child: const Text('Keep my account'),
+                ),
               ),
             ],
           ),
@@ -536,10 +564,12 @@ class _ErasureState extends ConsumerState<_Erasure> {
                   '${report.revokedConnections == 1 ? '' : 's'} revoked',
                 ),
               const SizedBox(height: BifrostSpace.s16),
-              FilledButton(
-                key: const Key('erasure.finish'),
-                onPressed: () => unawaited(controller.finish()),
-                child: const Text('Close'),
+              formWide(
+                FilledButton(
+                  key: const Key('erasure.finish'),
+                  onPressed: () => unawaited(controller.finish()),
+                  child: const Text('Close'),
+                ),
               ),
             ],
           ),
