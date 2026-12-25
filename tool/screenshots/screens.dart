@@ -332,6 +332,24 @@ final List<Screen> extraScreens = <Screen>[
     ],
     expects: const <String>['Last archive saved: Dec 1, 2026.', r'R$51,203.84'],
   ),
+  // A subscription that ended: the gate stands in for the owner's screens,
+  // in the entry screens' frame.
+  const Screen(
+    'subscription-gate',
+    at: '/',
+    repositories: subscriptionEnded,
+    expects: <String>['Everything else in Fortuna is free on this device.'],
+  ),
+  // From the billing settings of that subscription, taking the data down: a
+  // data-move screen, in the same frame.
+  Screen(
+    'data-move',
+    at: '/settings/billing',
+    repositories: subscriptionEnded,
+    act: (tester) =>
+        _tap(tester, find.byKey(const Key('billing.settings.takeData'))),
+    expects: const <String>['Take your data into this device'],
+  ),
   // The sign-in after a refused attempt: its notice.
   Screen(
     'sign-in-refused',

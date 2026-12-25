@@ -166,6 +166,7 @@ Future<void> pumpFixtureApp(
 List<Override> fixtureRepositories({
   AccountRepository? accounts,
   AuditRepository? audit,
+  BillingRepository? billing,
 }) => <Override>[
   accountRepositoryProvider.overrideWithValue(accounts ?? _Accounts()),
   creditCardRepositoryProvider.overrideWithValue(_CreditCards()),
@@ -191,7 +192,7 @@ List<Override> fixtureRepositories({
   healthRepositoryProvider.overrideWithValue(_Health()),
   registrationRepositoryProvider.overrideWithValue(_Registration()),
   twoFactorRepositoryProvider.overrideWithValue(_TwoFactor()),
-  billingRepositoryProvider.overrideWithValue(_Billing()),
+  billingRepositoryProvider.overrideWithValue(billing ?? _Billing()),
   plansRepositoryProvider.overrideWithValue(_Billing()),
   offerProvider.overrideWith((ref) async => _offer),
 ];
@@ -202,6 +203,11 @@ List<Override> auditUnreadable() =>
 
 /// The fixtures, with no accounts yet.
 List<Override> noAccounts() => fixtureRepositories(accounts: _NoAccounts());
+
+/// The fixtures, with a subscription that has ended while the server still
+/// holds the account's data.
+List<Override> subscriptionEnded() =>
+    fixtureRepositories(billing: _EndedBilling());
 
 /// Answers whatever a fake does not by listing it in [unansweredCalls] and
 /// failing it, so a screen that asks for more than the fixtures hold is
@@ -1572,6 +1578,26 @@ class _Billing with _Unanswered implements BillingRepository {
       pageNumber: 1,
       totalItems: _users.length,
       totalPages: 1,
+    ),
+  );
+}
+
+/// A subscription that ended on Dec 10, 2026, its data deleted 30 days on.
+class _EndedBilling extends _Billing {
+  @override
+  Future<Result<SubscriptionStatus>> subscription() async => Success(
+    SubscriptionStatus(
+      admitsServer: false,
+      holdsData: true,
+      cancelsAtPeriodEnd: false,
+      connections: 2,
+      attachmentBytes: 1288490189,
+      plan: PlanId.syncOpenFinance,
+      period: BillingPeriod.monthly,
+      source: SubscriptionSource.paid,
+      state: SubscriptionStateKind.ended,
+      currentPeriodEndsAt: DateTime(2026, 12, 10, 12),
+      dataDeletesAt: DateTime(2027, 1, 9, 12),
     ),
   );
 }
