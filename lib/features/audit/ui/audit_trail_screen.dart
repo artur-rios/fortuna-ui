@@ -1,6 +1,8 @@
 /// The audit trail (UC-41).
 library;
 
+import 'dart:math' as math;
+
 import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -49,6 +51,7 @@ class AuditTrailScreen extends ConsumerWidget {
         _ => null,
       },
       body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const _Filters(),
           const Divider(height: 1),
@@ -63,8 +66,13 @@ class AuditTrailScreen extends ConsumerWidget {
               ),
               data: (page) => page.isEmpty
                   ? const _Empty()
+                  // The keyline: the list on the page's inset and its rows
+                  // none of their own, so each starts under the title.
                   : ListView.separated(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: context.bifrostPageInset,
+                        vertical: BifrostSpace.s8,
+                      ),
                       itemCount: page.items.length,
                       separatorBuilder: (context, index) =>
                           const Divider(height: 1),
@@ -79,6 +87,9 @@ class AuditTrailScreen extends ConsumerWidget {
     );
   }
 }
+
+/// A filter's widest: half a form's.
+const double _filterMax = BifrostSizes.formMax / 2;
 
 class _Filters extends ConsumerWidget {
   const _Filters();
@@ -97,49 +108,57 @@ class _Filters extends ConsumerWidget {
         horizontal: context.bifrostPageInset,
         vertical: BifrostSpace.s16,
       ),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          OutlinedButton.icon(
-            icon: const Icon(Icons.date_range, size: 18),
-            label: Text(
-              filter.from == null && filter.to == null
-                  ? 'Any period'
-                  : '${filter.from == null ? '…' : dates.format(filter.from!)}'
-                        ' – '
-                        '${filter.to == null ? '…' : dates.format(filter.to!)}',
+      // They wrap rather than overflow, and at a phone's width the period and
+      // the action share a row.
+      child: LayoutBuilder(
+        builder: (context, constraints) => Wrap(
+          spacing: BifrostSpace.s8,
+          runSpacing: BifrostSpace.s8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            OutlinedButton.icon(
+              icon: const Icon(Icons.date_range, size: 18),
+              label: Text(
+                filter.from == null && filter.to == null
+                    ? 'Any period'
+                    : '${filter.from == null ? '…' : dates.format(filter.from!)}'
+                          ' – '
+                          '${filter.to == null ? '…' : dates.format(filter.to!)}',
+              ),
+              onPressed: () async {
+                final range = await showDateRangePicker(
+                  context: context,
+                  firstDate: DateTime(2000),
+                  lastDate: ref.now(),
+                );
+                if (range == null) return;
+                controller.setPeriod(from: range.start, to: range.end);
+              },
             ),
-            onPressed: () async {
-              final range = await showDateRangePicker(
-                context: context,
-                firstDate: DateTime(2000),
-                lastDate: ref.now(),
-              );
-              if (range == null) return;
-              controller.setPeriod(from: range.start, to: range.end);
-            },
-          ),
-          DropdownMenu<String?>(
-            initialSelection: filter.operation,
-            label: const Text('Action'),
-            dropdownMenuEntries: const [
-              DropdownMenuEntry<String?>(value: null, label: 'Any action'),
-              DropdownMenuEntry<String?>(value: 'Create', label: 'Created'),
-              DropdownMenuEntry<String?>(value: 'Update', label: 'Updated'),
-              DropdownMenuEntry<String?>(value: 'Delete', label: 'Deleted'),
-              DropdownMenuEntry<String?>(value: 'Import', label: 'Imported'),
-              DropdownMenuEntry<String?>(value: 'Export', label: 'Exported'),
-            ],
-            onSelected: controller.setOperation,
-          ),
-          if (!filter.isEmpty)
-            TextButton(
-              onPressed: controller.clear,
-              child: const Text('Clear filters'),
+            DropdownMenu<String?>(
+              width: math.min(
+                _filterMax,
+                (constraints.maxWidth - BifrostSpace.s8) / 2,
+              ),
+              initialSelection: filter.operation,
+              label: const Text('Action'),
+              dropdownMenuEntries: const [
+                DropdownMenuEntry<String?>(value: null, label: 'Any action'),
+                DropdownMenuEntry<String?>(value: 'Create', label: 'Created'),
+                DropdownMenuEntry<String?>(value: 'Update', label: 'Updated'),
+                DropdownMenuEntry<String?>(value: 'Delete', label: 'Deleted'),
+                DropdownMenuEntry<String?>(value: 'Import', label: 'Imported'),
+                DropdownMenuEntry<String?>(value: 'Export', label: 'Exported'),
+              ],
+              onSelected: controller.setOperation,
             ),
-        ],
+            if (!filter.isEmpty)
+              TextButton(
+                onPressed: controller.clear,
+                child: const Text('Clear filters'),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -161,33 +180,50 @@ class _EntryTile extends ConsumerWidget {
         .add_Hm()
         .format(entry.occurredAt.toLocal());
 
+    final colors = BifrostColors.of(context);
+    // The result by the shape of its icon, in its tone's colour.
     final (icon, colour) = switch (entry.result) {
-      AuditResult.succeeded => (
-        Icons.check_circle_outline,
-        theme.colorScheme.primary,
-      ),
-      AuditResult.refused => (Icons.block_outlined, theme.colorScheme.error),
-      AuditResult.unknown => (Icons.help_outline, theme.colorScheme.outline),
+      AuditResult.succeeded => (Icons.check_circle_outline, colors.success),
+      AuditResult.refused => (Icons.block_outlined, colors.error),
+      AuditResult.unknown => (Icons.help_outline, colors.muted),
     };
 
     return ListTile(
-      leading: Icon(icon, color: colour, size: 20),
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(icon, color: colour, size: BifrostSpace.s20),
       title: Text('${entry.operation} · ${entry.entityType}'),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(when),
+          // The refusal's reason: the error's icon in its colour, the words
+          // in the text colour.
           if (entry.reason case final String reason)
-            Text(reason, style: TextStyle(color: theme.colorScheme.error)),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.error_outline,
+                  size: BifrostSpace.s16,
+                  color: colors.error,
+                ),
+                const SizedBox(width: BifrostSpace.s8),
+                Expanded(
+                  child: Text(reason, style: TextStyle(color: colors.text)),
+                ),
+              ],
+            ),
           // AF-04. The record may be long gone, so the identifier is shown as
           // a reference rather than as a link that would imply it can be
-          // opened. The entry still says exactly what it recorded.
+          // opened. The entry still says exactly what it recorded. The
+          // identifier is data, in the mono style.
           if (entry.entityId case final String id)
-            Text(
-              'Record $id',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.outline,
+            Text.rich(
+              TextSpan(
+                text: 'Record ',
+                children: [TextSpan(text: id, style: BifrostTextStyles.mono)],
               ),
+              style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
             ),
         ],
       ),
@@ -204,24 +240,35 @@ class _AppendOnlyNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = BifrostColors.of(context);
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(12),
-      color: theme.colorScheme.surfaceContainerHighest,
-      child: Row(
-        children: [
-          Icon(Icons.lock_outline, size: 18, color: theme.colorScheme.outline),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              'The audit trail is append-only. Entries cannot be changed or '
-              'removed, including by you — a trail that can be pruned is not '
-              'one.',
-              style: theme.textTheme.bodySmall,
+    // A band in the neutral tone across the page, its words on the page's
+    // inset: the icon and the words in the text colour, on the container.
+    return ColoredBox(
+      color: colors.container,
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: context.bifrostPageInset,
+          vertical: BifrostSpace.s12,
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.lock_outline,
+              size: BifrostSpace.s20,
+              color: colors.text,
             ),
-          ),
-        ],
+            const SizedBox(width: BifrostSpace.s12),
+            Expanded(
+              child: Text(
+                'The audit trail is append-only. Entries cannot be changed or '
+                'removed, including by you — a trail that can be pruned is '
+                'not one.',
+                style: theme.textTheme.bodySmall?.copyWith(color: colors.text),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

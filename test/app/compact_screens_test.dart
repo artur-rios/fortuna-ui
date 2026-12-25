@@ -13,7 +13,8 @@
 /// - draw every button, checkbox and dropdown it shows at least 48 px high
 ///   (the test runs on a touch platform, where Bifrost's controls are
 ///   `BifrostSizes.controlTouch` high), and let each be scrolled to and
-///   reached by a tap.
+///   reached by a tap (in a tab, scrolled up or down only: sideways would
+///   turn the tab).
 ///
 /// What it does not see, by design:
 ///
@@ -29,7 +30,10 @@
 ///   and runs the table's width; the heading's select-all is the one that
 ///   stays narrow (a finding, reported).
 ///
-/// A screen is added by adding its route to [_routes]: one line.
+/// A screen is added by adding its route to [_routes]: one line. Rows with no
+/// key of their own are named by a text in them (`rows:`), and a screen that
+/// never comes to rest (an import still running) is drawn for a fixed second
+/// (`settles: false`).
 library;
 
 import 'package:bifrost_ui/bifrost_ui.dart';
@@ -43,10 +47,26 @@ import '../support/app_fixtures.dart';
 /// A screen at its address, with the keys of the widgets that start on the
 /// page's keyline: its first row or card, its filters, its form.
 class _Route {
-  const _Route(this.at, {this.keyline = const <String>[]});
+  const _Route(
+    this.at, {
+    this.keyline = const <String>[],
+    this.rows = const <String>[],
+    this.settles = true,
+  });
 
   final String at;
   final List<String> keyline;
+
+  /// Texts whose row starts on the keyline, for rows with no key of their
+  /// own: the nearest list tile, card or button around the text (a tile
+  /// drawn in a card is the card's row). A list tile's row starts where its
+  /// leading widget does, or its title without one.
+  final List<String> rows;
+
+  /// Whether the screen comes to rest. One showing work in progress (an
+  /// import still running) animates for as long as it is shown, and is drawn
+  /// for a fixed second instead, as the harness does.
+  final bool settles;
 }
 
 const List<_Route> _routes = <_Route>[
@@ -67,6 +87,20 @@ const List<_Route> _routes = <_Route>[
   _Route('/credit-cards/c1/statements/s1', keyline: ['statement.charge.ch1']),
   _Route('/investments', keyline: ['investments.item.i1']),
   _Route('/investments/i1', keyline: ['investment.valuation']),
+  // Records and connections (categories, labels, ingestion, lifecycle,
+  // audit).
+  _Route('/categories', rows: ['Housing']),
+  _Route('/labels', rows: ['reimbursable']),
+  _Route('/imports', rows: ['112 rows read so far'], settles: false),
+  _Route('/imports/new', rows: ['Spreadsheet']),
+  _Route(
+    '/imports/job-6c21/records',
+    keyline: ['records.readOnlyNotice', 'records.item.1'],
+  ),
+  _Route('/connections', rows: [connectionName], settles: false),
+  _Route('/sources', keyline: ['sources.item.pluggy']),
+  _Route('/deleted', keyline: ['deleted.item.d1']),
+  _Route('/audit', rows: ['Any period', 'RecordTransaction · Transaction']),
 ];
 
 const Key _chartBars = Key('chart.bars');
@@ -109,15 +143,93 @@ List<String> _cut(WidgetTester tester) {
 /// The controls of every kind the screen shows: Material's buttons (filled,
 /// outlined, text, segmented and icon buttons are all `ButtonStyleButton`s),
 /// the icon button itself, the floating action button, the checkbox and the
-/// dropdown, bare or in a form field (whose `DropdownButton` it builds).
-final Finder _buttons = find.byWidgetPredicate(
-  (widget) =>
+/// dropdown, bare or in a form field (whose `DropdownButton` it builds), and
+/// the dropdown menu.
+///
+/// A dropdown menu's own arrow (an icon button) is left out: Material pads it
+/// 4 px inside the field's 48 px suffix box, so it is 40 high, and the whole
+/// field around it opens the menu. The field is measured instead (a finding,
+/// reported).
+final Finder _buttons = find.byElementPredicate((element) {
+  final widget = element.widget;
+  final isControl =
       widget is ButtonStyleButton ||
       widget is IconButton ||
       widget is FloatingActionButton ||
       widget is Checkbox ||
-      widget is DropdownButton,
-);
+      widget is DropdownButton ||
+      widget is DropdownMenu;
+  if (!isControl || widget is DropdownMenu) return isControl;
+  var inMenu = false;
+  element.visitAncestorElements((ancestor) {
+    inMenu = ancestor.widget is DropdownMenu;
+    return !inMenu;
+  });
+  return !inMenu;
+});
+
+/// Where the row around [text] starts: the leading widget of its list tile
+/// (or the tile's title, without one), else the left edge of the nearest card
+/// or button around it.
+double _rowStart(WidgetTester tester, String text) {
+  final found = find.text(text, findRichText: true);
+  expect(found, findsWidgets, reason: text);
+  Element? row;
+  found.evaluate().first.visitAncestorElements((ancestor) {
+    final widget = ancestor.widget;
+    if (widget is ListTile || widget is Card || widget is ButtonStyleButton) {
+      row = ancestor;
+      return false;
+    }
+    return true;
+  });
+  expect(row, isNotNull, reason: '$text is in no tile, card or button');
+  // A list tile drawn in a card: the card is the row.
+  if (row!.widget is ListTile) {
+    row!.visitAncestorElements((ancestor) {
+      if (ancestor.widget is Card) {
+        row = ancestor;
+        return false;
+      }
+      return true;
+    });
+  }
+  final widget = row!.widget;
+  if (widget is ListTile) {
+    final start = widget.leading ?? widget.title!;
+    return tester.getTopLeft(find.byWidget(start)).dx;
+  }
+  return tester.getTopLeft(find.byElementPredicate((e) => e == row)).dx;
+}
+
+/// Scrolls [control] into view. In a tab, only up and down: a tab view
+/// scrolled sideways turns to the next tab, taking the control with it, which
+/// is not how anyone reaches a control on the tab they are on.
+Future<void> _scrollTo(WidgetTester tester, Finder control) async {
+  if (find
+      .ancestor(of: control, matching: find.byType(TabBarView))
+      .evaluate()
+      .isEmpty) {
+    await tester.ensureVisible(control);
+    return;
+  }
+  final element = control.evaluate().single;
+  final scrollable = Scrollable.maybeOf(element, axis: Axis.vertical);
+  if (scrollable == null) return;
+  await scrollable.position.ensureVisible(element.renderObject!);
+}
+
+/// Lets the screen come to rest, or, for one that never does, draws it for
+/// a fixed second.
+Future<void> _settle(WidgetTester tester, _Route route) async {
+  if (route.settles) {
+    await tester.pumpAndSettle();
+  } else {
+    for (var frame = 0; frame < 10; frame++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+}
 
 String _describe(Element element) {
   final key = element.widget.key;
@@ -260,6 +372,7 @@ void main() {
               at: route.at,
               session: owner,
               size: window,
+              settles: route.settles,
             );
 
             final thrown = tester.takeException();
@@ -302,6 +415,13 @@ void main() {
                 reason: '$key starts where the title does',
               );
             }
+            for (final text in route.rows) {
+              expect(
+                _rowStart(tester, text),
+                moreOrLessEquals(title),
+                reason: 'the row of "$text" starts where the title does',
+              );
+            }
 
             // Every control: 48 high (a checkbox 48 wide as well), and
             // reachable.
@@ -326,8 +446,8 @@ void main() {
                   reason: '$what is too narrow',
                 );
               }
-              await tester.ensureVisible(button);
-              await tester.pumpAndSettle();
+              await _scrollTo(tester, button);
+              await _settle(tester, route);
               expect(
                 button.hitTestable(),
                 findsOneWidget,

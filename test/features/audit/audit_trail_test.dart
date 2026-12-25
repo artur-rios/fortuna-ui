@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +18,7 @@ import 'package:fortuna_ui/features/audit/ui/audit_trail_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../support/api_stub.dart' as api;
+import '../../support/look_expectations.dart';
 
 class FakeAudit implements AuditRepository {
   FakeAudit(this.next, {this.totalPages = 1});
@@ -461,6 +463,115 @@ void main() {
 
       expect(find.byIcon(Icons.block_outlined), findsOneWidget);
       expect(find.text('Live records still reference it.'), findsOneWidget);
+    });
+
+    testWidgets('Given a refused attempt '
+        'When its reason is shown '
+        'Then the error\'s icon is beside the words, in the text colour', (
+      tester,
+    ) async {
+      await pumpAudit(
+        tester,
+        () => Success([
+          entry(
+            at: DateTime(2026, 9, 1),
+            result: AuditResult.refused,
+            reason: 'Live records still reference it.',
+          ),
+        ]),
+      );
+
+      expectErrorLine(tester, find.text('Live records still reference it.'));
+    });
+
+    testWidgets('Given entries that succeeded, were refused and are unknown '
+        'When they are shown '
+        'Then each result\'s icon is in its tone\'s colour', (tester) async {
+      await pumpAudit(
+        tester,
+        () => Success([
+          entry(at: DateTime(2026, 9, 3)),
+          entry(at: DateTime(2026, 9, 2), result: AuditResult.refused),
+          entry(at: DateTime(2026, 9, 1), result: AuditResult.unknown),
+        ]),
+      );
+
+      final colors = BifrostColors.of(tester.element(find.byType(ListView)));
+      Color? colourOf(IconData icon) =>
+          tester.widget<Icon>(find.byIcon(icon)).color;
+      expect(colourOf(Icons.check_circle_outline), colors.success);
+      expect(colourOf(Icons.block_outlined), colors.error);
+      expect(colourOf(Icons.help_outline), colors.muted);
+    });
+
+    testWidgets('Given an entry about a record '
+        'When it is shown '
+        'Then the record\'s identifier is data, in the mono style', (
+      tester,
+    ) async {
+      await pumpAudit(
+        tester,
+        () => Success([entry(at: DateTime(2026, 9, 1), entityId: 'abc-123')]),
+      );
+
+      final line = tester.widget<Text>(find.text('Record abc-123'));
+      final id = (line.textSpan! as TextSpan).children!.single as TextSpan;
+      expect(id.text, 'abc-123');
+      expect(id.style?.fontFamily, BifrostTextStyles.mono.fontFamily);
+    });
+
+    testWidgets('Given the trail '
+        'When it is shown '
+        'Then its filters, its rows and its append-only band start on the '
+        'page\'s keyline, and the band is a neutral notice', (tester) async {
+      await pumpAudit(tester, () => Success([entry(at: DateTime(2026, 9, 1))]));
+
+      final inset = pageInsetAt(tester, find.byType(ListView));
+      final tile = find.byType(ListTile).first;
+      expect(tester.widget<ListTile>(tile).contentPadding, EdgeInsets.zero);
+      expect(tester.getTopLeft(tile).dx, inset);
+      expect(
+        tester.getTopLeft(find.widgetWithText(OutlinedButton, 'Any period')).dx,
+        inset,
+      );
+      final band = find.textContaining('append-only');
+      expect(tester.getTopLeft(find.byIcon(Icons.lock_outline)).dx, inset);
+      expectInTextColour(tester, band);
+      expect(
+        tester
+            .widget<ColoredBox>(
+              find.ancestor(of: band, matching: find.byType(ColoredBox)).first,
+            )
+            .color,
+        BifrostColors.of(tester.element(band)).container,
+      );
+    });
+
+    testWidgets('Given a phone\'s width '
+        'When the filters are shown '
+        'Then the action takes at most half the row, and the filters wrap '
+        'inside the window rather than overflowing', (tester) async {
+      await pumpAudit(tester, () => Success([entry(at: DateTime(2026, 9, 1))]));
+      // 400 wide: at 360 the test's square glyphs overflow the page bar,
+      // which the app's own typeface does not (the compact screens test
+      // measures 360 with it, and there the two share a row).
+      tester.view.physicalSize = const Size(400, 800);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final inset = pageInsetAt(tester, find.byType(ListView));
+      final period = tester.getRect(
+        find.widgetWithText(OutlinedButton, 'Any period'),
+      );
+      final action = tester.getRect(find.byType(DropdownMenu<String?>));
+      expect(
+        action.width,
+        lessThanOrEqualTo((400 - 2 * inset - BifrostSpace.s8) / 2),
+      );
+      for (final filter in [period, action]) {
+        expect(filter.left, greaterThanOrEqualTo(inset));
+        expect(filter.right, lessThanOrEqualTo(400 - inset));
+      }
     });
 
     testWidgets('Given an entry about a record since removed '
