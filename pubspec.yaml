@@ -34,6 +34,14 @@ dependencies:
   # in favour of this package, and flutter_localizations'
   # GlobalMaterialLocalizations in favour of the one it exports.
   material_ui: ^1.11.0
+  # The design system of the platform's apps: the theme, its fonts and the
+  # shared widgets. From its public mirror, which CI fetches without a
+  # credential (Bifrost's docs/adopting.md).
+  bifrost_ui:
+    git:
+      url: https://github.com/artur-rios/bifrost.git
+      path: packages/bifrost_ui
+      ref: b84981d3529b696f0cb64b0244bca9eeecf0291b # 0.2.0 once it is tagged
   # Flutter 3.50 deprecates flutter_localizations'
   # GlobalCupertinoLocalizations in favour of the one this package exports.
   cupertino_ui: ^1.1.6
