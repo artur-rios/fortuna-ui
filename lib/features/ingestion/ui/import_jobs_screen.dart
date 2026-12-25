@@ -188,13 +188,15 @@ class _Outcomes extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // A count with nothing to flag reads in the secondary text colour.
+    final muted = BifrostColors.of(context).muted;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Wrap(
-          spacing: 16,
-          runSpacing: 8,
+          spacing: BifrostSpace.s16,
+          runSpacing: BifrostSpace.s8,
           children: [
             _Count(
               label: 'imported',
@@ -204,19 +206,17 @@ class _Outcomes extends StatelessWidget {
             _Count(
               label: 'skipped as duplicates',
               value: job.duplicates,
-              colour: theme.colorScheme.outline,
+              colour: muted,
             ),
             _Count(
               label: 'rejected',
               value: job.rejected,
-              colour: job.rejected > 0
-                  ? theme.colorScheme.error
-                  : theme.colorScheme.outline,
+              colour: job.rejected > 0 ? theme.colorScheme.error : muted,
             ),
           ],
         ),
         if (job.isPartial) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: BifrostSpace.s8),
           Text(
             'Some rows landed and some did not. The rows that failed did not '
             'stop the others.',
@@ -261,28 +261,19 @@ class _StateChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-
-    final (icon, label, colour) = switch (state) {
-      JobState.pending => (Icons.schedule, 'Queued', scheme.outline),
-      JobState.running => (Icons.sync, 'Running', scheme.primary),
+    final (icon, label, tone) = switch (state) {
+      JobState.pending => (Icons.schedule, 'Queued', BifrostTone.neutral),
+      JobState.running => (Icons.sync, 'Running', BifrostTone.info),
       JobState.completed => (
         Icons.check_circle_outline,
         'Finished',
-        scheme.primary,
+        BifrostTone.success,
       ),
-      JobState.failed => (Icons.error_outline, 'Failed', scheme.error),
-      JobState.unknown => (Icons.help_outline, 'Unknown', scheme.outline),
+      JobState.failed => (Icons.error_outline, 'Failed', BifrostTone.error),
+      JobState.unknown => (Icons.help_outline, 'Unknown', BifrostTone.neutral),
     };
 
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 18, color: colour),
-        const SizedBox(width: 6),
-        Text(label, style: TextStyle(color: colour)),
-      ],
-    );
+    return BifrostStatusPill(label: label, tone: tone, icon: icon);
   }
 }
 
@@ -290,30 +281,12 @@ class _Empty extends StatelessWidget {
   const _Empty();
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 380),
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.inbox_outlined, size: 40),
-            const SizedBox(height: 16),
-            Text(
-              'No imports yet',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Imports and bank synchronizations appear here while they run, '
-              'and stay afterwards so you can see what they did.',
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
-    ),
+  Widget build(BuildContext context) => const BifrostEmptyState(
+    icon: Icons.inbox_outlined,
+    title: 'No imports yet',
+    message:
+        'Imports and bank synchronizations appear here while they run, '
+        'and stay afterwards so you can see what they did.',
   );
 }
 
@@ -324,19 +297,6 @@ class _Failed extends StatelessWidget {
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.cloud_off_outlined, size: 40),
-          const SizedBox(height: 16),
-          Text(message, textAlign: TextAlign.center),
-          const SizedBox(height: 24),
-          FilledButton(onPressed: onRetry, child: const Text('Retry')),
-        ],
-      ),
-    ),
-  );
+  Widget build(BuildContext context) =>
+      BifrostErrorState(title: message, onRetry: onRetry, retryLabel: 'Retry');
 }

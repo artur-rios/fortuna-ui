@@ -11,6 +11,7 @@
 /// request that failed says so itself.
 library;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -116,23 +117,29 @@ class _Banner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final colors = BifrostColors.of(context);
     final openElsewhere = kind == CoreUnavailableKind.openElsewhere;
 
     return Material(
-      color: scheme.errorContainer,
+      // The error's tint, with its icon and words in its colour.
+      color: colors.tint(colors.error),
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+          padding: EdgeInsets.fromLTRB(
+            context.bifrostPageInset,
+            BifrostSpace.s12,
+            BifrostSpace.s8,
+            BifrostSpace.s12,
+          ),
           child: Row(
             children: [
               Icon(
                 openElsewhere ? Icons.tab_outlined : Icons.storage_outlined,
-                size: 20,
-                color: scheme.onErrorContainer,
+                size: BifrostSpace.s20,
+                color: colors.error,
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: BifrostSpace.s12),
               Expanded(
                 // Its own node, announced when it appears, so assistive
                 // technology hears what every screen below now depends on.
@@ -146,11 +153,11 @@ class _Banner extends StatelessWidget {
                           ? 'core.openElsewhere'
                           : 'core.storageUnavailable',
                     ),
-                    style: TextStyle(color: scheme.onErrorContainer),
+                    style: TextStyle(color: colors.error),
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: BifrostSpace.s8),
               TextButton(
                 onPressed: openElsewhere ? onTryAgain : onUseServer,
                 child: Text(

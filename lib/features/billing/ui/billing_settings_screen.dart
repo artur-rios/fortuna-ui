@@ -408,14 +408,47 @@ class _Banner extends StatelessWidget {
   final Color? color;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 16),
-    child: Text(
-      text,
-      key: Key(keyName),
-      style: TextStyle(color: color),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final colors = BifrostColors.of(context);
+    // Given a colour, it is the refusal (the error's); without one, a result
+    // in the text colour on the container tone. The icon says which as well.
+    final error = color != null;
+    final colour = color ?? colors.text;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: BifrostSpace.s16),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: error ? colors.tint(colour) : colors.container,
+          borderRadius: BorderRadius.circular(BifrostRadius.card),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: BifrostSpace.s16,
+            vertical: BifrostSpace.s12,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                error ? Icons.error_outline : Icons.info_outline,
+                size: BifrostSpace.s20,
+                color: colour,
+              ),
+              const SizedBox(width: BifrostSpace.s12),
+              Expanded(
+                child: Text(
+                  text,
+                  key: Key(keyName),
+                  style: TextStyle(color: colour),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 Widget _fact(String keyName, String label, String value) => Padding(

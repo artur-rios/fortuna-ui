@@ -278,43 +278,16 @@ class _OutcomeChip extends StatelessWidget {
   final int index;
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-
-    // Not colour alone (NFR-17): each outcome is named as well as tinted.
-    final (background, foreground) = switch (outcome) {
-      RecordOutcome.imported => (
-        scheme.primaryContainer,
-        scheme.onPrimaryContainer,
-      ),
-      RecordOutcome.duplicate => (
-        scheme.secondaryContainer,
-        scheme.onSecondaryContainer,
-      ),
-      RecordOutcome.rejected => (
-        scheme.errorContainer,
-        scheme.onErrorContainer,
-      ),
-      RecordOutcome.unknown => (
-        scheme.surfaceContainerHighest,
-        scheme.onSurface,
-      ),
-    };
-
-    return Container(
-      key: Key('records.outcome.$index'),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Text(
-        outcome.label,
-        style: Theme.of(context).textTheme.labelSmall
-            ?.copyWith(color: foreground),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => BifrostStatusPill(
+    key: Key('records.outcome.$index'),
+    label: outcome.label,
+    // Not colour alone (NFR-17): each outcome is named, with its tone's icon.
+    tone: switch (outcome) {
+      RecordOutcome.imported => BifrostTone.success,
+      RecordOutcome.duplicate || RecordOutcome.unknown => BifrostTone.neutral,
+      RecordOutcome.rejected => BifrostTone.error,
+    },
+  );
 }
 
 class _Pagination extends StatelessWidget {

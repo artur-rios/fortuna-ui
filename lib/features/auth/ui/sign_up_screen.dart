@@ -553,8 +553,12 @@ class _OrDivider extends StatelessWidget {
     children: [
       const Expanded(child: Divider()),
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Text('or', style: Theme.of(context).textTheme.bodySmall),
+        padding: const EdgeInsets.symmetric(horizontal: BifrostSpace.s12),
+        child: Text(
+          'or',
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: BifrostColors.of(context).muted),
+        ),
       ),
       const Expanded(child: Divider()),
     ],

@@ -9,6 +9,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -209,25 +210,13 @@ class _EmptyLevel extends StatelessWidget {
   const _EmptyLevel();
 
   @override
-  Widget build(BuildContext context) => Center(
-    key: const Key('drill.empty'),
-    child: Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.search_off_outlined, size: 40),
-          const SizedBox(height: 16),
-          Text('Nothing here', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          const Text(
-            'There is no breakdown behind this one. Step back to where you '
-            'came from.',
-            textAlign: TextAlign.center,
-          ),
-        ],
-      ),
-    ),
+  Widget build(BuildContext context) => const BifrostEmptyState(
+    key: Key('drill.empty'),
+    icon: Icons.search_off_outlined,
+    title: 'Nothing here',
+    message:
+        'There is no breakdown behind this one. Step back to where you '
+        'came from.',
   );
 }
 

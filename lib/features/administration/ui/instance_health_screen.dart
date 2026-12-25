@@ -143,45 +143,36 @@ class _StatusChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-
-    final (icon, label, colour) = switch (status) {
+    final (icon, label, tone) = switch (status) {
       HealthStatus.healthy => (
         Icons.check_circle_outline,
         'Healthy',
-        scheme.primary,
+        BifrostTone.success,
       ),
       HealthStatus.degraded => (
         Icons.warning_amber_outlined,
         'Degraded',
-        scheme.tertiary,
+        BifrostTone.warning,
       ),
       HealthStatus.unhealthy => (
         Icons.error_outline,
         'Unhealthy',
-        scheme.error,
+        BifrostTone.error,
       ),
       // AF-02: not configured is its own thing, not a failure.
       HealthStatus.notConfigured => (
         Icons.remove_circle_outline,
         'Not configured',
-        scheme.outline,
+        BifrostTone.neutral,
       ),
       // Shown as the API named it, rather than mapped onto something
       // reassuring that it might not be.
-      HealthStatus.unknown => (Icons.help_outline, raw, scheme.outline),
+      HealthStatus.unknown => (Icons.help_outline, raw, BifrostTone.neutral),
     };
 
     return Tooltip(
       message: label,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 18, color: colour),
-          const SizedBox(width: 6),
-          Text(label, style: TextStyle(color: colour)),
-        ],
-      ),
+      child: BifrostStatusPill(label: label, tone: tone, icon: icon),
     );
   }
 }
@@ -195,28 +186,10 @@ class _Failed extends StatelessWidget {
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 420),
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.cloud_off_outlined, size: 40),
-            const SizedBox(height: 16),
-            Text(
-              'The instance health could not be read',
-              style: Theme.of(context).textTheme.titleMedium,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            Text(message, textAlign: TextAlign.center),
-            const SizedBox(height: 24),
-            FilledButton(onPressed: onRetry, child: const Text('Retry')),
-          ],
-        ),
-      ),
-    ),
+  Widget build(BuildContext context) => BifrostErrorState(
+    title: 'The instance health could not be read',
+    message: message,
+    onRetry: onRetry,
+    retryLabel: 'Retry',
   );
 }

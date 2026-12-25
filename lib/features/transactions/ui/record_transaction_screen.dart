@@ -464,25 +464,26 @@ class _Confirmation extends StatelessWidget {
 
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(32),
+        padding: const EdgeInsets.all(BifrostSpace.s32),
         child: Column(
           key: const Key('recordTransaction.confirmation'),
           mainAxisSize: MainAxisSize.min,
           children: [
+            // Recorded is a success, said in words beneath it as well.
             Icon(
               Icons.check_circle_outline,
               size: 48,
-              color: theme.colorScheme.primary,
+              color: BifrostColors.of(context).success,
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: BifrostSpace.s16),
             Text('Recorded', style: theme.textTheme.titleLarge),
-            const SizedBox(height: 16),
+            const SizedBox(height: BifrostSpace.s16),
             MoneyText(
               transaction.amount,
               key: const Key('recordTransaction.recordedAmount'),
               style: theme.textTheme.headlineSmall,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: BifrostSpace.s8),
             Text(
               [
                 transaction.direction.label,
@@ -491,13 +492,13 @@ class _Confirmation extends StatelessWidget {
                   name,
               ].join(' · '),
             ),
-            const SizedBox(height: 32),
+            const SizedBox(height: BifrostSpace.s32),
             FilledButton(
               key: const Key('recordTransaction.another'),
               onPressed: onAnother,
               child: const Text('Record another'),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: BifrostSpace.s8),
             TextButton(
               key: const Key('recordTransaction.done'),
               onPressed: () => context.go(Routes.home),

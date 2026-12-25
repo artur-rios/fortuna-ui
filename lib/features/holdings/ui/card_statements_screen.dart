@@ -183,37 +183,14 @@ class _StatusChip extends StatelessWidget {
   final String statementId;
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-
-    // Not colour alone (NFR-17): the state is named as well as tinted.
-    final (background, foreground) = switch (status) {
-      StatementStatus.open => (
-        scheme.surfaceContainerHighest,
-        scheme.onSurface,
-      ),
-      StatementStatus.closed => (
-        scheme.secondaryContainer,
-        scheme.onSecondaryContainer,
-      ),
-      StatementStatus.settled => (
-        scheme.primaryContainer,
-        scheme.onPrimaryContainer,
-      ),
-    };
-
-    return Container(
-      key: Key('statements.status.$statementId'),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Text(
-        status.label,
-        style: Theme.of(context).textTheme.labelSmall
-            ?.copyWith(color: foreground),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => BifrostStatusPill(
+    key: Key('statements.status.$statementId'),
+    label: status.label,
+    // Not colour alone (NFR-17): the pill names the state and carries its
+    // tone's icon. Only a settled cycle has a meaning of its own to show.
+    tone: switch (status) {
+      StatementStatus.open || StatementStatus.closed => BifrostTone.neutral,
+      StatementStatus.settled => BifrostTone.success,
+    },
+  );
 }

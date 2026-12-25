@@ -8,6 +8,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -542,14 +543,14 @@ class _Outcome extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       _Notice(text: text),
-      const SizedBox(height: 24),
+      const SizedBox(height: BifrostSpace.s24),
       if (onLocalMode != null) ...[
         FilledButton(
           key: const Key('billing.move.backToLocal'),
           onPressed: onLocalMode,
           child: const Text('Go to local mode'),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: BifrostSpace.s8),
       ],
       OutlinedButton(
         key: const Key('billing.move.continue'),
@@ -748,17 +749,9 @@ class _Progress extends StatelessWidget {
   final DataMoveStep step;
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) => BifrostLoadingState(
     key: const Key('billing.move.progress'),
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      const CircularProgressIndicator(),
-      const SizedBox(height: 16),
-      Semantics(
-        liveRegion: true,
-        child: Text(step.label, textAlign: TextAlign.center),
-      ),
-    ],
+    label: step.label,
   );
 }
 
@@ -842,9 +835,9 @@ class _Failed extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _Notice(text: state.reason),
-        const SizedBox(height: 8),
+        const SizedBox(height: BifrostSpace.s8),
         Text(where, key: const Key('billing.move.failedWhere')),
-        const SizedBox(height: 24),
+        const SizedBox(height: BifrostSpace.s24),
         if (recheck)
           FilledButton(
             key: const Key('billing.move.recheck'),
@@ -858,7 +851,7 @@ class _Failed extends ConsumerWidget {
             child: const Text('Try again'),
           ),
         if (kind == DataMoveKind.moveUp || kind == DataMoveKind.join) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: BifrostSpace.s8),
           OutlinedButton(
             key: const Key('billing.move.backToLocal'),
             onPressed: () => unawaited(controller.goBackToLocalMode()),
@@ -882,16 +875,37 @@ class _Notice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.all(12),
+    final colors = BifrostColors.of(context);
+
+    // The error's icon and words in its colour, on its tint: never colour
+    // alone.
+    return DecoratedBox(
       decoration: BoxDecoration(
-        color: scheme.errorContainer,
-        borderRadius: BorderRadius.circular(8),
+        color: colors.tint(colors.error),
+        borderRadius: BorderRadius.circular(BifrostRadius.card),
       ),
-      child: Semantics(
-        liveRegion: true,
-        child: Text(text, style: TextStyle(color: scheme.onErrorContainer)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: BifrostSpace.s16,
+          vertical: BifrostSpace.s12,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              Icons.error_outline,
+              size: BifrostSpace.s20,
+              color: colors.error,
+            ),
+            const SizedBox(width: BifrostSpace.s12),
+            Expanded(
+              child: Semantics(
+                liveRegion: true,
+                child: Text(text, style: TextStyle(color: colors.error)),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

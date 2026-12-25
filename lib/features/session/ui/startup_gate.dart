@@ -8,6 +8,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -91,29 +92,11 @@ class _FailedScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _StartupApp(
     builder: (context) => Scaffold(
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.cloud_off_outlined, size: 40),
-                const SizedBox(height: 16),
-                Text(
-                  'Could not restore your session',
-                  style: Theme.of(context).textTheme.titleMedium,
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 8),
-                Text(message, textAlign: TextAlign.center),
-                const SizedBox(height: 24),
-                FilledButton(onPressed: onRetry, child: Text(retryLabel)),
-              ],
-            ),
-          ),
-        ),
+      body: BifrostErrorState(
+        title: 'Could not restore your session',
+        message: message,
+        onRetry: onRetry,
+        retryLabel: retryLabel,
       ),
     ),
   );

@@ -633,7 +633,7 @@ class _Progress extends StatelessWidget {
       key: const Key('localCopy.progress'),
       children: [
         const CircularProgressIndicator(),
-        const SizedBox(height: 16),
+        const SizedBox(height: BifrostSpace.s16),
         Semantics(
           liveRegion: true,
           child: Text(
@@ -644,7 +644,7 @@ class _Progress extends StatelessWidget {
         ),
         // FR-SY-02: on the web, whether the browser keeps the copy.
         if (persistent != null) ...[
-          const SizedBox(height: 16),
+          const SizedBox(height: BifrostSpace.s16),
           Text(
             persistent ? storageKeptText : storageNotKeptText,
             key: const Key('localCopy.storage'),
@@ -779,8 +779,11 @@ class _Outcome extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Semantics(liveRegion: true, child: text),
-        if (more != null) ...[const SizedBox(height: 8), Text(more)],
-        const SizedBox(height: 16),
+        if (more != null) ...[
+          const SizedBox(height: BifrostSpace.s8),
+          Text(more),
+        ],
+        const SizedBox(height: BifrostSpace.s16),
         Align(
           alignment: AlignmentDirectional.centerEnd,
           child: TextButton(

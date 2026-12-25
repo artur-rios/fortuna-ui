@@ -234,39 +234,19 @@ class _Empty extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final filtered = !ref.watch(auditFilterProvider).isEmpty;
 
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 400),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.history, size: 40),
-              const SizedBox(height: 16),
-              Text(
-                filtered ? 'Nothing in that period' : 'Nothing recorded yet',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                filtered
-                    ? 'No entries match the filters you have set.'
-                    : 'Significant actions on your records appear here as they '
-                          'happen.',
-                textAlign: TextAlign.center,
-              ),
-              if (filtered) ...[
-                const SizedBox(height: 24),
-                FilledButton(
-                  onPressed: ref.read(auditFilterProvider.notifier).clear,
-                  child: const Text('Clear filters'),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
+    return BifrostEmptyState(
+      icon: Icons.history,
+      title: filtered ? 'Nothing in that period' : 'Nothing recorded yet',
+      message: filtered
+          ? 'No entries match the filters you have set.'
+          : 'Significant actions on your records appear here as they '
+                'happen.',
+      action: filtered
+          ? FilledButton(
+              onPressed: ref.read(auditFilterProvider.notifier).clear,
+              child: const Text('Clear filters'),
+            )
+          : null,
     );
   }
 }
@@ -278,19 +258,6 @@ class _Failed extends StatelessWidget {
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.cloud_off_outlined, size: 40),
-          const SizedBox(height: 16),
-          Text(message, textAlign: TextAlign.center),
-          const SizedBox(height: 24),
-          FilledButton(onPressed: onRetry, child: const Text('Retry')),
-        ],
-      ),
-    ),
-  );
+  Widget build(BuildContext context) =>
+      BifrostErrorState(title: message, onRetry: onRetry, retryLabel: 'Retry');
 }

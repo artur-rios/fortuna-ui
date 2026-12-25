@@ -11,6 +11,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -231,32 +232,52 @@ class _Banner extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final scheme = Theme.of(context).colorScheme;
+    final colors = BifrostColors.of(context);
     return Material(
-      color: scheme.errorContainer,
+      color: colors.tint(colors.error),
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+          padding: EdgeInsets.fromLTRB(
+            context.bifrostPageInset,
+            BifrostSpace.s12,
+            BifrostSpace.s8,
+            BifrostSpace.s4,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: Semantics(
-                  container: true,
-                  liveRegion: true,
-                  child: Text(
-                    text,
-                    key: textKey,
-                    style: TextStyle(color: scheme.onErrorContainer),
-                  ),
+                padding: const EdgeInsets.only(right: BifrostSpace.s8),
+                // The error's icon and words in its colour: never colour
+                // alone.
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.error_outline,
+                      size: BifrostSpace.s20,
+                      color: colors.error,
+                    ),
+                    const SizedBox(width: BifrostSpace.s12),
+                    Expanded(
+                      child: Semantics(
+                        container: true,
+                        liveRegion: true,
+                        child: Text(
+                          text,
+                          key: textKey,
+                          style: TextStyle(color: colors.error),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               Align(
                 alignment: Alignment.centerRight,
                 child: Wrap(
-                  spacing: 8,
+                  spacing: BifrostSpace.s8,
                   children: [
                     if (payNow) const _PayNow(),
                     if (takeData && _keepsCopy(ref))

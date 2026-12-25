@@ -254,9 +254,9 @@ class _PlanCard extends StatelessWidget {
                   ),
                 ),
                 if (current)
-                  Chip(
+                  BifrostStatusPill(
                     key: Key('billing.plans.current.$id'),
-                    label: const Text('Your plan'),
+                    label: 'Your plan',
                   ),
               ],
             ),

@@ -242,8 +242,12 @@ class _Figure extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(label, style: Theme.of(context).textTheme.labelSmall),
-      const SizedBox(height: 2),
+      Text(
+        label,
+        style: Theme.of(context).textTheme.labelSmall
+            ?.copyWith(color: BifrostColors.of(context).muted),
+      ),
+      const SizedBox(height: BifrostSpace.s4),
       child,
     ],
   );

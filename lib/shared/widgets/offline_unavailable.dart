@@ -6,6 +6,7 @@
 /// teach the user that trying again is the fix.
 library;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The heading every such explanation carries.
@@ -24,43 +25,20 @@ class OfflineUnavailableNotice extends StatelessWidget {
   final String reason;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.cloud_off_outlined,
-                size: 40,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-              const SizedBox(height: 16),
-              Text(
-                notAvailableOfflineTitle,
-                style: theme.textTheme.titleMedium,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 8),
-              Text(reason, textAlign: TextAlign.center),
-              const SizedBox(height: 8),
-              Text(
-                'It is available when this application is connected to an '
-                'instance.',
-                style: theme.textTheme.bodySmall,
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => BifrostEmptyState(
+    icon: Icons.cloud_off_outlined,
+    title: notAvailableOfflineTitle,
+    message: reason,
+    // Where it is available, said under the reason in place of an action:
+    // there is nothing to do here, and a retry would only fail again.
+    action: Text(
+      'It is available when this application is connected to an '
+      'instance.',
+      style: Theme.of(context).textTheme.bodySmall
+          ?.copyWith(color: BifrostColors.of(context).muted),
+      textAlign: TextAlign.center,
+    ),
+  );
 }
 
 /// The inline form, for a part of a screen — one figure, one action — that is
@@ -80,9 +58,9 @@ class OfflineUnavailableLine extends StatelessWidget {
         Icon(
           Icons.cloud_off_outlined,
           size: 16,
-          color: theme.colorScheme.onSurfaceVariant,
+          color: BifrostColors.of(context).muted,
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: BifrostSpace.s8),
         Expanded(
           child: Text(
             notAvailableOffline(reason),

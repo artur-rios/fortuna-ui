@@ -171,7 +171,7 @@ class _StateView extends ConsumerWidget {
 
       ImportStarted() => _Notice(
         icon: Icons.check_circle_outline,
-        colour: theme.colorScheme.primary,
+        colour: BifrostColors.of(context).success,
         title: 'The import has started',
         body:
             'It runs on the instance. You can follow it under Imports, and '
@@ -209,14 +209,14 @@ class _Notice extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Card(
     child: Padding(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(BifrostSpace.s16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               Icon(icon, color: colour),
-              const SizedBox(width: 12),
+              const SizedBox(width: BifrostSpace.s12),
               Expanded(
                 child: Text(
                   title,
@@ -225,18 +225,18 @@ class _Notice extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: BifrostSpace.s8),
           Text(body),
           if (child case final Widget child) ...[
-            const SizedBox(height: 16),
+            const SizedBox(height: BifrostSpace.s16),
             child,
           ],
           if (progress) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
             const LinearProgressIndicator(),
           ],
           if (action case final Widget action) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
             Align(alignment: Alignment.centerRight, child: action),
           ],
         ],

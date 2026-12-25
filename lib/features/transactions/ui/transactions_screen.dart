@@ -278,26 +278,18 @@ class _Failed extends ConsumerWidget {
   final TransactionView view;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => Center(
+  Widget build(BuildContext context, WidgetRef ref) => BifrostErrorState(
     key: const Key('transactions.failed'),
-    child: Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text('$error', textAlign: TextAlign.center),
-          const SizedBox(height: 24),
-          // A date range the user can fix themselves is not worth a retry
-          // button that would ask the same impossible question again.
-          if (error is! InvalidDateRange)
-            FilledButton(
-              key: const Key('transactions.retry'),
-              onPressed: () => ref.invalidate(transactionPageProvider(view)),
-              child: const Text('Try again'),
-            ),
-        ],
-      ),
-    ),
+    title: '$error',
+    // A date range the user can fix themselves is not worth a retry
+    // button that would ask the same impossible question again.
+    action: error is InvalidDateRange
+        ? null
+        : FilledButton(
+            key: const Key('transactions.retry'),
+            onPressed: () => ref.invalidate(transactionPageProvider(view)),
+            child: const Text('Try again'),
+          ),
   );
 }
 
@@ -308,42 +300,23 @@ class _Empty extends ConsumerWidget {
   final TransactionView view;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => Center(
+  Widget build(BuildContext context, WidgetRef ref) => BifrostEmptyState(
     key: const Key('transactions.empty'),
-    child: Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.search_off_outlined, size: 40),
-          const SizedBox(height: 16),
-          Text(
-            view.hasFilters
-                ? 'No records match these filters'
-                : 'No records yet',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            view.hasFilters
-                ? 'Nothing here matched. The filters may be narrower than you '
-                      'meant.'
-                : 'Records you enter or import will appear here.',
-            textAlign: TextAlign.center,
-          ),
-          if (view.hasFilters) ...[
-            const SizedBox(height: 24),
-            FilledButton(
-              key: const Key('transactions.empty.clear'),
-              onPressed: ref
-                  .read(transactionViewProvider.notifier)
-                  .clearFilters,
-              child: const Text('Clear the filters'),
-            ),
-          ],
-        ],
-      ),
-    ),
+    icon: Icons.search_off_outlined,
+    title: view.hasFilters
+        ? 'No records match these filters'
+        : 'No records yet',
+    message: view.hasFilters
+        ? 'Nothing here matched. The filters may be narrower than you '
+              'meant.'
+        : 'Records you enter or import will appear here.',
+    action: view.hasFilters
+        ? FilledButton(
+            key: const Key('transactions.empty.clear'),
+            onPressed: ref.read(transactionViewProvider.notifier).clearFilters,
+            child: const Text('Clear the filters'),
+          )
+        : null,
   );
 }
 
@@ -425,45 +398,54 @@ class _Pagination extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final controller = ref.read(transactionViewProvider.notifier);
 
+    // Flat on the page and on its inset, as `PageBar` is.
     return Material(
-      elevation: 3,
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Row(
-            children: [
-              Text(
-                '${page.totalItems} '
-                '${page.totalItems == 1 ? 'record' : 'records'}',
-                key: const Key('transactions.total'),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Divider(height: 1),
+          SafeArea(
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: context.bifrostPageInset,
+                vertical: BifrostSpace.s8,
               ),
-              const Spacer(),
-              IconButton(
-                key: const Key('transactions.previous'),
-                icon: const Icon(Icons.chevron_left),
-                onPressed: page.hasPrevious
-                    ? () => controller.goToPage(page.pageNumber - 1)
-                    : null,
+              child: Row(
+                children: [
+                  Text(
+                    '${page.totalItems} '
+                    '${page.totalItems == 1 ? 'record' : 'records'}',
+                    key: const Key('transactions.total'),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    key: const Key('transactions.previous'),
+                    icon: const Icon(Icons.chevron_left),
+                    onPressed: page.hasPrevious
+                        ? () => controller.goToPage(page.pageNumber - 1)
+                        : null,
+                  ),
+                  Text(
+                    // The page the API answered with, which after AF-05 is not
+                    // always the page that was asked for.
+                    'Page ${page.pageNumber} of ${page.totalPages}',
+                    key: const Key('transactions.pageNumber'),
+                  ),
+                  IconButton(
+                    key: const Key('transactions.next'),
+                    icon: const Icon(Icons.chevron_right),
+                    onPressed: page.hasNext
+                        ? () => controller.goToPage(page.pageNumber + 1)
+                        : null,
+                  ),
+                  // Room for the floating action button, which Scaffold parks
+                  // just above this bar at its trailing edge.
+                  const SizedBox(width: BifrostSpace.s8),
+                ],
               ),
-              Text(
-                // The page the API answered with, which after AF-05 is not
-                // always the page that was asked for.
-                'Page ${page.pageNumber} of ${page.totalPages}',
-                key: const Key('transactions.pageNumber'),
-              ),
-              IconButton(
-                key: const Key('transactions.next'),
-                icon: const Icon(Icons.chevron_right),
-                onPressed: page.hasNext
-                    ? () => controller.goToPage(page.pageNumber + 1)
-                    : null,
-              ),
-              // Room for the floating action button, which Scaffold parks
-              // just above this bar at its trailing edge.
-              const SizedBox(width: 8),
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

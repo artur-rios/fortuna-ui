@@ -10,6 +10,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -377,22 +378,14 @@ class _Failed extends StatelessWidget {
   final Future<void> Function() onRetry;
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) => BifrostErrorState(
     key: const Key('export.failed'),
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Text(
-        reason,
-        style: TextStyle(color: Theme.of(context).colorScheme.error),
-      ),
-      const SizedBox(height: 20),
-      FilledButton(
-        key: const Key('export.retry'),
-        onPressed: () => unawaited(onRetry()),
-        child: const Text('Try again'),
-      ),
-    ],
+    title: reason,
+    action: FilledButton(
+      key: const Key('export.retry'),
+      onPressed: () => unawaited(onRetry()),
+      child: const Text('Try again'),
+    ),
   );
 }
 

@@ -383,26 +383,34 @@ class _Notice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final colors = BifrostColors.of(context);
 
-    return Container(
-      padding: const EdgeInsets.all(12),
+    // The error's icon and words in its colour, on its tint: never colour
+    // alone.
+    return DecoratedBox(
       decoration: BoxDecoration(
-        color: scheme.errorContainer,
-        borderRadius: BorderRadius.circular(8),
+        color: colors.tint(colors.error),
+        borderRadius: BorderRadius.circular(BifrostRadius.card),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.error_outline, size: 20, color: scheme.onErrorContainer),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              message,
-              style: TextStyle(color: scheme.onErrorContainer),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: BifrostSpace.s16,
+          vertical: BifrostSpace.s12,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              Icons.error_outline,
+              size: BifrostSpace.s20,
+              color: colors.error,
             ),
-          ),
-        ],
+            const SizedBox(width: BifrostSpace.s12),
+            Expanded(
+              child: Text(message, style: TextStyle(color: colors.error)),
+            ),
+          ],
+        ),
       ),
     );
   }

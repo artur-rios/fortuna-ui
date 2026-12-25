@@ -226,28 +226,13 @@ class _Empty extends StatelessWidget {
   const _Empty();
 
   @override
-  Widget build(BuildContext context) => Center(
-    key: const Key('insight.empty'),
-    child: Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.insights_outlined, size: 40),
-          const SizedBox(height: 16),
-          Text(
-            'Nothing in this period',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'There are no records in the range and grouping you chose. Try a '
-            'wider period.',
-            textAlign: TextAlign.center,
-          ),
-        ],
-      ),
-    ),
+  Widget build(BuildContext context) => const BifrostEmptyState(
+    key: Key('insight.empty'),
+    icon: Icons.insights_outlined,
+    title: 'Nothing in this period',
+    message:
+        'There are no records in the range and grouping you chose. Try a '
+        'wider period.',
   );
 }
 

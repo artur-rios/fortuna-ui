@@ -14,6 +14,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -256,26 +257,29 @@ class _Notice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final colors = BifrostColors.of(context);
 
-    return Container(
-      padding: const EdgeInsets.all(12),
+    // The words and their icon in the error's colour, on its tint.
+    return DecoratedBox(
       decoration: BoxDecoration(
-        color: scheme.errorContainer,
-        borderRadius: BorderRadius.circular(8),
+        color: colors.tint(colors.error),
+        borderRadius: BorderRadius.circular(BifrostRadius.card),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 20, color: scheme.onErrorContainer),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              message,
-              style: TextStyle(color: scheme.onErrorContainer),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: BifrostSpace.s16,
+          vertical: BifrostSpace.s12,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: BifrostSpace.s20, color: colors.error),
+            const SizedBox(width: BifrostSpace.s12),
+            Expanded(
+              child: Text(message, style: TextStyle(color: colors.error)),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -289,8 +293,12 @@ class _OrDivider extends StatelessWidget {
     children: [
       const Expanded(child: Divider()),
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Text('or', style: Theme.of(context).textTheme.bodySmall),
+        padding: const EdgeInsets.symmetric(horizontal: BifrostSpace.s12),
+        child: Text(
+          'or',
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: BifrostColors.of(context).muted),
+        ),
       ),
       const Expanded(child: Divider()),
     ],

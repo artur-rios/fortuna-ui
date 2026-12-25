@@ -164,24 +164,13 @@ class _Empty extends StatelessWidget {
   final VoidCallback onCreate;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Icon(Icons.label_outline, size: 40),
-        const SizedBox(height: 16),
-        Text(
-          'No categories yet',
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
-        const SizedBox(height: 8),
-        const Text('Categories are how spending is grouped and budgeted.'),
-        const SizedBox(height: 24),
-        FilledButton(
-          onPressed: onCreate,
-          child: const Text('Create the first one'),
-        ),
-      ],
+  Widget build(BuildContext context) => BifrostEmptyState(
+    icon: Icons.label_outline,
+    title: 'No categories yet',
+    message: 'Categories are how spending is grouped and budgeted.',
+    action: FilledButton(
+      onPressed: onCreate,
+      child: const Text('Create the first one'),
     ),
   );
 }
@@ -193,22 +182,6 @@ class _Failed extends StatelessWidget {
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 420),
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.cloud_off_outlined, size: 40),
-            const SizedBox(height: 16),
-            Text(message, textAlign: TextAlign.center),
-            const SizedBox(height: 24),
-            FilledButton(onPressed: onRetry, child: const Text('Retry')),
-          ],
-        ),
-      ),
-    ),
-  );
+  Widget build(BuildContext context) =>
+      BifrostErrorState(title: message, onRetry: onRetry, retryLabel: 'Retry');
 }

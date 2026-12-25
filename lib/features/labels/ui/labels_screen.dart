@@ -157,35 +157,13 @@ class _Empty extends StatelessWidget {
   final VoidCallback onCreate;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 380),
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              kind == LabelKind.tag
-                  ? Icons.sell_outlined
-                  : Icons.store_outlined,
-              size: 40,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'No ${kind.plural.toLowerCase()} yet',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 8),
-            Text(kind.explanation, textAlign: TextAlign.center),
-            const SizedBox(height: 24),
-            FilledButton(
-              onPressed: onCreate,
-              child: Text('Create the first ${kind.singular}'),
-            ),
-          ],
-        ),
-      ),
+  Widget build(BuildContext context) => BifrostEmptyState(
+    icon: kind == LabelKind.tag ? Icons.sell_outlined : Icons.store_outlined,
+    title: 'No ${kind.plural.toLowerCase()} yet',
+    message: kind.explanation,
+    action: FilledButton(
+      onPressed: onCreate,
+      child: Text('Create the first ${kind.singular}'),
     ),
   );
 }
@@ -197,21 +175,8 @@ class _Failed extends StatelessWidget {
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.cloud_off_outlined, size: 40),
-          const SizedBox(height: 16),
-          Text(message, textAlign: TextAlign.center),
-          const SizedBox(height: 24),
-          FilledButton(onPressed: onRetry, child: const Text('Retry')),
-        ],
-      ),
-    ),
-  );
+  Widget build(BuildContext context) =>
+      BifrostErrorState(title: message, onRetry: onRetry, retryLabel: 'Retry');
 }
 
 /// Creating or renaming (`AF-01`).

@@ -329,15 +329,15 @@ class _Confirmation extends StatelessWidget {
 
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(32),
+        padding: const EdgeInsets.all(BifrostSpace.s32),
         child: Column(
           key: const Key('recordTransfer.confirmation'),
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(Icons.swap_horiz, size: 48, color: theme.colorScheme.primary),
-            const SizedBox(height: 16),
+            const SizedBox(height: BifrostSpace.s16),
             Text('Transferred', style: theme.textTheme.titleLarge),
-            const SizedBox(height: 16),
+            const SizedBox(height: BifrostSpace.s16),
 
             MoneyText(
               transfer.outboundAmount,
@@ -348,16 +348,16 @@ class _Confirmation extends StatelessWidget {
             // AF-03: where the API converted, both sides and the rate it used
             // are shown. The client converts nothing and invents no figure.
             if (transfer.wasConverted) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: BifrostSpace.s8),
               const Icon(Icons.arrow_downward, size: 18),
-              const SizedBox(height: 8),
+              const SizedBox(height: BifrostSpace.s8),
               MoneyText(
                 transfer.inboundAmount,
                 key: const Key('recordTransfer.inbound'),
                 style: theme.textTheme.headlineSmall,
               ),
               if (transfer.appliedRate case final rate?) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: BifrostSpace.s8),
                 Text(
                   'Converted by the instance at $rate',
                   key: const Key('recordTransfer.rate'),
@@ -366,7 +366,7 @@ class _Confirmation extends StatelessWidget {
               ],
             ],
 
-            const SizedBox(height: 16),
+            const SizedBox(height: BifrostSpace.s16),
             // Step 5, stated plainly. This is the sentence that keeps a
             // transfer from being read as income or spending.
             Text(
@@ -378,7 +378,7 @@ class _Confirmation extends StatelessWidget {
               style: theme.textTheme.bodySmall,
             ),
 
-            const SizedBox(height: 32),
+            const SizedBox(height: BifrostSpace.s32),
             FilledButton(
               key: const Key('recordTransfer.done'),
               onPressed: () => context.go(Routes.accounts),

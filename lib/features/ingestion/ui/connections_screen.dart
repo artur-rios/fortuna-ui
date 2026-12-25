@@ -288,35 +288,26 @@ class _StateChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-
-    final (icon, label, colour) = switch (state) {
-      BankConnectionState.active => (Icons.link, 'Active', scheme.primary),
+    final (icon, label, tone) = switch (state) {
+      BankConnectionState.active => (Icons.link, 'Active', BifrostTone.success),
       BankConnectionState.requiresReauthentication => (
         Icons.lock_reset,
         'Needs reauthentication',
-        scheme.error,
+        BifrostTone.error,
       ),
       BankConnectionState.revoked => (
         Icons.link_off,
         'Revoked',
-        scheme.outline,
+        BifrostTone.neutral,
       ),
       BankConnectionState.unknown => (
         Icons.help_outline,
         'Unknown',
-        scheme.outline,
+        BifrostTone.neutral,
       ),
     };
 
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 18, color: colour),
-        const SizedBox(width: 6),
-        Text(label, style: TextStyle(color: colour)),
-      ],
-    );
+    return BifrostStatusPill(label: label, tone: tone, icon: icon);
   }
 }
 
@@ -324,30 +315,12 @@ class _Empty extends StatelessWidget {
   const _Empty();
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 400),
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.account_balance_outlined, size: 40),
-            const SizedBox(height: 16),
-            Text(
-              'No connections',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'A connection lets an institution send its transactions to your '
-              'instance. Fortuna never holds the credentials.',
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
-    ),
+  Widget build(BuildContext context) => const BifrostEmptyState(
+    icon: Icons.account_balance_outlined,
+    title: 'No connections',
+    message:
+        'A connection lets an institution send its transactions to your '
+        'instance. Fortuna never holds the credentials.',
   );
 }
 
@@ -358,19 +331,6 @@ class _Failed extends StatelessWidget {
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.cloud_off_outlined, size: 40),
-          const SizedBox(height: 16),
-          Text(message, textAlign: TextAlign.center),
-          const SizedBox(height: 24),
-          FilledButton(onPressed: onRetry, child: const Text('Retry')),
-        ],
-      ),
-    ),
-  );
+  Widget build(BuildContext context) =>
+      BifrostErrorState(title: message, onRetry: onRetry, retryLabel: 'Retry');
 }
