@@ -76,8 +76,16 @@ class _LabelList extends ConsumerWidget {
                 kind: kind,
                 onCreate: () => showLabelEditor(context, ref, kind: kind),
               )
+            // The keyline: the list on the page's inset and its rows none of
+            // their own, so each row starts under the title. The end leaves
+            // the floating button room to clear the last row.
             : ListView.builder(
-                padding: const EdgeInsets.only(bottom: 88),
+                padding: EdgeInsets.fromLTRB(
+                  context.bifrostPageInset,
+                  BifrostSpace.s12,
+                  context.bifrostPageInset,
+                  BifrostSpace.s56 + BifrostSpace.s32,
+                ),
                 itemCount: data.length,
                 itemBuilder: (context, index) =>
                     _LabelTile(kind: kind, label: data[index]),
@@ -95,9 +103,10 @@ class _LabelTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => ListTile(
+    contentPadding: EdgeInsets.zero,
     leading: Icon(
       kind == LabelKind.tag ? Icons.sell_outlined : Icons.store_outlined,
-      size: 20,
+      size: BifrostSpace.s20,
     ),
     title: Text(label.name),
     trailing: Row(
@@ -237,10 +246,19 @@ class _LabelEditorState extends ConsumerState<_LabelEditor> {
             onFieldSubmitted: (_) => _submit(),
           ),
           if (_refusal case final String refusal) ...[
-            const SizedBox(height: 16),
-            Text(
-              refusal,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            const SizedBox(height: BifrostSpace.s16),
+            // The error's icon in its colour, the words in the text colour.
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.error_outline,
+                  size: BifrostSpace.s20,
+                  color: BifrostColors.of(context).error,
+                ),
+                const SizedBox(width: BifrostSpace.s8),
+                Expanded(child: Text(refusal)),
+              ],
             ),
           ],
         ],
