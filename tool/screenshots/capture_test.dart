@@ -28,13 +28,18 @@ const List<(String, Brightness)> _themes = <(String, Brightness)>[
 ];
 
 void main() {
+  final bannerAllowed = WidgetsApp.debugAllowBannerOverride;
   setUpAll(() async {
+    requireRepositoryRoot();
     // The debug banner is not part of what the app looks like.
     WidgetsApp.debugAllowBannerOverride = false;
     await loadScreenshotFonts();
     clearRecordedFaults();
   });
-  tearDownAll(reportRecordedFaults);
+  tearDownAll(() {
+    WidgetsApp.debugAllowBannerOverride = bannerAllowed;
+    reportRecordedFaults();
+  });
 
   for (final screen in mainScreens) {
     for (final (themeName, brightness) in _themes) {
@@ -69,6 +74,7 @@ void _shoot(
     addTearDown(() => debugDisableShadows = true);
     tester.platformDispatcher.platformBrightnessTestValue = brightness;
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    discardCapture(name, brightness, size.width.round());
 
     // What the framework reports while the screen is drawn is kept here and
     // sorted below, rather than failing the test at the first overflow.
@@ -82,7 +88,13 @@ void _shoot(
     try {
       await pumpScreen(tester, screen, container, size);
       await screen.act?.call(tester);
+      // Looked for before the shot; what is not there yet is looked for
+      // further down the screen once the shot is taken.
+      final missing = missingExpectations(screen);
       await capture(tester, name);
+      for (final text in await stillMissing(tester, missing)) {
+        faults.add('Expected the screen to show "$text", and it does not.');
+      }
     } on Object catch (error) {
       faults.add(describeFault(error));
     } finally {

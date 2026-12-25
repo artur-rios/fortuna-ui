@@ -93,6 +93,37 @@ String captureName(WidgetTester tester, String name) {
   return '${name}_${theme}_$width';
 }
 
+File _captureFile(String name, Brightness brightness, int width) => File(
+  'build/screenshots/$screenshotSet/'
+  '${name}_${_themeName(brightness)}_$width.png',
+);
+
+/// Deletes the file the capture [name] would be written to, so that a capture
+/// that fails leaves no image of an earlier run behind it. Call it before the
+/// screen is pumped.
+void discardCapture(String name, Brightness brightness, int width) {
+  final file = _captureFile(name, brightness, width);
+  if (file.existsSync()) file.deleteSync();
+}
+
+/// Fails at once unless the run started at the repository's root: the
+/// captures and the lists of faults are written to `build/screenshots/`,
+/// relative to the directory the run started in.
+void requireRepositoryRoot() {
+  final pubspec = File('pubspec.yaml');
+  if (!pubspec.existsSync() ||
+      !pubspec.readAsStringSync().contains(
+        RegExp(r'^name: fortuna_ui$', multiLine: true),
+      ) ||
+      !File('tool/screenshots/capture_test.dart').existsSync()) {
+    throw StateError(
+      'Run the screenshot harness from the root of fortuna-ui (where '
+      'pubspec.yaml is), not from ${Directory.current.path}: '
+      'flutter test tool/screenshots/capture_test.dart --dart-define=SHOTS=<set>',
+    );
+  }
+}
+
 /// Writes what the pumped window shows to
 /// `build/screenshots/<set>/<name>_<theme>_<width>.png`, at one pixel per
 /// logical pixel. The theme is the one the app resolved for itself, and the
@@ -125,11 +156,7 @@ Future<void> capture(WidgetTester tester, String name) async {
       'name.',
     );
   }
-  final theme = _themeName(resolved);
-  final file = File(
-    'build/screenshots/$screenshotSet/'
-    '${name}_${theme}_${size.width.round()}.png',
-  );
+  final file = _captureFile(name, resolved, size.width.round());
 
   final layer = tester.binding.renderViews.first.debugLayer! as OffsetLayer;
 
@@ -179,10 +206,15 @@ void _append(File file, String line) {
   file.writeAsStringSync('$line\n', mode: FileMode.append);
 }
 
-/// Whether [details] is a layout overflow: a flex, or any box that paints its
-/// overflow, laid out larger than the room it was given.
-bool isOverflow(FlutterErrorDetails details) =>
-    details.exceptionAsString().contains(' overflowed by ');
+/// Whether [details] is a layout overflow: the report a render object makes
+/// when it is laid out larger than the room it was given ("A RenderFlex
+/// overflowed by 98 pixels on the right."), and nothing else that happens to
+/// use the word.
+bool isOverflow(FlutterErrorDetails details) {
+  final exception = details.exception;
+  return exception is FlutterError &&
+      RegExp(r'^A Render\w+ overflowed by ').hasMatch(exception.message);
+}
 
 /// The first line of [error] and, for an error the framework reports, the
 /// widget that caused it, with the package and file it was created in when

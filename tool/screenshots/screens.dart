@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/app/app.dart';
+import 'package:fortuna_ui/app/navigation_shell.dart';
 import 'package:fortuna_ui/app/router.dart';
 import 'package:fortuna_ui/core/bindings/core_library.dart';
 import 'package:fortuna_ui/core/config/app_config.dart';
@@ -30,6 +31,7 @@ import 'package:fortuna_ui/core/time/clock.dart';
 import 'package:fortuna_ui/features/administration/data/health_repository.dart';
 import 'package:fortuna_ui/features/audit/data/audit_repository.dart';
 import 'package:fortuna_ui/features/auth/data/registration_repository.dart';
+import 'package:fortuna_ui/features/auth/data/two_factor_repository.dart';
 import 'package:fortuna_ui/features/billing/data/billing_repository.dart';
 import 'package:fortuna_ui/features/billing/domain/billing_users.dart';
 import 'package:fortuna_ui/features/billing/domain/plans.dart';
@@ -73,6 +75,7 @@ class Screen {
     this.overrides = const <Override>[],
     this.settles = true,
     this.act,
+    required this.expects,
   });
 
   /// The capture's name, as the file names it.
@@ -104,6 +107,13 @@ class Screen {
 
   /// What the person does before the shot, once the screen is drawn.
   final Future<void> Function(WidgetTester tester)? act;
+
+  /// Texts the screen shows only when it is drawn with its data (a row's
+  /// name, a figure), never its title: each is looked for once the screen
+  /// and its [act] are done, and a capture without one fails. An empty list,
+  /// a stuck loading state or an error in place of the data is not drawn as
+  /// if it were the screen.
+  final List<String> expects;
 }
 
 const SessionState owner = SignedIn(
@@ -126,7 +136,14 @@ final SessionState _challenged = ChallengePending(
 
 /// The main screens, at three widths.
 final List<Screen> mainScreens = <Screen>[
-  const Screen('sign-in', at: '/sign-in', session: SignedOut()),
+  // "Create an account" is offered only once the instance is known to be a
+  // server, which is what the fixtures answer.
+  const Screen(
+    'sign-in',
+    at: '/sign-in',
+    session: SignedOut(),
+    expects: <String>['New to Fortuna? Create an account'],
+  ),
   // On a desktop, which offers this device as well as an instance.
   const Screen(
     'setup',
@@ -134,58 +151,200 @@ final List<Screen> mainScreens = <Screen>[
     session: SignedOut(),
     configured: false,
     core: CoreLibraryAvailability.available,
+    expects: <String>['Use this device only'],
   ),
-  const Screen('overview', at: '/'),
-  const Screen('insight', at: '/insight'),
-  const Screen('transactions', at: '/transactions'),
-  const Screen('transaction-new', at: '/transactions/new'),
-  const Screen('budgets', at: '/budgets'),
-  const Screen('goals', at: '/goals'),
-  const Screen('accounts', at: '/accounts'),
-  const Screen('credit-cards', at: '/credit-cards'),
-  const Screen('statement', at: '/credit-cards/c1/statements/s1'),
-  const Screen('investments', at: '/investments'),
-  const Screen('settings', at: '/settings'),
-  const Screen('billing', at: '/settings/billing'),
-  const Screen('plans', at: '/plans'),
-  const Screen('more-sheet', at: '/', act: _openMore),
+  const Screen(
+    'overview',
+    at: '/',
+    expects: <String>[r'R$51,203.84', r'$4,227.40'],
+  ),
+  const Screen(
+    'insight',
+    at: '/insight',
+    expects: <String>[r'R$4,986.65', 'Not converted'],
+  ),
+  const Screen(
+    'transactions',
+    at: '/transactions',
+    expects: <String>[r'R$412.87', '37 records'],
+  ),
+  // The form, not the notice that there is nothing to record against.
+  const Screen(
+    'transaction-new',
+    at: '/transactions/new',
+    expects: <String>['Account or card', 'Dec 15, 2026'],
+  ),
+  const Screen(
+    'budgets',
+    at: '/budgets',
+    expects: <String>[r'R$612.87', 'Over the budget'],
+  ),
+  const Screen(
+    'goals',
+    at: '/goals',
+    expects: <String>['Emergency fund: six months of expenses'],
+  ),
+  const Screen(
+    'accounts',
+    at: '/accounts',
+    expects: <String>[r'R$8,420.37', r'-R$1,180.90'],
+  ),
+  const Screen(
+    'credit-cards',
+    at: '/credit-cards',
+    expects: <String>[_longCard, r'R$250.40'],
+  ),
+  const Screen(
+    'statement',
+    at: '/credit-cards/c1/statements/s1',
+    expects: <String>[r'R$4,288.36', 'Nov 4, 2026'],
+  ),
+  const Screen(
+    'investments',
+    at: '/investments',
+    expects: <String>['Tesouro IPCA+ 2035'],
+  ),
+  const Screen(
+    'settings',
+    at: '/settings',
+    expects: <String>['BRL — Brazilian real'],
+  ),
+  const Screen(
+    'billing',
+    at: '/settings/billing',
+    expects: <String>['Sync + Open Finance', '2 of 5'],
+  ),
+  const Screen(
+    'plans',
+    at: '/plans',
+    expects: <String>['Your plan', r'Monthly: $7.99'],
+  ),
+  // "Investments" is in the compact bar's sheet only once it is open, and in
+  // the sidebar always.
+  const Screen(
+    'more-sheet',
+    at: '/',
+    act: _openMore,
+    expects: <String>['Investments'],
+  ),
 ];
 
 /// The other screens, at the narrowest and the widest.
 final List<Screen> extraScreens = <Screen>[
-  const Screen('sign-up', at: '/sign-up', session: SignedOut()),
-  Screen('two-factor', at: '/sign-in/two-factor', session: _challenged),
-  const Screen('recurring', at: '/recurring'),
-  const Screen('categories', at: '/categories'),
-  const Screen('labels', at: '/labels'),
+  const Screen(
+    'sign-up',
+    at: '/sign-up',
+    session: SignedOut(),
+    expects: <String>['Invitation code (optional)'],
+  ),
+  Screen(
+    'two-factor',
+    at: '/sign-in/two-factor',
+    session: _challenged,
+    expects: const <String>['authenticator app or the code we emailed'],
+  ),
+  // The owner's own second factor, as one who has never turned it on sees it.
+  const Screen(
+    'security',
+    at: '/settings/security',
+    expects: <String>[
+      'Two-factor authentication is off.',
+      'Set up two-factor authentication',
+    ],
+  ),
+  const Screen(
+    'recurring',
+    at: '/recurring',
+    expects: <String>['Streaming bundle — video, music and cloud storage plan'],
+  ),
+  const Screen(
+    'categories',
+    at: '/categories',
+    expects: <String>['Condominium fees and building maintenance'],
+  ),
+  const Screen(
+    'labels',
+    at: '/labels',
+    expects: <String>['vacation-2027-lisbon-and-porto-trip-planning'],
+  ),
   // An import still running, on its own and under its connection.
-  const Screen('imports', at: '/imports', settles: false),
-  const Screen('connections', at: '/connections', settles: false),
-  const Screen('data-sources', at: '/sources'),
-  const Screen('deleted', at: '/deleted'),
-  const Screen('audit', at: '/audit'),
-  const Screen('privacy', at: '/privacy'),
-  const Screen('device', at: '/settings/device'),
-  const Screen('admin-health', at: '/admin', session: administrator),
-  const Screen('admin-users', at: '/admin/users', session: administrator),
+  const Screen(
+    'imports',
+    at: '/imports',
+    settles: false,
+    expects: <String>['112 rows read so far', 'Retry this import'],
+  ),
+  const Screen(
+    'connections',
+    at: '/connections',
+    settles: false,
+    expects: <String>['Nubank — personal checking and credit card'],
+  ),
+  const Screen(
+    'data-sources',
+    at: '/sources',
+    expects: <String>['Card statement (PDF)'],
+  ),
+  const Screen(
+    'deleted',
+    at: '/deleted',
+    expects: <String>[
+      'Duplicate import of the November condominium fee payment',
+    ],
+  ),
+  const Screen(
+    'audit',
+    at: '/audit',
+    expects: <String>['still used by 14 transactions'],
+  ),
+  const Screen(
+    'privacy',
+    at: '/privacy',
+    expects: <String>['Open banking connections'],
+  ),
+  // Without the core: the screen's own answer for a device that has none.
+  const Screen(
+    'device',
+    at: '/settings/device',
+    expects: <String>['Fortuna has no local database here'],
+  ),
+  const Screen(
+    'admin-health',
+    at: '/admin',
+    session: administrator,
+    expects: <String>['import-queue'],
+  ),
+  const Screen(
+    'admin-users',
+    at: '/admin/users',
+    session: administrator,
+    expects: <String>['Bruno Carvalho de Oliveira Filho'],
+  ),
   Screen(
     'category-dialog',
     at: '/categories',
     act: (tester) => _tap(tester, find.byTooltip('Edit Groceries')),
+    expects: const <String>['Edit Groceries'],
   ),
   // The categories' own confirmation, of a category with others beneath it.
   Screen(
     'delete-confirm',
     at: '/categories',
     act: (tester) => _tap(tester, find.byTooltip('Delete Housing')),
+    expects: const <String>['It has 3 categories beneath it.'],
   ),
   Screen(
     'date-picker',
     at: '/transactions/new',
     act: (tester) =>
         _tap(tester, find.byKey(const Key('recordTransaction.date'))),
+    expects: const <String>['Select date', 'December 2026'],
   ),
-  const Screen('not-found', at: '/reports/2026/annual-summary'),
+  const Screen(
+    'not-found',
+    at: '/reports/2026/annual-summary',
+    expects: <String>['No screen at /reports/2026/annual-summary'],
+  ),
   Screen(
     'overlay-backup',
     at: '/',
@@ -194,8 +353,60 @@ final List<Screen> extraScreens = <Screen>[
     overrides: <Override>[
       backupReminderProvider.overrideWith(_DueReminder.new),
     ],
+    expects: const <String>['Last archive saved: Dec 1, 2026.', r'R$51,203.84'],
   ),
 ];
+
+/// The texts of [screen]'s `expects` that are nowhere in the tree now. Call
+/// it before the shot.
+List<String> missingExpectations(Screen screen) => <String>[
+  for (final text in screen.expects)
+    if (find.textContaining(text, findRichText: true).evaluate().isEmpty) text,
+];
+
+/// Of [missing], the texts that are not further down the screen either:
+/// each vertical scrollable is scrolled until the text is built and in view,
+/// or to its end. A lazy list builds only what is near the window (the
+/// currency list under Settings at 360 is never built until it is scrolled
+/// to), so this is what tells such a list from an empty one. Call it after
+/// the shot: it moves the screen.
+Future<List<String>> stillMissing(
+  WidgetTester tester,
+  List<String> missing,
+) async {
+  final absent = <String>[];
+  for (final text in missing) {
+    final target = find.textContaining(text, findRichText: true);
+    final scrollables = find
+        .byType(Scrollable)
+        .evaluate()
+        .where(
+          (element) =>
+              axisDirectionToAxis(
+                (element.widget as Scrollable).axisDirection,
+              ) ==
+              Axis.vertical,
+        )
+        .toList();
+    for (final scrollable in scrollables) {
+      if (target.evaluate().isNotEmpty) break;
+      try {
+        await tester.scrollUntilVisible(
+          target,
+          200,
+          scrollable: find.byElementPredicate(
+            (element) => identical(element, scrollable),
+          ),
+          maxScrolls: 40,
+        );
+      } on Object {
+        // Not in this one, or it cannot scroll: the next one is tried.
+      }
+    }
+    if (target.evaluate().isEmpty) absent.add(text);
+  }
+  return absent;
+}
 
 Future<void> _tap(WidgetTester tester, Finder target) async {
   await tester.ensureVisible(target);
@@ -204,21 +415,43 @@ Future<void> _tap(WidgetTester tester, Finder target) async {
   await tester.pumpAndSettle();
 }
 
-/// Below the wide layout, **More** opens the rest of the destinations; from
-/// it, the sidebar holds them all, and is scrolled to its end.
+/// Below the app's wide layout, **More** opens the rest of the destinations;
+/// from it, the sidebar holds them all, and is scrolled to its last one.
 Future<void> _openMore(WidgetTester tester) async {
-  final more = find.text('More');
-  if (more.evaluate().isNotEmpty) {
-    await _tap(tester, more);
+  final view = tester.view;
+  final width = view.physicalSize.width / view.devicePixelRatio;
+  if (width < wideLayoutWidth) {
+    await _tap(tester, find.text('More'));
     return;
   }
-  // The nearest scrollable around the last owner destination but one.
-  final list = find
-      .ancestor(of: find.text('Audit trail'), matching: find.byType(Scrollable))
+
+  // Whatever draws the sidebar: the nearest scrollable around the first
+  // destination's label. The last one's is not built until the list is
+  // scrolled near it, so it cannot be the way to the list.
+  final last = find.text(ownerDestinations.last.label);
+  final listElement = find
+      .ancestor(
+        of: find.text(ownerDestinations.first.label),
+        matching: find.byType(Scrollable),
+      )
+      .evaluate()
       .first;
-  final position = tester.state<ScrollableState>(list).position;
-  position.jumpTo(position.maxScrollExtent);
+  final list = find.byElementPredicate(
+    (element) => identical(element, listElement),
+  );
+  await tester.scrollUntilVisible(last, 100, scrollable: list);
   await tester.pumpAndSettle();
+
+  final shown = tester.getRect(last);
+  final viewport = tester.getRect(list);
+  if (!viewport.contains(shown.topLeft) ||
+      !viewport.contains(shown.bottomRight - const Offset(1, 1))) {
+    throw StateError(
+      'The sidebar was scrolled, but its last destination '
+      '"${ownerDestinations.last.label}" is not in view ($shown, the list '
+      'is $viewport).',
+    );
+  }
 }
 
 /// What the fakes were asked and could not answer, and what reached the
@@ -320,6 +553,7 @@ List<Override> _repositories() => <Override>[
   currencyRepositoryProvider.overrideWithValue(_Currencies()),
   healthRepositoryProvider.overrideWithValue(_Health()),
   registrationRepositoryProvider.overrideWithValue(_Registration()),
+  twoFactorRepositoryProvider.overrideWithValue(_TwoFactor()),
   billingRepositoryProvider.overrideWithValue(_Billing()),
   plansRepositoryProvider.overrideWithValue(_Billing()),
   offerProvider.overrideWith((ref) async => _offer),
@@ -1453,6 +1687,18 @@ class _Registration with _Unanswered implements RegistrationRepository {
       const Success(SignUpMode.openWithInvites);
 }
 
+class _TwoFactor with _Unanswered implements TwoFactorRepository {
+  @override
+  Future<Result<TwoFactorStatus>> status() async => const Success(
+    TwoFactorStatus(
+      isActive: false,
+      appEnabled: false,
+      emailEnabled: false,
+      remainingRecoveryCodes: 0,
+    ),
+  );
+}
+
 final ServerOffer _offer = ServerOffer(
   paymentsEnabled: true,
   localCopies: true,
@@ -1502,7 +1748,7 @@ final SubscriptionStatus _subscription = SubscriptionStatus(
   period: BillingPeriod.monthly,
   source: SubscriptionSource.paid,
   state: SubscriptionStateKind.active,
-  currentPeriodEndsAt: DateTime.utc(2027, 1, 10, 12),
+  currentPeriodEndsAt: DateTime(2027, 1, 10, 12),
 );
 
 final List<UserSummary> _users = <UserSummary>[
@@ -1510,56 +1756,56 @@ final List<UserSummary> _users = <UserSummary>[
     id: 'u1',
     email: 'ana.souza@example.com',
     displayName: 'Ana Souza',
-    createdAt: DateTime.utc(2026, 2, 3, 14),
+    createdAt: DateTime(2026, 2, 3, 14),
     subscription: UserSubscription(
       plan: PlanId.syncOpenFinance,
       source: SubscriptionSource.paid,
       state: SubscriptionStateKind.active,
-      endsAt: DateTime.utc(2027, 1, 10, 12),
+      endsAt: DateTime(2027, 1, 10, 12),
     ),
   ),
   UserSummary(
     id: 'u2',
     email: 'bruno.carvalho.de.oliveira.filho@example.com.br',
     displayName: 'Bruno Carvalho de Oliveira Filho',
-    createdAt: DateTime.utc(2026, 5, 20, 9),
+    createdAt: DateTime(2026, 5, 20, 9),
     subscription: UserSubscription(
       plan: PlanId.sync,
       source: SubscriptionSource.grant,
       state: SubscriptionStateKind.active,
-      endsAt: DateTime.utc(2027, 6, 30),
+      endsAt: DateTime(2027, 6, 30),
     ),
   ),
   UserSummary(
     id: 'u3',
     email: 'carla@example.com',
     displayName: 'Carla Mendes',
-    createdAt: DateTime.utc(2026, 8, 1, 18),
+    createdAt: DateTime(2026, 8, 1, 18),
     subscription: UserSubscription(
       plan: PlanId.sync,
       source: SubscriptionSource.paid,
       state: SubscriptionStateKind.pastDue,
-      endsAt: DateTime.utc(2026, 12, 12),
+      endsAt: DateTime(2026, 12, 12),
     ),
   ),
   UserSummary(
     id: 'u4',
     email: 'diego@example.com',
     displayName: 'Diego Lima',
-    createdAt: DateTime.utc(2026, 11, 29, 7),
+    createdAt: DateTime(2026, 11, 29, 7),
     subscription: UserSubscription(
       plan: PlanId.sync,
       source: SubscriptionSource.paid,
       state: SubscriptionStateKind.ended,
-      endsAt: DateTime.utc(2026, 11, 30),
-      dataDeletesAt: DateTime.utc(2027, 2, 28),
+      endsAt: DateTime(2026, 11, 30),
+      dataDeletesAt: DateTime(2027, 2, 28),
     ),
   ),
   UserSummary(
     id: 'u5',
     email: 'elisa@example.com',
     displayName: 'Elisa Rocha',
-    createdAt: DateTime.utc(2026, 12, 14, 21),
+    createdAt: DateTime(2026, 12, 14, 21),
   ),
 ];
 
@@ -1586,5 +1832,5 @@ class _Billing with _Unanswered implements BillingRepository {
 class _DueReminder extends BackupReminderNotifier {
   @override
   Future<BackupReminder> build() async =>
-      BackupReminder(show: true, lastSaved: DateTime.utc(2026, 12, 1, 18));
+      BackupReminder(show: true, lastSaved: DateTime(2026, 12, 1, 12));
 }
