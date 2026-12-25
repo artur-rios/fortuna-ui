@@ -18,17 +18,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Fortuna takes its look from Bifrost, the design system the platform's apps share, at every width from a phone's to
   a desktop's: its colours, in Fortuna's gold accent where the app had a green one, in the light theme and the dark
-  one, and its typefaces, bundled with the app rather than fetched: Geist for the text, and JetBrains Mono for
-  recovery codes, the authenticator's secret and an imported row's own text. *Settings → Appearance* offers the same
-  three choices as before, the system's theme by default. Nothing about the data, the API, the screens' addresses or
+  one, and its typefaces, which are bundled with the app, in place of the platform's default font: Geist for the
+  text, and JetBrains Mono for codes, identifiers and file names (recovery codes, the authenticator's secret, an
+  imported row's own text and its reference, the audit trail's record ids, an attachment's file name and the name of
+  the file chosen for an import). *Settings → Appearance* offers the same three choices as before, the system's theme
+  by default. Nothing about the data, the API, the screens' addresses or
   what each screen does has changed.
-- The themes' text and accent colours are the design system's, each checked for WCAG AA contrast on the grounds it is
-  drawn on, in both themes; a button with the keyboard's focus is ringed in the accent colour; and on a touch screen
-  buttons, checkboxes and dropdowns are at least 48 px high.
+- The themes' text and accent colours are the design system's, each held to WCAG AA contrast on the grounds it is
+  drawn on, in both themes, by Bifrost's own check of its colours; a button with the keyboard's focus is ringed in the
+  accent colour; and on the web and on Android buttons, checkboxes and dropdowns are at least 48 px high (44 px on
+  Linux and Windows).
 - The navigation keeps its two forms on either side of 840 px wide: from there, a sidebar on a floating panel, headed
-  by Fortuna's logo and name; below it, the bottom bar with four destinations and *More*, whose sheet lists the
-  others. From 840 px a screen's title is drawn large, and the screens' lists, forms and filters start where their
-  title starts.
+  by Fortuna's logo and name; below it, a bottom bar. An account owner's bar holds four destinations and *More*,
+  whose sheet now lists the destinations that are not in the bar (it listed all of them); an administrator's few
+  destinations fit in the bar, with no *More*. A screen under no destination, such as *Plans* or the form of a
+  transfer or of an installment purchase, highlights none in the sidebar and *More* in an owner's bar, as before.
+  From 840 px a screen's title is drawn large, except in a window less than 480 px high and on the framed screens
+  below, and a title too long for its bar at that size is drawn smaller rather than cut. The screens' lists, forms
+  and filters start where their title starts.
 - The signed-out screens (setup, the sign-ins, sign-up, the two-factor challenge, password recovery, local account
   recovery and creation), the pages Moneta's checkout returns to and the not-found page share one frame: Fortuna's
   logo and name above a card a form wide, floating on the page from 840 px and edge to edge on a phone. The
@@ -37,7 +44,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Below 840 px, a question that asks for confirmation, such as deleting, cancelling or leaving, rises from the bottom
   as a sheet with its buttons full width, and an editor opens full screen with a close button and its main action at
   the bottom; from 840 px both stay centred dialogs. The question before signing out with a copy on this device, and
-  the one that discards a lost copy, stay centred dialogs at every width. The date pickers are unchanged.
+  the one that discards a lost copy, stay centred dialogs at every width. The date pickers keep their form, in the new
+  colours and typeface.
 - States are told by an icon beside their words, not by colour alone: a statement's state (open, closed or settled),
   the *Projected* pill, a budget over its limit, an overdue commitment in the projections, the health report's
   states, an import's outcome, a connection's state, a deleted record's mark and *Your plan* in *Plans*. Notices,
