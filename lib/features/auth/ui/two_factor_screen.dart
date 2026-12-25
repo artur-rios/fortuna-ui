@@ -16,7 +16,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
-import '../../../shared/widgets/dialogs.dart';
 import '../data/two_factor_repository.dart';
 import '../state/two_factor_controller.dart';
 
@@ -55,7 +54,7 @@ class _TwoFactorScreenState extends ConsumerState<TwoFactorScreen> {
         if (didPop || !mounted) return;
 
         final navigator = Navigator.of(context);
-        final leave = await showAppDialog<bool>(
+        final leave = await showBifrostDialog<bool>(
           context: context,
           size: BifrostDialogSize.confirmation,
           title: 'Leave without keeping your codes?',

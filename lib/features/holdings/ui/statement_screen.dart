@@ -20,7 +20,6 @@ import '../../../core/format/supported_locales.dart';
 import '../../../core/network/offline_capabilities.dart';
 import '../../../core/result/result.dart';
 import '../../../core/time/clock.dart';
-import '../../../shared/widgets/dialogs.dart';
 import '../../../shared/widgets/money_text.dart';
 import '../../../shared/widgets/offline_unavailable.dart';
 import '../../preferences/state/preferences_controller.dart';
@@ -250,7 +249,7 @@ class _Actions extends ConsumerWidget {
   Future<void> _confirmClose(BuildContext context, WidgetRef ref) async {
     final messenger = ScaffoldMessenger.of(context);
 
-    final confirmed = await showAppDialogRoute<bool>(
+    final confirmed = await showBifrostDialogRoute<bool>(
       context: context,
       size: BifrostDialogSize.confirmation,
       builder: (context) => BifrostDialogLayout(

@@ -7,7 +7,6 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/format/supported_locales.dart';
-import '../../../shared/widgets/dialogs.dart';
 import '../../billing/state/billing_refusals.dart';
 import '../../billing/ui/refusal_action.dart';
 import '../../preferences/state/preferences_controller.dart';
@@ -229,7 +228,7 @@ class _ConnectionCard extends ConsumerWidget {
   }
 
   Future<void> _reauthenticate(BuildContext context, WidgetRef ref) async {
-    final confirmed = await showAppDialogRoute<bool>(
+    final confirmed = await showBifrostDialogRoute<bool>(
       context: context,
       size: BifrostDialogSize.confirmation,
       builder: (context) => BifrostDialogLayout(
@@ -271,7 +270,7 @@ class _ConnectionCard extends ConsumerWidget {
   }
 
   Future<void> _revoke(BuildContext context, WidgetRef ref) async {
-    final confirmed = await showAppDialogRoute<bool>(
+    final confirmed = await showBifrostDialogRoute<bool>(
       context: context,
       size: BifrostDialogSize.confirmation,
       builder: (context) => BifrostDialogLayout(

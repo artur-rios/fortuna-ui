@@ -8,7 +8,6 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/format/supported_locales.dart';
-import '../../../shared/widgets/dialogs.dart';
 import '../../preferences/state/preferences_controller.dart';
 import '../data/billing_repository.dart';
 import '../domain/plans.dart';
@@ -68,7 +67,7 @@ Future<bool?> _confirm(
       : 'The change applies at the end of the period you have paid, on '
             '${date(end)}.';
 
-  return showAppDialogRoute<bool>(
+  return showBifrostDialogRoute<bool>(
     context: context,
     size: BifrostDialogSize.confirmation,
     builder: (context) => BifrostDialogLayout(

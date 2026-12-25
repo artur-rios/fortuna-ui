@@ -8,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/result/result.dart';
-import '../../../shared/widgets/dialogs.dart';
 import '../../preferences/state/currency_providers.dart';
 import '../data/investment_repository.dart';
 import '../state/investment_providers.dart';
@@ -17,7 +16,7 @@ Future<void> showInvestmentEditor(
   BuildContext context,
   WidgetRef ref, {
   Investment? investment,
-}) => showAppDialogRoute<void>(
+}) => showBifrostDialogRoute<void>(
   context: context,
   builder: (context) => InvestmentEditor(investment: investment),
 );

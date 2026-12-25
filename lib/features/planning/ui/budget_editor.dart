@@ -12,7 +12,6 @@ import '../../../core/format/money_parser.dart';
 import '../../../core/format/supported_locales.dart';
 import '../../../core/result/result.dart';
 import '../../../core/time/clock.dart';
-import '../../../shared/widgets/dialogs.dart';
 import '../../categories/data/category_repository.dart';
 import '../../categories/state/category_providers.dart';
 import '../../preferences/state/currency_providers.dart';
@@ -24,7 +23,7 @@ Future<void> showBudgetEditor(
   BuildContext context,
   WidgetRef ref, {
   Budget? budget,
-}) => showAppDialogRoute<void>(
+}) => showBifrostDialogRoute<void>(
   context: context,
   builder: (context) => BudgetEditor(budget: budget),
 );

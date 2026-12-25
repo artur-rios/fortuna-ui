@@ -12,7 +12,6 @@ import '../../../core/format/money_parser.dart';
 import '../../../core/format/supported_locales.dart';
 import '../../../core/result/result.dart';
 import '../../../core/time/clock.dart';
-import '../../../shared/widgets/dialogs.dart';
 import '../../holdings/data/account_repository.dart';
 import '../../holdings/data/investment_repository.dart';
 import '../../holdings/state/account_providers.dart';
@@ -26,7 +25,7 @@ Future<void> showGoalEditor(
   BuildContext context,
   WidgetRef ref, {
   Goal? goal,
-}) => showAppDialogRoute<void>(
+}) => showBifrostDialogRoute<void>(
   context: context,
   builder: (context) => GoalEditor(goal: goal),
 );

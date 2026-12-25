@@ -16,7 +16,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/format/money_parser.dart';
 import '../../../core/format/supported_locales.dart';
 import '../../../core/result/result.dart';
-import '../../../shared/widgets/dialogs.dart';
 import '../../preferences/state/currency_providers.dart';
 import '../../preferences/state/preferences_controller.dart';
 import '../data/account_repository.dart';
@@ -27,7 +26,7 @@ Future<void> showAccountEditor(
   BuildContext context,
   WidgetRef ref, {
   FinancialAccount? account,
-}) => showAppDialogRoute<void>(
+}) => showBifrostDialogRoute<void>(
   context: context,
   builder: (context) => AccountEditor(account: account),
 );

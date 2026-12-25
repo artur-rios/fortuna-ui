@@ -18,7 +18,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/web/storage_safety.dart';
-import '../../../shared/widgets/dialogs.dart';
 import '../../../shared/widgets/entry_page.dart';
 import '../../data_safety/ui/web_risk_statement.dart';
 import '../data/local_account_repository.dart';
@@ -70,7 +69,7 @@ class _CreateLocalAccountScreenState
 
   /// `AF-04`. Returns whether leaving is allowed.
   Future<bool> _confirmLeaving() async {
-    final leave = await showAppDialog<bool>(
+    final leave = await showBifrostDialog<bool>(
       context: context,
       size: BifrostDialogSize.confirmation,
       title: 'Leave without keeping your codes?',

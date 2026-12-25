@@ -12,7 +12,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/web/storage_safety.dart';
-import '../../../shared/widgets/dialogs.dart';
 import '../../../shared/widgets/entry_page.dart';
 import '../../data_safety/ui/web_risk_statement.dart';
 import '../state/local_sign_in_controller.dart';
@@ -73,7 +72,7 @@ class _LocalSignInScreenState extends ConsumerState<LocalSignInScreen> {
     final where = ref.read(isWebProvider)
         ? 'in this browser'
         : 'on this device';
-    final recover = await showAppDialog<bool>(
+    final recover = await showBifrostDialog<bool>(
       context: context,
       size: BifrostDialogSize.confirmation,
       title: 'There is no password reset here',

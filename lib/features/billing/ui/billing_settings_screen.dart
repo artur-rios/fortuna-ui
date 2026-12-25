@@ -16,7 +16,6 @@ import '../../../core/format/supported_locales.dart';
 import '../../../core/result/result.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
-import '../../../shared/widgets/dialogs.dart';
 import '../../preferences/state/preferences_controller.dart';
 import '../data/billing_repository.dart';
 import '../domain/plans.dart';
@@ -370,7 +369,7 @@ class _Subscription extends ConsumerWidget {
     final endText = end == null
         ? 'the end of the period you have paid'
         : DateFormat.yMMMd(tag).format(end.toLocal());
-    final confirmed = await showAppDialogRoute<bool>(
+    final confirmed = await showBifrostDialogRoute<bool>(
       context: context,
       size: BifrostDialogSize.confirmation,
       builder: (context) => BifrostDialogLayout(

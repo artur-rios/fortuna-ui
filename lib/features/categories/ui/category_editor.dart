@@ -5,7 +5,6 @@ import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../shared/widgets/dialogs.dart';
 import '../data/category_repository.dart';
 import '../state/category_providers.dart';
 
@@ -14,7 +13,7 @@ Future<void> showCategoryEditor(
   BuildContext context,
   WidgetRef ref, {
   Category? editing,
-}) => showAppDialogRoute<void>(
+}) => showBifrostDialogRoute<void>(
   context: context,
   builder: (context) => _CategoryEditor(editing: editing),
 );

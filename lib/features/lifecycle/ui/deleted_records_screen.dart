@@ -23,7 +23,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/format/supported_locales.dart';
 import '../../../core/result/result.dart';
-import '../../../shared/widgets/dialogs.dart';
 import '../../../shared/widgets/money_text.dart';
 import '../../preferences/state/preferences_controller.dart';
 import '../data/deleted_record_repository.dart';
@@ -122,7 +121,7 @@ class _RecordTileState extends ConsumerState<_RecordTile> {
   Future<void> _purge() async {
     final record = widget.record;
 
-    final confirmed = await showAppDialogRoute<bool>(
+    final confirmed = await showBifrostDialogRoute<bool>(
       context: context,
       size: BifrostDialogSize.confirmation,
       builder: (context) => BifrostDialogLayout(

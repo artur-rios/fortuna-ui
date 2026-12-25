@@ -18,7 +18,6 @@ import '../../../core/config/instance_config.dart';
 import '../../../core/format/supported_locales.dart';
 import '../../../core/session/session.dart';
 import '../../../core/web/storage_safety.dart';
-import '../../../shared/widgets/dialogs.dart';
 import '../../data_safety/ui/storage_status_section.dart';
 import '../../preferences/state/preferences_controller.dart';
 import '../data/consent_repository.dart';
@@ -46,7 +45,7 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
   Future<void> _askFor(Consent consent) async {
     final controller = ref.read(consentControllerProvider.notifier);
 
-    final agreed = await showAppDialog<bool>(
+    final agreed = await showBifrostDialog<bool>(
       context: context,
       size: BifrostDialogSize.confirmation,
       title: consent.label,
@@ -91,7 +90,7 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
 
     if (!mounted) return;
 
-    final confirmed = await showAppDialog<bool>(
+    final confirmed = await showBifrostDialog<bool>(
       context: context,
       size: BifrostDialogSize.confirmation,
       title: 'Withdraw this consent?',

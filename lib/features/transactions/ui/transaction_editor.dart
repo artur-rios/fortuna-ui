@@ -17,7 +17,6 @@ import '../../../core/format/money_parser.dart';
 import '../../../core/format/supported_locales.dart';
 import '../../../core/result/result.dart';
 import '../../../core/time/clock.dart';
-import '../../../shared/widgets/dialogs.dart';
 import '../../categories/data/category_repository.dart';
 import '../../categories/state/category_providers.dart';
 import '../../preferences/state/preferences_controller.dart';
@@ -29,7 +28,7 @@ Future<void> showTransactionEditor(
   BuildContext context,
   WidgetRef ref,
   Transaction transaction,
-) => showAppDialogRoute<void>(
+) => showBifrostDialogRoute<void>(
   context: context,
   builder: (context) => TransactionEditor(transaction: transaction),
 );
@@ -141,7 +140,7 @@ class _TransactionEditorState extends ConsumerState<TransactionEditor> {
 
   /// Step 4: deletion, confirmed first.
   Future<void> _delete() async {
-    final confirmed = await showAppDialogRoute<bool>(
+    final confirmed = await showBifrostDialogRoute<bool>(
       context: context,
       size: BifrostDialogSize.confirmation,
       builder: (context) => BifrostDialogLayout(

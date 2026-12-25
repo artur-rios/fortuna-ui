@@ -17,7 +17,6 @@ import '../../../core/result/result.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
 import '../../../core/time/clock.dart';
-import '../../../shared/widgets/dialogs.dart';
 import '../../../shared/widgets/page_bar.dart';
 import '../../billing/data/billing_repository.dart';
 import '../../billing/domain/billing_users.dart';
@@ -138,7 +137,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
   }
 
   Future<void> _grant(UserSummary user) async {
-    final granted = await showAppDialogRoute<bool>(
+    final granted = await showBifrostDialogRoute<bool>(
       context: context,
       size: BifrostDialogSize.confirmation,
       builder: (_) => _GrantDialog(user: user),
@@ -149,7 +148,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
   }
 
   Future<void> _remove(UserSummary user) async {
-    final deletes = await showAppDialogRoute<_Removed>(
+    final deletes = await showBifrostDialogRoute<_Removed>(
       context: context,
       size: BifrostDialogSize.confirmation,
       builder: (_) => _RemoveDialog(user: user),

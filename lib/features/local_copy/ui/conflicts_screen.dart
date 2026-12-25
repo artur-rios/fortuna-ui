@@ -17,7 +17,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/config/instance_config.dart';
 import '../../../core/format/supported_locales.dart';
 import '../../../core/session/session_controller.dart';
-import '../../../shared/widgets/dialogs.dart';
 import '../../preferences/state/preferences_controller.dart';
 import '../domain/change_description.dart';
 import '../domain/replica.dart';
@@ -56,7 +55,7 @@ class _ConflictsScreenState extends ConsumerState<ConflictsScreen> {
   );
 
   Future<void> _discard(ReplicaConflict conflict) async {
-    final confirmed = await showAppDialogRoute<bool>(
+    final confirmed = await showBifrostDialogRoute<bool>(
       context: context,
       size: BifrostDialogSize.confirmation,
       builder: (context) => BifrostDialogLayout(

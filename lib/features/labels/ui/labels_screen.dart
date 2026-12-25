@@ -11,7 +11,6 @@ import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../shared/widgets/dialogs.dart';
 import '../../session/ui/sign_out_action.dart';
 import '../data/label_repository.dart';
 import '../state/label_providers.dart';
@@ -129,7 +128,7 @@ class _LabelTile extends ConsumerWidget {
   );
 
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
-    final confirmed = await showAppDialogRoute<bool>(
+    final confirmed = await showBifrostDialogRoute<bool>(
       context: context,
       size: BifrostDialogSize.confirmation,
       builder: (context) => BifrostDialogLayout(
@@ -196,7 +195,7 @@ Future<void> showLabelEditor(
   WidgetRef ref, {
   required LabelKind kind,
   Label? editing,
-}) => showAppDialogRoute<void>(
+}) => showBifrostDialogRoute<void>(
   context: context,
   builder: (context) => _LabelEditor(kind: kind, editing: editing),
 );

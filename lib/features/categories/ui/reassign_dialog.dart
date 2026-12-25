@@ -5,7 +5,6 @@ import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../shared/widgets/dialogs.dart';
 import '../data/category_repository.dart';
 import '../state/category_providers.dart';
 
@@ -13,7 +12,7 @@ Future<void> showReassignDialog(
   BuildContext context,
   WidgetRef ref, {
   required Category from,
-}) => showAppDialogRoute<void>(
+}) => showBifrostDialogRoute<void>(
   context: context,
   size: BifrostDialogSize.confirmation,
   builder: (context) => _ReassignDialog(from: from),

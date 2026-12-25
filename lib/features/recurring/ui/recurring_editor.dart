@@ -13,7 +13,6 @@ import '../../../core/format/money_parser.dart';
 import '../../../core/format/supported_locales.dart';
 import '../../../core/result/result.dart';
 import '../../../core/time/clock.dart';
-import '../../../shared/widgets/dialogs.dart';
 import '../../categories/data/category_repository.dart' show Category;
 import '../../categories/state/category_providers.dart';
 import '../../holdings/state/account_providers.dart';
@@ -37,7 +36,7 @@ const deletionKeepsRecorded =
 Future<void> showRecurringEditor(BuildContext context, {RecurringRule? rule}) =>
     // A sheet on a phone, whose title wraps: the full-screen form's bar
     // cuts "New recurring commitment" at 360 px.
-    showAppDialogRoute<void>(
+    showBifrostDialogRoute<void>(
       context: context,
       size: BifrostDialogSize.confirmation,
       builder: (context) => RecurringEditor(rule: rule),
@@ -181,7 +180,7 @@ class _RecurringEditorState extends ConsumerState<RecurringEditor> {
 
     // AF-04: what happens to the recorded occurrences is said before, not
     // after, the user commits to it.
-    final confirmed = await showAppDialogRoute<bool>(
+    final confirmed = await showBifrostDialogRoute<bool>(
       context: context,
       size: BifrostDialogSize.confirmation,
       builder: (context) => BifrostDialogLayout(

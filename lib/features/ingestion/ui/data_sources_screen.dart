@@ -17,7 +17,6 @@ import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../shared/widgets/dialogs.dart';
 import '../../billing/ui/refusal_action.dart';
 import '../../privacy/data/consent_repository.dart';
 import '../../privacy/state/consent_controller.dart';
@@ -181,7 +180,7 @@ class _SourceTile extends ConsumerWidget {
 
     if (!context.mounted) return;
 
-    await showAppDialogRoute<void>(
+    await showBifrostDialogRoute<void>(
       context: context,
       builder: (context) => _ConnectDialog(source: source),
     );
@@ -201,7 +200,7 @@ Future<bool?> showDisclosure(
   BuildContext context,
   WidgetRef ref, {
   required Consent? consent,
-}) => showAppDialogRoute<bool>(
+}) => showBifrostDialogRoute<bool>(
   context: context,
   size: BifrostDialogSize.confirmation,
   builder: (context) => _DisclosureDialog(consent: consent),
