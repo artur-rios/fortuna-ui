@@ -257,21 +257,20 @@ class _BudgetTile extends ConsumerWidget {
                   ],
                 ),
 
+                // The icon carries the tone; the words stay in the text
+                // colour rather than resting on red.
                 if (budget.isExceeded) ...[
-                  const SizedBox(height: 8),
+                  const SizedBox(height: BifrostSpace.s8),
                   Row(
                     key: Key('budgets.exceeded.${budget.id}'),
                     children: [
                       Icon(
                         Icons.warning_amber_outlined,
-                        size: 16,
-                        color: theme.colorScheme.error,
+                        size: BifrostSpace.s16,
+                        color: BifrostColors.of(context).error,
                       ),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Over the budget',
-                        style: TextStyle(color: theme.colorScheme.error),
-                      ),
+                      const SizedBox(width: BifrostSpace.s8),
+                      const Text('Over the budget'),
                     ],
                   ),
                 ],

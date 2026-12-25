@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:decimal/decimal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -680,6 +681,37 @@ void main() {
       expect(find.byKey(const Key('budgets.exceeded.b1')), findsOneWidget);
       expect(find.text('Over by'), findsOneWidget);
       expect(find.textContaining('100.00'), findsOneWidget);
+    });
+
+    testWidgets('Given the API reports the budget exceeded '
+        'When it is listed '
+        'Then the overage line has its icon in the error colour and its '
+        'words in the text colour, not resting on red words', (tester) async {
+      await pumpBudgets(
+        tester,
+        FakeBudgets(
+          onList: () => Success([
+            budget(
+              amount: '800.00',
+              spent: '900.00',
+              remaining: '0',
+              overage: '100.00',
+              isExceeded: true,
+            ),
+          ]),
+        ),
+      );
+
+      final line = find.byKey(const Key('budgets.exceeded.b1'));
+      final colors = BifrostColors.of(tester.element(line));
+      final icon = tester.widget<Icon>(
+        find.descendant(of: line, matching: find.byType(Icon)),
+      );
+      final words = tester.widget<Text>(
+        find.descendant(of: line, matching: find.text('Over the budget')),
+      );
+      expect(icon.color, colors.error);
+      expect(words.style?.color, isNot(colors.error));
     });
 
     testWidgets('Given a budget within its ceiling '

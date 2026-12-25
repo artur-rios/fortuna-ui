@@ -442,15 +442,29 @@ class _ObligationsSection extends ConsumerWidget {
                               DateFormat.yMMMd(locale).format(item.dueDate),
                               style: theme.textTheme.bodySmall,
                             ),
+                            // Named, and marked by an icon in the error
+                            // colour beside words in the text colour, rather
+                            // than resting on red (NFR-17).
                             if (item.isOverdue)
-                              Text(
-                                // Named as well as coloured (NFR-17).
-                                'Overdue by ${item.daysOverdue} '
-                                '${item.daysOverdue == 1 ? 'day' : 'days'}',
-                                key: Key('obligations.overdue.${item.id}'),
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.error,
-                                ),
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.error_outline,
+                                    size: BifrostSpace.s16,
+                                    color: BifrostColors.of(context).error,
+                                  ),
+                                  const SizedBox(width: BifrostSpace.s8),
+                                  Flexible(
+                                    child: Text(
+                                      'Overdue by ${item.daysOverdue} '
+                                      '${item.daysOverdue == 1 ? 'day' : 'days'}',
+                                      key: Key(
+                                        'obligations.overdue.${item.id}',
+                                      ),
+                                      style: theme.textTheme.bodySmall,
+                                    ),
+                                  ),
+                                ],
                               ),
                           ],
                         ),
@@ -484,6 +498,11 @@ class _ProjectedCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
+    // Outlined, beside the filled cards of records. Drawn by hand: Bifrost's
+    // card theme gives every card a filled shape with no side, so
+    // `Card.outlined` would come out filled. The outline is the theme's
+    // `outline` (Bifrost's field border), the stronger of its two borders,
+    // since this line is what tells a forecast from a record.
     return Container(
       key: Key('projected.${title.toLowerCase().replaceAll(' ', '-')}'),
       decoration: BoxDecoration(
