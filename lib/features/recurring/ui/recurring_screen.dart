@@ -67,72 +67,55 @@ class RecurringScreen extends ConsumerWidget {
           ? _NothingToScheduleAgainst(missing: missing.join(' and '))
           : rules.when(
               loading: () => const Center(child: CircularProgressIndicator()),
-              error: (error, _) => Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(32),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text('$error', textAlign: TextAlign.center),
-                      const SizedBox(height: 24),
-                      FilledButton(
-                        key: const Key('recurring.retry'),
-                        onPressed: () => ref.invalidate(recurringRulesProvider),
-                        child: const Text('Try again'),
-                      ),
-                    ],
-                  ),
+              error: (error, _) => BifrostErrorState(
+                title: '$error',
+                action: FilledButton(
+                  key: const Key('recurring.retry'),
+                  onPressed: () => ref.invalidate(recurringRulesProvider),
+                  child: const Text('Try again'),
                 ),
               ),
               data: (list) {
                 // AF-06.
                 if (list.isEmpty) {
-                  return Center(
+                  return BifrostEmptyState(
                     key: const Key('recurring.empty'),
-                    child: Padding(
-                      padding: const EdgeInsets.all(32),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.event_repeat_outlined, size: 40),
-                          const SizedBox(height: 16),
-                          Text(
-                            'No recurring commitments yet',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          const SizedBox(height: 8),
-                          const Text(
-                            'Define the rent, a salary or a subscription once, '
-                            'and it is recorded on its schedule.',
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: 24),
-                          FilledButton(
-                            key: const Key('recurring.emptyAdd'),
-                            onPressed: add,
-                            child: const Text('Define a recurring commitment'),
-                          ),
-                        ],
-                      ),
+                    icon: Icons.event_repeat_outlined,
+                    title: 'No recurring commitments yet',
+                    message:
+                        'Define the rent, a salary or a subscription once, '
+                        'and it is recorded on its schedule.',
+                    action: FilledButton(
+                      key: const Key('recurring.emptyAdd'),
+                      onPressed: add,
+                      child: const Text('Define a recurring commitment'),
                     ),
                   );
                 }
 
+                // The keyline, as the cards' lists: on the page's inset, its
+                // note and its cards a token apart, and room at the end for
+                // the floating button.
                 return ListView(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: context.bifrostPageInset,
-                    vertical: BifrostSpace.s12,
+                  padding: EdgeInsets.fromLTRB(
+                    context.bifrostPageInset,
+                    BifrostSpace.s12,
+                    context.bifrostPageInset,
+                    BifrostSpace.s56 + BifrostSpace.s32,
                   ),
                   children: [
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+                      padding: const EdgeInsets.only(bottom: BifrostSpace.s12),
                       child: Text(
                         'Rules that record transactions on a schedule. What '
                         'they have recorded is with your other transactions.',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ),
-                    for (final rule in list) _RuleTile(rule: rule),
+                    for (final (index, rule) in list.indexed) ...[
+                      if (index > 0) const SizedBox(height: BifrostSpace.s12),
+                      _RuleTile(rule: rule),
+                    ],
                   ],
                 );
               },
@@ -147,41 +130,22 @@ class _NothingToScheduleAgainst extends StatelessWidget {
   final String missing;
 
   @override
-  Widget build(BuildContext context) => Center(
+  Widget build(BuildContext context) => BifrostEmptyState(
     key: const Key('recurring.prerequisites'),
-    child: Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.playlist_add_outlined, size: 40),
-          const SizedBox(height: 16),
-          Text(
-            'Set up $missing first',
-            style: Theme.of(context).textTheme.titleMedium,
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'A recurring commitment is recorded on an account or a card, '
-            'under a category.',
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 24),
-          FilledButton(
-            key: const Key('recurring.setUp'),
-            onPressed: () => context.go(
-              missing.startsWith('a category')
-                  ? Routes.categories
-                  : Routes.accounts,
-            ),
-            child: Text(
-              missing.startsWith('a category')
-                  ? 'Go to categories'
-                  : 'Go to accounts',
-            ),
-          ),
-        ],
+    icon: Icons.playlist_add_outlined,
+    title: 'Set up $missing first',
+    message:
+        'A recurring commitment is recorded on an account or a card, '
+        'under a category.',
+    action: FilledButton(
+      key: const Key('recurring.setUp'),
+      onPressed: () => context.go(
+        missing.startsWith('a category') ? Routes.categories : Routes.accounts,
+      ),
+      child: Text(
+        missing.startsWith('a category')
+            ? 'Go to categories'
+            : 'Go to accounts',
       ),
     ),
   );
@@ -234,7 +198,7 @@ class _RuleTile extends ConsumerWidget {
       child: InkWell(
         onTap: () => unawaited(showRecurringEditor(context, rule: rule)),
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(BifrostSpace.s16),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
