@@ -10,6 +10,8 @@ import 'package:fortuna_ui/features/auth/ui/two_factor_screen.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../../support/look_expectations.dart';
+
 const _otpUri =
     'otpauth://totp/Fortuna:someone@example.com'
     '?secret=JBSWY3DPEHPK3PXP&issuer=Fortuna';
@@ -695,6 +697,41 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('will not be shown again'), findsOneWidget);
+    });
+
+    testWidgets('Given the recovery codes are showing '
+        'When they are drawn '
+        'Then they sit in a box of the container tone, with the radius of a '
+        'card', (tester) async {
+      await pumpScreen(tester, FakeTwoFactor());
+      await reachRecoveryCodes(tester);
+
+      final codes = find.byKey(const Key('twoFactor.codes'));
+      final colors = BifrostColors.of(tester.element(codes));
+      final decoration =
+          tester.widget<Container>(codes).decoration! as BoxDecoration;
+      expect(decoration.color, colors.container);
+      expect(
+        decoration.borderRadius,
+        BorderRadius.circular(BifrostRadius.card),
+      );
+    });
+
+    testWidgets('Given a desktop window '
+        'When two-factor is off '
+        "Then its status and its form start on the page's keyline, at most "
+        "a form's width", (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pumpScreen(tester, FakeTwoFactor());
+
+      final status = find.byKey(const Key('twoFactor.status'));
+      final inset = pageInsetAt(tester, status);
+      expect(tester.getTopLeft(status).dx, inset);
+      final enable = tester.getRect(find.byKey(const Key('twoFactor.enable')));
+      expect(enable.left, inset);
+      expect(enable.width, BifrostSizes.formMax);
     });
 
     testWidgets('Given the account cannot hold a second factor '

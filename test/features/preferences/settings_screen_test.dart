@@ -1,3 +1,4 @@
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +18,8 @@ import 'package:fortuna_ui/features/preferences/data/currency_repository.dart';
 import 'package:fortuna_ui/features/preferences/state/preferences_controller.dart';
 import 'package:fortuna_ui/features/preferences/ui/settings_screen.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../support/look_expectations.dart';
 
 class _Currencies implements CurrencyRepository {
   _Currencies(this._result);
@@ -263,6 +266,63 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('could not be saved'), findsOneWidget);
+    });
+
+    testWidgets('Given preference storage refuses to save '
+        'When the screen says so '
+        "Then its notice is in the warning's tone: the icon in the warning "
+        "colour, the words in the text colour, on the warning's tint", (
+      tester,
+    ) async {
+      await pumpSettings(tester, store: _UnwritableStore());
+      await tester.tap(find.text('Dark'));
+      await tester.pumpAndSettle();
+
+      final words = find.textContaining('could not be saved');
+      final colors = BifrostColors.of(tester.element(words));
+      final notice = tester.widget<DecoratedBox>(
+        find.ancestor(of: words, matching: find.byType(DecoratedBox)).first,
+      );
+      final decoration = notice.decoration as BoxDecoration;
+      expect(decoration.color, colors.tint(colors.warning));
+      expect(
+        decoration.borderRadius,
+        BorderRadius.circular(BifrostRadius.card),
+      );
+      expect(
+        tester.widget<Icon>(find.byIcon(Icons.warning_amber_outlined)).color,
+        colors.warning,
+      );
+      expectInTextColour(tester, words);
+    });
+
+    testWidgets('Given a desktop window '
+        'When the settings settle '
+        "Then the section titles are the text theme's, and the rows start "
+        "on the page's keyline, at most a form's width", (tester) async {
+      await pumpSettings(tester);
+
+      final heading = find.text('Appearance');
+      expect(
+        tester.widget<Text>(heading).style,
+        Theme.of(tester.element(heading)).textTheme.titleSmall,
+      );
+      final inset = pageInsetAt(tester, find.byType(ListView));
+      final title = tester.getRect(find.text('Appearance'));
+      final radio = tester.getRect(
+        find
+            .descendant(
+              of: find.widgetWithText(RadioListTile<ThemeMode>, 'Dark'),
+              matching: find.byType(Radio<ThemeMode>),
+            )
+            .first,
+      );
+      final tile = tester.getRect(
+        find.widgetWithText(RadioListTile<ThemeMode>, 'Dark'),
+      );
+      expect(title.left, inset);
+      expect(radio.left, inset);
+      expect(tile.width, BifrostSizes.formMax);
     });
 
     testWidgets('Given payments are on and no subscription '

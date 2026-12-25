@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -80,175 +81,204 @@ class SettingsScreen extends ConsumerWidget {
         context,
         AppBar(title: const Text('Settings'), actions: const [SignOutAction()]),
       ),
-      body: ListView(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        children: [
-          if (!preferences.persisted)
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
-              child: _NotSavedNotice(),
+      // The keyline: the list on the page's inset, its rows flush with it,
+      // and at most a form's width, as the forms' columns are.
+      body: LayoutBuilder(
+        builder: (context, constraints) => ListView(
+          padding: EdgeInsetsDirectional.fromSTEB(
+            context.bifrostPageInset,
+            BifrostSpace.s8,
+            math.max(
+              context.bifrostPageInset,
+              constraints.maxWidth -
+                  context.bifrostPageInset -
+                  BifrostSizes.formMax,
+            ),
+            BifrostSpace.s8,
+          ),
+          children: [
+            if (!preferences.persisted)
+              const Padding(
+                padding: EdgeInsets.only(top: BifrostSpace.s8),
+                child: _NotSavedNotice(),
+              ),
+
+            const _SectionHeader('Appearance'),
+            RadioGroup<ThemeMode>(
+              groupValue: preferences.themeMode,
+              onChanged: (value) => unawaited(
+                controller.setThemeMode(value ?? preferences.themeMode),
+              ),
+              child: Column(
+                children: [
+                  for (final mode in ThemeMode.values)
+                    RadioListTile<ThemeMode>(
+                      value: mode,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(switch (mode) {
+                        ThemeMode.system => 'Match the system',
+                        ThemeMode.light => 'Light',
+                        ThemeMode.dark => 'Dark',
+                      }),
+                    ),
+                ],
+              ),
             ),
 
-          const _SectionHeader('Appearance'),
-          RadioGroup<ThemeMode>(
-            groupValue: preferences.themeMode,
-            onChanged: (value) => unawaited(
-              controller.setThemeMode(value ?? preferences.themeMode),
-            ),
-            child: Column(
-              children: [
-                for (final mode in ThemeMode.values)
-                  RadioListTile<ThemeMode>(
-                    value: mode,
-                    title: Text(switch (mode) {
-                      ThemeMode.system => 'Match the system',
-                      ThemeMode.light => 'Light',
-                      ThemeMode.dark => 'Dark',
-                    }),
-                  ),
-              ],
-            ),
-          ),
-
-          const Divider(),
-          const _SectionHeader('Language and formatting'),
-          RadioGroup<Locale>(
-            groupValue: preferences.locale,
-            onChanged: (value) =>
-                unawaited(controller.setLocale(value ?? preferences.locale)),
-            child: Column(
-              children: [
-                for (final locale in SupportedLocales.all)
-                  RadioListTile<Locale>(
-                    value: locale,
-                    title: Text(_localeNames[SupportedLocales.tagOf(locale)]!),
-                    subtitle: Text(SupportedLocales.tagOf(locale)),
-                  ),
-              ],
-            ),
-          ),
-
-          const Divider(),
-          const _SectionHeader('Display currency'),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Text(
-              'Figures are converted by the instance, which records the rate it '
-              'used. Anything it cannot convert is shown in its own currency.',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ),
-          RadioGroup<String?>(
-            groupValue: preferences.displayCurrency,
-            onChanged: (value) =>
-                unawaited(controller.setDisplayCurrency(value)),
-            child: Column(
-              children: [
-                const RadioListTile<String?>(
-                  value: null,
-                  title: Text('Each in its own currency'),
-                ),
-                ...currencies.maybeWhen(
-                  data: (list) => [
-                    for (final currency in list)
-                      RadioListTile<String?>(
-                        value: currency.code,
-                        title: Text('${currency.code} — ${currency.name}'),
+            const Divider(),
+            const _SectionHeader('Language and formatting'),
+            RadioGroup<Locale>(
+              groupValue: preferences.locale,
+              onChanged: (value) =>
+                  unawaited(controller.setLocale(value ?? preferences.locale)),
+              child: Column(
+                children: [
+                  for (final locale in SupportedLocales.all)
+                    RadioListTile<Locale>(
+                      value: locale,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        _localeNames[SupportedLocales.tagOf(locale)]!,
                       ),
-                  ],
-                  orElse: () => const <Widget>[],
+                      subtitle: Text(SupportedLocales.tagOf(locale)),
+                    ),
+                ],
+              ),
+            ),
+
+            const Divider(),
+            const _SectionHeader('Display currency'),
+            Padding(
+              padding: const EdgeInsets.only(bottom: BifrostSpace.s8),
+              child: Text(
+                'Figures are converted by the instance, which records the rate it '
+                'used. Anything it cannot convert is shown in its own currency.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+            RadioGroup<String?>(
+              groupValue: preferences.displayCurrency,
+              onChanged: (value) =>
+                  unawaited(controller.setDisplayCurrency(value)),
+              child: Column(
+                children: [
+                  const RadioListTile<String?>(
+                    value: null,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('Each in its own currency'),
+                  ),
+                  ...currencies.maybeWhen(
+                    data: (list) => [
+                      for (final currency in list)
+                        RadioListTile<String?>(
+                          value: currency.code,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text('${currency.code} — ${currency.name}'),
+                        ),
+                    ],
+                    orElse: () => const <Widget>[],
+                  ),
+                ],
+              ),
+            ),
+            ...currencies.when(
+              data: (_) => const <Widget>[],
+              loading: () => const [
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: SizedBox(
+                    width: BifrostSpace.s20,
+                    height: BifrostSpace.s20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  title: Text('Loading currencies…'),
+                ),
+              ],
+              // AF-03. The choice already made stands; only the list is missing.
+              error: (error, _) => [
+                _CurrencyListUnavailable(
+                  message: error is CurrencyListUnavailable
+                      ? error.message
+                      : 'The currency list could not be loaded.',
+                  current: preferences.displayCurrency,
+                  onRetry: () => ref.invalidate(supportedCurrenciesProvider),
                 ),
               ],
             ),
-          ),
-          ...currencies.when(
-            data: (_) => const <Widget>[],
-            loading: () => const [
+
+            if (managesSecondFactor) ...[
+              const Divider(),
+              const _SectionHeader('Security'),
               ListTile(
-                leading: SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                key: const Key('settings.twoFactor'),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.security_outlined),
+                title: const Text('Two-factor authentication'),
+                subtitle: const Text('A second step when you sign in'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push<void>(Routes.twoFactorSettings),
+              ),
+            ],
+
+            if (offersPlans) ...[
+              const Divider(),
+              ListTile(
+                key: const Key('settings.plans'),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.workspace_premium_outlined),
+                title: const Text('Plans'),
+                subtitle: const Text(
+                  'What the paid plans add, and their prices',
                 ),
-                title: Text('Loading currencies…'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push<void>(Routes.plans),
               ),
             ],
-            // AF-03. The choice already made stands; only the list is missing.
-            error: (error, _) => [
-              _CurrencyListUnavailable(
-                message: error is CurrencyListUnavailable
-                    ? error.message
-                    : 'The currency list could not be loaded.',
-                current: preferences.displayCurrency,
-                onRetry: () => ref.invalidate(supportedCurrenciesProvider),
+
+            if (showsBilling) ...[
+              const Divider(),
+              ListTile(
+                key: const Key('settings.billing'),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.receipt_long_outlined),
+                title: const Text('Billing'),
+                subtitle: const Text(
+                  'Your subscription, its usage and payments',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push<void>(Routes.settingsBilling),
               ),
             ],
-          ),
 
-          if (managesSecondFactor) ...[
-            const Divider(),
-            const _SectionHeader('Security'),
-            ListTile(
-              key: const Key('settings.twoFactor'),
-              leading: const Icon(Icons.security_outlined),
-              title: const Text('Two-factor authentication'),
-              subtitle: const Text('A second step when you sign in'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.push<void>(Routes.twoFactorSettings),
-            ),
-          ],
-
-          if (offersPlans) ...[
-            const Divider(),
-            ListTile(
-              key: const Key('settings.plans'),
-              leading: const Icon(Icons.workspace_premium_outlined),
-              title: const Text('Plans'),
-              subtitle: const Text('What the paid plans add, and their prices'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.push<void>(Routes.plans),
-            ),
-          ],
-
-          if (showsBilling) ...[
-            const Divider(),
-            ListTile(
-              key: const Key('settings.billing'),
-              leading: const Icon(Icons.receipt_long_outlined),
-              title: const Text('Billing'),
-              subtitle: const Text('Your subscription, its usage and payments'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.push<void>(Routes.settingsBilling),
-            ),
-          ],
-
-          if (showsDevice) ...[
-            const Divider(),
-            ListTile(
-              key: const Key('settings.device'),
-              leading: const Icon(Icons.devices_outlined),
-              title: const Text(thisDeviceTitle),
-              subtitle: const Text(
-                'Server only, or a copy of your data kept on this device',
+            if (showsDevice) ...[
+              const Divider(),
+              ListTile(
+                key: const Key('settings.device'),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.devices_outlined),
+                title: const Text(thisDeviceTitle),
+                subtitle: const Text(
+                  'Server only, or a copy of your data kept on this device',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push<void>(Routes.settingsDevice),
               ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.push<void>(Routes.settingsDevice),
+            ],
+
+            const Divider(),
+            const _SectionHeader('Preview'),
+            Padding(
+              padding: const EdgeInsets.only(bottom: BifrostSpace.s24),
+              child: Row(
+                children: [
+                  MoneyText(Money.parse('1234.5', 'USD')),
+                  const SizedBox(width: BifrostSpace.s24),
+                  MoneyText(Money.parse('1234.5', 'BRL').asProjected()),
+                ],
+              ),
             ),
           ],
-
-          const Divider(),
-          const _SectionHeader('Preview'),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-            child: Row(
-              children: [
-                MoneyText(Money.parse('1234.5', 'USD')),
-                const SizedBox(width: 24),
-                MoneyText(Money.parse('1234.5', 'BRL').asProjected()),
-              ],
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -261,36 +291,49 @@ class _SectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-    child: Text(
-      title,
-      style: Theme.of(context).textTheme.titleSmall
-          ?.copyWith(color: Theme.of(context).colorScheme.primary),
+    padding: const EdgeInsets.only(
+      top: BifrostSpace.s16,
+      bottom: BifrostSpace.s8,
     ),
+    child: Text(title, style: Theme.of(context).textTheme.titleSmall),
   );
 }
 
 /// `AF-05`. The choice applies; it just did not reach storage.
+///
+/// A notice in the warning's tone: its icon in its colour, the words in the
+/// text colour, on its tint.
 class _NotSavedNotice extends StatelessWidget {
   const _NotSavedNotice();
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final colors = BifrostColors.of(context);
 
-    return Card(
-      color: scheme.errorContainer,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.tint(colors.warning),
+        borderRadius: BorderRadius.circular(BifrostRadius.card),
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.symmetric(
+          horizontal: BifrostSpace.s16,
+          vertical: BifrostSpace.s12,
+        ),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(Icons.warning_amber_outlined, color: scheme.onErrorContainer),
-            const SizedBox(width: 12),
+            Icon(
+              Icons.warning_amber_outlined,
+              size: BifrostSpace.s20,
+              color: colors.warning,
+            ),
+            const SizedBox(width: BifrostSpace.s12),
             Expanded(
               child: Text(
                 'These choices apply now but could not be saved on this '
                 'device, so they will not be remembered next time.',
-                style: TextStyle(color: scheme.onErrorContainer),
+                style: TextStyle(color: colors.text),
               ),
             ),
           ],
@@ -313,6 +356,7 @@ class _CurrencyListUnavailable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListTile(
+    contentPadding: EdgeInsets.zero,
     leading: const Icon(Icons.cloud_off_outlined),
     title: Text(message),
     subtitle: Text(
