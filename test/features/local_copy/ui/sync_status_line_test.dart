@@ -143,7 +143,9 @@ void main() {
     testWidgets('Given a copy that is synced '
         'When the line says so '
         'Then it is a band of the neutral tone: the words in the text '
-        'colour, beside the sync icon, on the container', (tester) async {
+        'colour, beside a synced copy\'s icon, on the container', (
+      tester,
+    ) async {
       await _pump(tester);
 
       final colors = BifrostColors.of(tester.element(_line));
@@ -152,10 +154,59 @@ void main() {
       expect(
         tester
             .widget<Icon>(
-              find.descendant(of: _line, matching: find.byIcon(Icons.sync)),
+              find.descendant(
+                of: _line,
+                matching: find.byIcon(Icons.cloud_done_outlined),
+              ),
             )
             .color,
         colors.text,
+      );
+    });
+
+    for (final (what, status, glyph) in [
+      ('syncing', const SyncStatus(SyncPhase.waiting, pending: 2), Icons.sync),
+      (
+        'paused for a sign-in',
+        const SyncStatus(SyncPhase.pausedSignIn),
+        Icons.login,
+      ),
+      (
+        'of an erased account',
+        const SyncStatus(SyncPhase.accountErased, pending: 1),
+        Icons.error_outline,
+      ),
+    ]) {
+      testWidgets('Given a copy $what '
+          'When the line says so '
+          'Then its glyph says which, in the text colour', (tester) async {
+        await _pump(tester, status: status);
+
+        final icon = find.descendant(of: _line, matching: find.byIcon(glyph));
+        expect(icon, findsOneWidget);
+        expect(
+          tester.widget<Icon>(icon).color,
+          BifrostColors.of(tester.element(_line)).text,
+        );
+      });
+    }
+
+    testWidgets('Given a fresh copy that failed '
+        'When the line says so '
+        "Then its glyph is the error's, in the text colour", (tester) async {
+      final line = await _pump(
+        tester,
+        holdsCopy: false,
+        status: const SyncStatus(SyncPhase.idle),
+      );
+      line.container
+          .read(freshCopyFailureProvider.notifier)
+          .show(freshCopyFailed, subject: 'subject-1');
+      await tester.pump();
+
+      expect(
+        find.descendant(of: _line, matching: find.byIcon(Icons.error_outline)),
+        findsOneWidget,
       );
     });
 

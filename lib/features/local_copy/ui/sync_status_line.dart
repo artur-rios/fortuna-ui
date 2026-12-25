@@ -103,6 +103,13 @@ class _SyncStatusLineState extends ConsumerState<SyncStatusLine> {
       children: [
         if (shows)
           _Line(
+            // The glyph says which kind of news, in the text colour: the
+            // band's tone stays neutral.
+            icon: failure != null
+                ? Icons.error_outline
+                : elsewhere
+                ? Icons.tab_outlined
+                : _glyphOf(status?.phase),
             text: text,
             conflicts: conflicts,
             signIn: !elsewhere && status?.phase == SyncPhase.pausedSignIn,
@@ -127,8 +134,27 @@ class _SyncStatusLineState extends ConsumerState<SyncStatusLine> {
   }
 }
 
+IconData _glyphOf(SyncPhase? phase) => switch (phase) {
+  SyncPhase.synced => Icons.cloud_done_outlined,
+  SyncPhase.offline => Icons.cloud_off_outlined,
+  SyncPhase.pausedSignIn => Icons.login,
+  SyncPhase.pausedPayment => Icons.pause_circle_outline,
+  SyncPhase.freshCopyNeeded => Icons.sync_problem,
+  SyncPhase.elsewhere => Icons.tab_outlined,
+  SyncPhase.failed ||
+  SyncPhase.keyLost ||
+  SyncPhase.serverProblem ||
+  SyncPhase.accountErased => Icons.error_outline,
+  SyncPhase.idle ||
+  SyncPhase.syncing ||
+  SyncPhase.waiting ||
+  SyncPhase.refreshing ||
+  null => Icons.sync,
+};
+
 class _Line extends StatelessWidget {
   const _Line({
+    required this.icon,
     required this.text,
     required this.conflicts,
     required this.signIn,
@@ -136,6 +162,7 @@ class _Line extends StatelessWidget {
     this.onDismiss,
   });
 
+  final IconData icon;
   final String? text;
   final int conflicts;
   final bool signIn;
@@ -181,7 +208,7 @@ class _Line extends StatelessWidget {
   Widget _row(BuildContext context, BifrostColors colors, String? text) => Row(
     children: [
       if (text != null) ...[
-        Icon(Icons.sync, size: BifrostSpace.s20, color: colors.text),
+        Icon(icon, size: BifrostSpace.s20, color: colors.text),
         const SizedBox(width: BifrostSpace.s12),
       ],
       Expanded(
