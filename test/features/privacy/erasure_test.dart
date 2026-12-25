@@ -1,3 +1,4 @@
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -476,6 +477,33 @@ void main() {
       expect(find.textContaining('restore a record from'), findsOneWidget);
       // FR-PR-08: the audit trail survives, without identifying them.
       expect(find.textContaining('no longer identify you'), findsOneWidget);
+    });
+
+    testWidgets('Given the erasure section '
+        'When it is drawn '
+        "Then its title is the text theme's, as the other sections' are, and "
+        "the final button is in the error's colours", (tester) async {
+      await pumpPrivacy(tester, erasure: FakeErasure());
+
+      final title = find.text('Erase this account');
+      expect(
+        tester.widget<Text>(title).style,
+        Theme.of(tester.element(title)).textTheme.titleMedium,
+      );
+
+      await tester.tap(find.byKey(const Key('erasure.begin')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('erasure.confirmation')),
+        ErasureController.requiredWord,
+      );
+      await tester.pump();
+
+      final confirm = find.byKey(const Key('erasure.confirm'));
+      final colors = BifrostColors.of(tester.element(confirm));
+      final style = tester.widget<FilledButton>(confirm).style!;
+      expect(style.backgroundColor!.resolve({}), colors.error);
+      expect(style.foregroundColor!.resolve({}), colors.onError);
     });
 
     testWidgets('Given erasure is begun '

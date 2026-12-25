@@ -1,3 +1,4 @@
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/bindings/core_library.dart';
@@ -18,6 +19,7 @@ import 'package:fortuna_ui/features/privacy/ui/privacy_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../support/fake_browser.dart';
+import '../../support/look_expectations.dart';
 import 'personal_export_test.dart' show FakeExports, FakeSaver, completed;
 
 class FakeConsents implements ConsentRepository {
@@ -663,6 +665,36 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const Key('privacy.retry')), findsNothing);
+    });
+
+    testWidgets('Given two consents on a wide window '
+        'When they are listed '
+        "Then their cards stand apart by the list's gap, and the page is at "
+        'most a reading width on the keyline', (tester) async {
+      await pumpPrivacy(
+        tester,
+        consents: FakeConsents(
+          onList: () => const Success([
+            _ungranted,
+            Consent(purpose: 'something-new', currentVersion: 'v1'),
+          ]),
+        ),
+      );
+
+      // The card's own surface, inside the margin the card lays out.
+      Rect surface(String purpose) => tester.getRect(
+        find
+            .descendant(
+              of: find.byKey(Key('privacy.consent.$purpose')),
+              matching: find.byType(Material),
+            )
+            .first,
+      );
+      final first = surface('open-banking');
+      final second = surface('something-new');
+      expect(second.top - first.bottom, BifrostSpace.s12);
+      expect(first.left, pageInsetAt(tester, find.byType(Card).first));
+      expect(first.width, BifrostSizes.readingMax);
     });
 
     testWidgets('Given an outdated consent '

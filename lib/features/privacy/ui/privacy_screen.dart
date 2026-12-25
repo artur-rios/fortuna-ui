@@ -7,6 +7,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -102,13 +103,13 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
             // nothing about which two.
             if (consequences.revokesConnections) ...[
               const Text('These connections will be revoked:'),
-              const SizedBox(height: 8),
+              const SizedBox(height: BifrostSpace.s8),
               for (final connection in consequences.connections)
                 Text(
                   '• ${connection.externalReference ?? connection.id}',
                   key: Key('privacy.revoked.${connection.id}'),
                 ),
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
             ] else
               const Text(
                 'Any connections that depend on this consent will be revoked.',
@@ -148,92 +149,103 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
 
     return Scaffold(
       appBar: bifrostPageBar(context, AppBar(title: const Text('Privacy'))),
-      body: ListView(
-        padding: EdgeInsets.symmetric(
-          horizontal: context.bifrostPageInset,
-          vertical: BifrostSpace.s16,
-        ),
-        children: [
-          _Controller(controller: controller),
-          if (browserHoldsData) ...[
-            const SizedBox(height: 8),
-            const StorageStatusSection(),
-          ],
-          const SizedBox(height: 24),
-
-          Text('Consents', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-
-          switch (state) {
-            ConsentsLoading() => const Padding(
-              padding: EdgeInsets.all(32),
-              child: Center(child: CircularProgressIndicator()),
+      // On the page's keyline, at most a reading width: a page of words
+      // with a few forms in it.
+      body: LayoutBuilder(
+        builder: (context, constraints) => ListView(
+          padding: EdgeInsetsDirectional.fromSTEB(
+            context.bifrostPageInset,
+            BifrostSpace.s16,
+            math.max(
+              context.bifrostPageInset,
+              constraints.maxWidth -
+                  context.bifrostPageInset -
+                  BifrostSizes.readingMax,
             ),
+            BifrostSpace.s16,
+          ),
+          children: [
+            _Controller(controller: controller),
+            if (browserHoldsData) ...[
+              const SizedBox(height: BifrostSpace.s8),
+              const StorageStatusSection(),
+            ],
+            const SizedBox(height: BifrostSpace.s24),
 
-            // AF-06: reported, and nothing proceeds on an assumption.
-            ConsentsUnavailable(:final reason) => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _Notice(
-                  key: const Key('privacy.unavailable'),
-                  message: reason,
-                  isError: true,
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Nothing that needs a consent will run until this can be '
-                  'read.',
-                ),
-                const SizedBox(height: 16),
-                FilledButton(
-                  key: const Key('privacy.retry'),
-                  onPressed: () => unawaited(
-                    ref.read(consentControllerProvider.notifier).load(),
-                  ),
-                  child: const Text('Try again'),
-                ),
-              ],
-            ),
+            Text('Consents', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: BifrostSpace.s8),
 
-            ConsentsReady(:final consents, :final notice) => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (notice != null) ...[
+            switch (state) {
+              ConsentsLoading() => const Padding(
+                padding: EdgeInsets.all(BifrostSpace.s32),
+                child: Center(child: CircularProgressIndicator()),
+              ),
+
+              // AF-06: reported, and nothing proceeds on an assumption.
+              ConsentsUnavailable(:final reason) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                   _Notice(
-                    key: const Key('privacy.notice'),
-                    message: notice,
-                    isError: false,
+                    key: const Key('privacy.unavailable'),
+                    message: reason,
+                    isError: true,
                   ),
-                  const SizedBox(height: 12),
-                ],
-                if (consents.isEmpty)
-                  Text(
-                    mode == AppMode.local
-                        ? 'Local mode sends nothing anywhere, so it asks for '
-                              'no consents.'
-                        : 'This instance asks for no consents.',
-                  )
-                else
-                  for (final consent in consents)
-                    _ConsentTile(
-                      consent: consent,
-                      onGive: () => unawaited(_askFor(consent)),
-                      onWithdraw: () => unawaited(_withdraw(consent)),
+                  const SizedBox(height: BifrostSpace.s8),
+                  const Text(
+                    'Nothing that needs a consent will run until this can be '
+                    'read.',
+                  ),
+                  const SizedBox(height: BifrostSpace.s16),
+                  FilledButton(
+                    key: const Key('privacy.retry'),
+                    onPressed: () => unawaited(
+                      ref.read(consentControllerProvider.notifier).load(),
                     ),
-              ],
-            ),
-          },
+                    child: const Text('Try again'),
+                  ),
+                ],
+              ),
 
-          const SizedBox(height: 32),
-          const Divider(),
-          const SizedBox(height: 16),
-          const _PersonalExport(),
+              ConsentsReady(:final consents, :final notice) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (notice != null) ...[
+                    _Notice(
+                      key: const Key('privacy.notice'),
+                      message: notice,
+                      isError: false,
+                    ),
+                    const SizedBox(height: BifrostSpace.s12),
+                  ],
+                  if (consents.isEmpty)
+                    Text(
+                      mode == AppMode.local
+                          ? 'Local mode sends nothing anywhere, so it asks for '
+                                'no consents.'
+                          : 'This instance asks for no consents.',
+                    )
+                  else
+                    for (final consent in consents)
+                      _ConsentTile(
+                        consent: consent,
+                        onGive: () => unawaited(_askFor(consent)),
+                        onWithdraw: () => unawaited(_withdraw(consent)),
+                      ),
+                ],
+              ),
+            },
 
-          const SizedBox(height: 32),
-          const Divider(),
-          const SizedBox(height: 16),
-          const _Erasure(),
-        ],
+            const SizedBox(height: BifrostSpace.s32),
+            const Divider(),
+            const SizedBox(height: BifrostSpace.s16),
+            const _PersonalExport(),
+
+            const SizedBox(height: BifrostSpace.s32),
+            const Divider(),
+            const SizedBox(height: BifrostSpace.s16),
+            const _Erasure(),
+          ],
+        ),
       ),
     );
   }
@@ -253,7 +265,7 @@ class _PersonalExport extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text('Take everything', style: theme.textTheme.titleMedium),
-        const SizedBox(height: 8),
+        const SizedBox(height: BifrostSpace.s8),
         Text(
           // Step 2. Said before anything is requested, because "export" already
           // means something else in this application and the two are not
@@ -266,7 +278,7 @@ class _PersonalExport extends ConsumerWidget {
           key: const Key('export.explanation'),
           style: theme.textTheme.bodyMedium,
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: BifrostSpace.s16),
 
         switch (state) {
           PersonalExportIdle() => FilledButton(
@@ -283,7 +295,7 @@ class _PersonalExport extends ConsumerWidget {
                 key: const Key('export.progress'),
                 value: export.progress > 0 ? export.progress / 100 : null,
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: BifrostSpace.s8),
               const Text(
                 'This runs on the instance. You can leave this screen and '
                 'come back to it.',
@@ -309,7 +321,7 @@ class _PersonalExport extends ConsumerWidget {
                     'is wrong with your data — the copy was just cleaned up.',
                 isError: false,
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               FilledButton(
                 key: const Key('export.requestAgain'),
                 onPressed: () => unawaited(controller.request()),
@@ -327,7 +339,7 @@ class _PersonalExport extends ConsumerWidget {
                 message: reason,
                 isError: true,
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               FilledButton(
                 key: const Key('export.retry'),
                 onPressed: () => unawaited(controller.request()),
@@ -345,12 +357,12 @@ class _PersonalExport extends ConsumerWidget {
                 message: reason,
                 isError: true,
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: BifrostSpace.s8),
               const Text(
                 'Your archive is still ready. Choose somewhere else.',
                 key: Key('export.stillReady'),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               FilledButton(
                 key: const Key('export.saveAgain'),
                 onPressed: () => unawaited(controller.save()),
@@ -399,13 +411,10 @@ class _ErasureState extends ConsumerState<_Erasure> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          'Erase this account',
-          style: theme.textTheme.titleMedium?.copyWith(
-            color: theme.colorScheme.error,
-          ),
-        ),
-        const SizedBox(height: 8),
+        // A section title as the others are: the warning and the button
+        // below carry the danger.
+        Text('Erase this account', style: theme.textTheme.titleMedium),
+        const SizedBox(height: BifrostSpace.s8),
 
         switch (state) {
           ErasureIdle() || ErasureRefused() => Column(
@@ -417,13 +426,13 @@ class _ErasureState extends ConsumerState<_Erasure> {
                   message: state.message!,
                   isError: true,
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: BifrostSpace.s12),
               ],
               const Text(
                 'This destroys the account and everything in it. It cannot be '
                 'undone.',
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               OutlinedButton(
                 key: const Key('erasure.begin'),
                 onPressed: () => unawaited(controller.begin()),
@@ -446,18 +455,18 @@ class _ErasureState extends ConsumerState<_Erasure> {
                     'no longer identify you.',
                 isError: true,
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
 
               // AF-04: named, before the confirmation.
               if (liveConnections.isNotEmpty) ...[
                 const Text('These connections will be revoked as part of it:'),
-                const SizedBox(height: 4),
+                const SizedBox(height: BifrostSpace.s4),
                 for (final connection in liveConnections)
                   Text(
                     '• ${connection.externalReference ?? connection.id}',
                     key: Key('erasure.connection.${connection.id}'),
                   ),
-                const SizedBox(height: 12),
+                const SizedBox(height: BifrostSpace.s12),
               ],
 
               // Step 3: the export first, because afterwards there is nothing
@@ -467,7 +476,7 @@ class _ErasureState extends ConsumerState<_Erasure> {
                 'nothing left to export.',
                 key: Key('erasure.exportFirst'),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: BifrostSpace.s16),
 
               // Step 4: a confirmation unlike any record deletion in this
               // application. Nobody types this by muscle memory.
@@ -475,27 +484,27 @@ class _ErasureState extends ConsumerState<_Erasure> {
                 'Type ${ErasureController.requiredWord} to confirm.',
                 style: theme.textTheme.bodyMedium,
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: BifrostSpace.s8),
               TextField(
                 key: const Key('erasure.confirmation'),
                 controller: _typed,
                 autocorrect: false,
-                decoration: const InputDecoration(border: OutlineInputBorder()),
+                decoration: const InputDecoration(),
                 onChanged: (_) => setState(() {}),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               FilledButton(
                 key: const Key('erasure.confirm'),
                 style: FilledButton.styleFrom(
-                  backgroundColor: theme.colorScheme.error,
-                  foregroundColor: theme.colorScheme.onError,
+                  backgroundColor: BifrostColors.of(context).error,
+                  foregroundColor: BifrostColors.of(context).onError,
                 ),
                 onPressed: ErasureController.isConfirmed(_typed.text)
                     ? () => unawaited(controller.erase(_typed.text))
                     : null,
                 child: const Text('Erase everything, permanently'),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: BifrostSpace.s8),
               TextButton(
                 key: const Key('erasure.cancel'),
                 onPressed: controller.cancel,
@@ -505,7 +514,7 @@ class _ErasureState extends ConsumerState<_Erasure> {
           ),
 
           ErasureWorking() => const Padding(
-            padding: EdgeInsets.all(24),
+            padding: EdgeInsets.all(BifrostSpace.s24),
             child: Center(child: CircularProgressIndicator()),
           ),
 
@@ -518,7 +527,7 @@ class _ErasureState extends ConsumerState<_Erasure> {
                 key: const Key('erasure.done'),
                 style: theme.textTheme.titleMedium,
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: BifrostSpace.s8),
               for (final entry in report.erased.entries)
                 Text('• ${entry.value} ${entry.key}'),
               if (report.revokedConnections > 0)
@@ -526,7 +535,7 @@ class _ErasureState extends ConsumerState<_Erasure> {
                   '• ${report.revokedConnections} connection'
                   '${report.revokedConnections == 1 ? '' : 's'} revoked',
                 ),
-              const SizedBox(height: 16),
+              const SizedBox(height: BifrostSpace.s16),
               FilledButton(
                 key: const Key('erasure.finish'),
                 onPressed: () => unawaited(controller.finish()),
@@ -552,12 +561,12 @@ class _Controller extends StatelessWidget {
     return Card(
       key: const Key('privacy.controller'),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(BifrostSpace.s16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('Who controls this data', style: theme.textTheme.titleSmall),
-            const SizedBox(height: 8),
+            const SizedBox(height: BifrostSpace.s8),
             Text(
               controller.hasOperatorNotice
                   ? 'This is a shared instance. Whoever operates it is the '
@@ -570,7 +579,7 @@ class _Controller extends StatelessWidget {
               style: theme.textTheme.bodyMedium,
             ),
             if (controller.hasOperatorNotice) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               Text(
                 "Ask the instance's operator for their privacy notice and for "
                 'how to make a rights request. Fortuna does not publish one '
@@ -606,13 +615,15 @@ class _ConsentTile extends ConsumerWidget {
 
     return Card(
       key: Key('privacy.consent.${consent.purpose}'),
+      // The list's gap between one consent and the next.
+      margin: const EdgeInsets.only(bottom: BifrostSpace.s12),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(BifrostSpace.s16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(consent.label, style: theme.textTheme.titleSmall),
-            const SizedBox(height: 4),
+            const SizedBox(height: BifrostSpace.s4),
             Text(
               // Step 1: the version agreed to, and when.
               switch (consent) {
@@ -631,7 +642,7 @@ class _ConsentTile extends ConsumerWidget {
             // AF-01: an outdated consent does not carry over, and the screen
             // asks again rather than treating it as good enough.
             if (consent.isOutdated) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: BifrostSpace.s8),
               _Notice(
                 key: Key('privacy.outdated.${consent.purpose}'),
                 message:
@@ -641,7 +652,7 @@ class _ConsentTile extends ConsumerWidget {
               ),
             ],
 
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
