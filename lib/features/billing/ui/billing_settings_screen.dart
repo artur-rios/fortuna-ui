@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -46,7 +47,7 @@ class BillingSettingsScreen extends ConsumerWidget {
     // kept while it is.
     if (offer.isLoading && !offer.hasValue) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Billing')),
+        appBar: bifrostPageBar(context, AppBar(title: const Text('Billing'))),
         body: const Center(child: CircularProgressIndicator()),
       );
     }
@@ -54,7 +55,7 @@ class BillingSettingsScreen extends ConsumerWidget {
     final subscription = ref.watch(billingSubscriptionProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Billing')),
+      appBar: bifrostPageBar(context, AppBar(title: const Text('Billing'))),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640),
@@ -92,7 +93,7 @@ class _NothingHere extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Settings')),
+    appBar: bifrostPageBar(context, AppBar(title: const Text('Settings'))),
     body: const Center(child: Text('Nothing to show here.')),
   );
 }
@@ -145,7 +146,10 @@ class _Subscription extends ConsumerWidget {
         status != null && !ended && !granted && status.admitsServer;
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.symmetric(
+        horizontal: context.bifrostPageInset,
+        vertical: BifrostSpace.s16,
+      ),
       children: [
         ..._banner(action, theme, date),
         if (status == null)

@@ -1,6 +1,7 @@
 /// The audit trail (UC-41).
 library;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -21,16 +22,19 @@ class AuditTrailScreen extends ConsumerWidget {
     final entries = ref.watch(auditEntriesProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Audit trail'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Refresh',
-            onPressed: () => ref.invalidate(auditEntriesProvider),
-          ),
-          const SignOutAction(),
-        ],
+      appBar: bifrostPageBar(
+        context,
+        AppBar(
+          title: const Text('Audit trail'),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.refresh),
+              tooltip: 'Refresh',
+              onPressed: () => ref.invalidate(auditEntriesProvider),
+            ),
+            const SignOutAction(),
+          ],
+        ),
       ),
       // A bar rather than the last row of the list, as in the transaction
       // grid, and only once there is a page to step through.
@@ -89,7 +93,10 @@ class _Filters extends ConsumerWidget {
     final dates = DateFormat.yMMMd(locale);
 
     return Padding(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.symmetric(
+        horizontal: context.bifrostPageInset,
+        vertical: BifrostSpace.s16,
+      ),
       child: Wrap(
         spacing: 8,
         runSpacing: 8,

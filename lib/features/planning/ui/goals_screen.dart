@@ -11,6 +11,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -33,7 +34,7 @@ class GoalsScreen extends ConsumerWidget {
     final goals = ref.watch(goalsProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Goals')),
+      appBar: bifrostPageBar(context, AppBar(title: const Text('Goals'))),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('goals.add'),
         onPressed: () => unawaited(showGoalEditor(context, ref)),
@@ -94,7 +95,10 @@ class GoalsScreen extends ConsumerWidget {
           }
 
           return ListView.builder(
-            padding: const EdgeInsets.all(12),
+            padding: EdgeInsets.symmetric(
+              horizontal: context.bifrostPageInset,
+              vertical: BifrostSpace.s12,
+            ),
             itemCount: list.length,
             itemBuilder: (context, index) => _GoalTile(goal: list[index]),
           );

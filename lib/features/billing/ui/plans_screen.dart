@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:decimal/decimal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -47,9 +48,12 @@ class PlansScreen extends ConsumerWidget {
     final signedIn = ref.watch(sessionProvider) is SignedIn;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Plans'),
-        actions: signedIn ? const [SignOutAction()] : null,
+      appBar: bifrostPageBar(
+        context,
+        AppBar(
+          title: const Text('Plans'),
+          actions: signedIn ? const [SignOutAction()] : null,
+        ),
       ),
       body: Column(
         children: [
@@ -59,7 +63,10 @@ class PlansScreen extends ConsumerWidget {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 640),
                 child: Padding(
-                  padding: const EdgeInsets.all(16),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: context.bifrostPageInset,
+                    vertical: BifrostSpace.s16,
+                  ),
                   child: notice,
                 ),
               ),
@@ -172,7 +179,10 @@ class _Plans extends ConsumerWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 640),
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: EdgeInsets.symmetric(
+            horizontal: context.bifrostPageInset,
+            vertical: BifrostSpace.s16,
+          ),
           children: [
             Text(
               'Everything else in Fortuna is free on this device.',

@@ -7,6 +7,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -47,7 +48,7 @@ class _InsightScreenState extends ConsumerState<InsightScreen> {
     );
     if (unavailable != null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Insight')),
+        appBar: bifrostPageBar(context, AppBar(title: const Text('Insight'))),
         body: OfflineUnavailableNotice(reason: unavailable),
       );
     }
@@ -70,7 +71,7 @@ class _InsightScreenState extends ConsumerState<InsightScreen> {
     // nothing.
     if (drill is! AtChart) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Insight')),
+        appBar: bifrostPageBar(context, AppBar(title: const Text('Insight'))),
         body: DrillDownView(
           state: drill,
           displayCurrencyCode: currency,
@@ -80,7 +81,7 @@ class _InsightScreenState extends ConsumerState<InsightScreen> {
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Insight')),
+      appBar: bifrostPageBar(context, AppBar(title: const Text('Insight'))),
       body: Column(
         children: [
           _Controls(
@@ -153,7 +154,10 @@ class _Controls extends ConsumerWidget {
     final dates = DateFormat.yMMMd(locale);
 
     return Padding(
-      padding: const EdgeInsets.all(12),
+      padding: EdgeInsets.symmetric(
+        horizontal: context.bifrostPageInset,
+        vertical: BifrostSpace.s12,
+      ),
       child: Wrap(
         spacing: 8,
         runSpacing: 8,
@@ -258,7 +262,10 @@ class _Loaded extends StatelessWidget {
     final theme = Theme.of(context);
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.symmetric(
+        horizontal: context.bifrostPageInset,
+        vertical: BifrostSpace.s16,
+      ),
       children: [
         // AF-03, said before the figures rather than after them: a reader who
         // does not know the totals are incomplete will read them as complete.

@@ -12,6 +12,7 @@
 ///   (step 6).
 library;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -157,7 +158,7 @@ class _RecordTransactionScreenState
     final recorded = _recorded;
     if (recorded != null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Recorded')),
+        appBar: bifrostPageBar(context, AppBar(title: const Text('Recorded'))),
         body: _Confirmation(
           transaction: recorded,
           onAnother: () => setState(() {
@@ -172,7 +173,10 @@ class _RecordTransactionScreenState
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Record a transaction')),
+      appBar: bifrostPageBar(
+        context,
+        AppBar(title: const Text('Record a transaction')),
+      ),
       body: switch ((accounts, cards, categories)) {
         // AF-07: without somewhere to put it and something to call it, the
         // form cannot be completed. Directing the user to create one is more
@@ -237,7 +241,10 @@ class _RecordTransactionScreenState
     ];
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.symmetric(
+        horizontal: context.bifrostPageInset,
+        vertical: BifrostSpace.s16,
+      ),
       children: [
         SegmentedButton<Direction>(
           key: const Key('recordTransaction.direction'),

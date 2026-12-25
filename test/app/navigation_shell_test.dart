@@ -21,6 +21,9 @@ import 'package:fortuna_ui/features/billing/domain/plans.dart';
 import 'package:fortuna_ui/features/categories/data/category_repository.dart';
 import 'package:fortuna_ui/features/holdings/data/account_repository.dart';
 import 'package:fortuna_ui/features/holdings/data/credit_card_repository.dart';
+import 'package:fortuna_ui/features/planning/data/budget_repository.dart';
+import 'package:fortuna_ui/features/planning/ui/budgets_screen.dart';
+import 'package:fortuna_ui/features/session/ui/sign_out_action.dart';
 import 'package:fortuna_ui/features/transactions/data/transaction_repository.dart';
 import 'package:fortuna_ui/features/transactions/ui/record_transaction_screen.dart';
 import 'package:fortuna_ui/shared/widgets/brand.dart';
@@ -28,6 +31,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../features/holdings/accounts_test.dart' show FakeAccounts, account;
+import '../features/planning/budgets_test.dart' show FakeBudgets, budget;
 import '../features/transactions/record_transaction_test.dart'
     show FakeCards, FakeCategories, FakeTransactions, treeWith;
 import 'router_test.dart' show locationOf, pumpApp;
@@ -362,6 +366,72 @@ void main() {
 
       expect(mark, isA<AssetImage>());
       expect(File((mark as AssetImage).assetName).existsSync(), isTrue);
+    });
+  });
+
+  group('The page bar', () {
+    /// The content panel [screen] is drawn on.
+    Rect panelOf(WidgetTester tester, Finder screen) => tester.getRect(
+      find.ancestor(of: screen, matching: find.byType(BifrostPanel)),
+    );
+
+    Rect titleOf(WidgetTester tester, String title) => tester.getRect(
+      find.descendant(of: find.byType(AppBar), matching: find.text(title)),
+    );
+
+    testWidgets('Given an owner on Budgets in a desktop window '
+        'When the screen is shown '
+        "Then the bar's title and the list start at the same x, the page "
+        'inset into the panel', (tester) async {
+      await _open(
+        tester,
+        Routes.budgets,
+        const Size(1440, 900),
+        extra: [
+          budgetRepositoryProvider.overrideWithValue(
+            FakeBudgets(onList: () => Success([budget()])),
+          ),
+          categoryRepositoryProvider.overrideWithValue(
+            FakeCategories(tree: treeWith(['Groceries'])),
+          ),
+        ],
+      );
+
+      final panel = panelOf(tester, find.byType(BudgetsScreen));
+      final title = titleOf(tester, 'Budgets');
+      final card = tester.getRect(find.byKey(const Key('budgets.item.b1')));
+
+      expect(title.left - panel.left, BifrostSizes.pageInsetExpanded);
+      expect(card.left, title.left);
+      expect(panel.right - card.right, BifrostSizes.pageInsetExpanded);
+    });
+
+    testWidgets('Given an owner on a screen whose bar has actions in a '
+        'desktop window '
+        'When the screen is shown '
+        "Then the last action's glyph ends as far from the panel's right edge "
+        'as the title starts from its left', (tester) async {
+      await _open(
+        tester,
+        Routes.categories,
+        const Size(1440, 900),
+        extra: [
+          categoryRepositoryProvider.overrideWithValue(
+            FakeCategories(tree: treeWith(['Groceries'])),
+          ),
+        ],
+      );
+
+      final panel = panelOf(tester, find.byType(AppBar));
+      final title = titleOf(tester, 'Categories');
+      final glyph = tester.getRect(
+        find.descendant(
+          of: find.byType(SignOutAction),
+          matching: find.byType(Icon),
+        ),
+      );
+
+      expect(panel.right - glyph.right, title.left - panel.left);
     });
   });
 }

@@ -8,6 +8,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -24,7 +25,7 @@ class AccountsScreen extends ConsumerWidget {
     final accounts = ref.watch(accountsProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Accounts')),
+      appBar: bifrostPageBar(context, AppBar(title: const Text('Accounts'))),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('accounts.add'),
         onPressed: () => unawaited(showAccountEditor(context, ref)),

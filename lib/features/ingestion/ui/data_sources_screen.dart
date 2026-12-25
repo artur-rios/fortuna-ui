@@ -13,6 +13,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -43,7 +44,10 @@ class _DataSourcesScreenState extends ConsumerState<DataSourcesScreen> {
     final sources = ref.watch(dataSourcesProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Data sources')),
+      appBar: bifrostPageBar(
+        context,
+        AppBar(title: const Text('Data sources')),
+      ),
       body: sources.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) => Center(
@@ -78,7 +82,10 @@ class _DataSourcesScreenState extends ConsumerState<DataSourcesScreen> {
           }
 
           return ListView.builder(
-            padding: const EdgeInsets.all(12),
+            padding: EdgeInsets.symmetric(
+              horizontal: context.bifrostPageInset,
+              vertical: BifrostSpace.s12,
+            ),
             itemCount: list.length,
             itemBuilder: (context, index) => _SourceTile(source: list[index]),
           );

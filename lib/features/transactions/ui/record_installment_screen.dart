@@ -8,6 +8,7 @@
 /// application for reasons nothing here explains (`AF-04`).
 library;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -134,7 +135,10 @@ class _RecordInstallmentScreenState
     );
     if (unavailable != null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Record an installment purchase')),
+        appBar: bifrostPageBar(
+          context,
+          AppBar(title: const Text('Record an installment purchase')),
+        ),
         body: OfflineUnavailableNotice(reason: unavailable),
       );
     }
@@ -145,13 +149,19 @@ class _RecordInstallmentScreenState
     final recorded = _recorded;
     if (recorded != null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Installments')),
+        appBar: bifrostPageBar(
+          context,
+          AppBar(title: const Text('Installments')),
+        ),
         body: _GeneratedPlan(plan: recorded),
       );
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Record an installment purchase')),
+      appBar: bifrostPageBar(
+        context,
+        AppBar(title: const Text('Record an installment purchase')),
+      ),
       body: switch ((cards, categories)) {
         (AsyncData(value: final cardList), AsyncData(value: final tree))
             when cardList.isEmpty || tree.isEmpty =>
@@ -186,7 +196,10 @@ class _RecordInstallmentScreenState
     );
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.symmetric(
+        horizontal: context.bifrostPageInset,
+        vertical: BifrostSpace.s16,
+      ),
       children: [
         TextField(
           key: const Key('recordInstallment.total'),

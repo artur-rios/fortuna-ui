@@ -6,6 +6,7 @@
 /// dates.
 library;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -33,7 +34,10 @@ class CardStatementsScreen extends ConsumerWidget {
     );
     if (unavailable != null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Statements')),
+        appBar: bifrostPageBar(
+          context,
+          AppBar(title: const Text('Statements')),
+        ),
         body: OfflineUnavailableNotice(reason: unavailable),
       );
     }
@@ -41,7 +45,7 @@ class CardStatementsScreen extends ConsumerWidget {
     final statements = ref.watch(cardStatementsProvider(creditCardId));
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Statements')),
+      appBar: bifrostPageBar(context, AppBar(title: const Text('Statements'))),
       body: statements.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         // AF-05 lands here too: a card that is not yours reads as not found.
@@ -89,7 +93,10 @@ class CardStatementsScreen extends ConsumerWidget {
           }
 
           return ListView.builder(
-            padding: const EdgeInsets.all(12),
+            padding: EdgeInsets.symmetric(
+              horizontal: context.bifrostPageInset,
+              vertical: BifrostSpace.s12,
+            ),
             itemCount: list.length,
             itemBuilder: (context, index) => _StatementTile(
               statement: list[index],

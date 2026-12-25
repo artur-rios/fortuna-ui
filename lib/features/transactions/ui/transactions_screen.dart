@@ -14,6 +14,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -45,42 +46,45 @@ class TransactionsScreen extends ConsumerWidget {
     );
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Transactions'),
-        actions: [
-          // Offline, the core renders no export file: the control stays,
-          // disabled, and says why.
-          IconButton(
-            key: const Key('transactions.export'),
-            tooltip: exportUnavailable == null
-                ? 'Export'
-                : notAvailableOffline(exportUnavailable),
-            icon: const Icon(Icons.download_outlined),
-            onPressed: exportUnavailable != null
-                ? null
-                : () => unawaited(
-                    showExportSheet(
-                      context,
-                      ref,
-                      recordSet: 'transactions',
-                      // UC-39: the current view's data, so the grid's own
-                      // columns, as the export's table names them.
-                      columns: transactionExportColumns,
-                      // FR-EX-03: the view's own filters, described as the
-                      // user reads them, so step 2 can state what the file
-                      // will hold.
-                      filters: describeFilters(view),
-                      // AF-01 is decided here: an empty view has nothing to
-                      // export, and the sheet says so instead of offering a
-                      // button.
-                      hasData: switch (page) {
-                        AsyncData(value: final value) => !value.isEmpty,
-                        _ => false,
-                      },
+      appBar: bifrostPageBar(
+        context,
+        AppBar(
+          title: const Text('Transactions'),
+          actions: [
+            // Offline, the core renders no export file: the control stays,
+            // disabled, and says why.
+            IconButton(
+              key: const Key('transactions.export'),
+              tooltip: exportUnavailable == null
+                  ? 'Export'
+                  : notAvailableOffline(exportUnavailable),
+              icon: const Icon(Icons.download_outlined),
+              onPressed: exportUnavailable != null
+                  ? null
+                  : () => unawaited(
+                      showExportSheet(
+                        context,
+                        ref,
+                        recordSet: 'transactions',
+                        // UC-39: the current view's data, so the grid's own
+                        // columns, as the export's table names them.
+                        columns: transactionExportColumns,
+                        // FR-EX-03: the view's own filters, described as the
+                        // user reads them, so step 2 can state what the file
+                        // will hold.
+                        filters: describeFilters(view),
+                        // AF-01 is decided here: an empty view has nothing to
+                        // export, and the sheet says so instead of offering a
+                        // button.
+                        hasData: switch (page) {
+                          AsyncData(value: final value) => !value.isEmpty,
+                          _ => false,
+                        },
+                      ),
                     ),
-                  ),
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('transactions.record'),
@@ -147,7 +151,10 @@ class _Filters extends ConsumerWidget {
     };
 
     return Padding(
-      padding: const EdgeInsets.all(12),
+      padding: EdgeInsets.symmetric(
+        horizontal: context.bifrostPageInset,
+        vertical: BifrostSpace.s12,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

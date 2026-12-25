@@ -7,6 +7,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -21,14 +22,17 @@ class LabelsScreen extends StatelessWidget {
   Widget build(BuildContext context) => DefaultTabController(
     length: LabelKind.values.length,
     child: Scaffold(
-      appBar: AppBar(
-        title: const Text('Tags and counterparties'),
-        actions: const [SignOutAction()],
-        bottom: const TabBar(
-          tabs: [
-            Tab(text: 'Tags'),
-            Tab(text: 'Counterparties'),
-          ],
+      appBar: bifrostPageBar(
+        context,
+        AppBar(
+          title: const Text('Tags and counterparties'),
+          actions: const [SignOutAction()],
+          bottom: const TabBar(
+            tabs: [
+              Tab(text: 'Tags'),
+              Tab(text: 'Counterparties'),
+            ],
+          ),
         ),
       ),
       body: const TabBarView(

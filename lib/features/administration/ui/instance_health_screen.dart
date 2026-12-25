@@ -5,6 +5,7 @@
 /// running the instance is not a reason to read its contents (`FR-AD-03`).
 library;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -19,16 +20,19 @@ class InstanceHealthScreen extends ConsumerWidget {
     final health = ref.watch(instanceHealthProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Instance health'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Refresh',
-            onPressed: () => ref.invalidate(instanceHealthProvider),
-          ),
-          const SignOutAction(),
-        ],
+      appBar: bifrostPageBar(
+        context,
+        AppBar(
+          title: const Text('Instance health'),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.refresh),
+              tooltip: 'Refresh',
+              onPressed: () => ref.invalidate(instanceHealthProvider),
+            ),
+            const SignOutAction(),
+          ],
+        ),
       ),
       body: health.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -51,7 +55,10 @@ class _Report extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.all(16),
+    padding: EdgeInsets.symmetric(
+      horizontal: context.bifrostPageInset,
+      vertical: BifrostSpace.s16,
+    ),
     children: [
       _AggregateCard(health: health),
       const SizedBox(height: 16),

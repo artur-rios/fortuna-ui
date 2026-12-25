@@ -1,6 +1,7 @@
 /// The category tree (UC-26).
 library;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -18,9 +19,12 @@ class CategoriesScreen extends ConsumerWidget {
     final tree = ref.watch(categoryTreeProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Categories'),
-        actions: const [SignOutAction()],
+      appBar: bifrostPageBar(
+        context,
+        AppBar(
+          title: const Text('Categories'),
+          actions: const [SignOutAction()],
+        ),
       ),
       floatingActionButton: tree.hasValue
           ? FloatingActionButton.extended(

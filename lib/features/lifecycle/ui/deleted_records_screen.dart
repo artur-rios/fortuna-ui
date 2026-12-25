@@ -16,6 +16,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -35,7 +36,10 @@ class DeletedRecordsScreen extends ConsumerWidget {
     final records = ref.watch(deletedRecordsProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Deleted records')),
+      appBar: bifrostPageBar(
+        context,
+        AppBar(title: const Text('Deleted records')),
+      ),
       body: records.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         // AF-03 arrives here too.
@@ -86,7 +90,10 @@ class DeletedRecordsScreen extends ConsumerWidget {
           }
 
           return ListView.builder(
-            padding: const EdgeInsets.all(12),
+            padding: EdgeInsets.symmetric(
+              horizontal: context.bifrostPageInset,
+              vertical: BifrostSpace.s12,
+            ),
             itemCount: list.length,
             itemBuilder: (context, index) => _RecordTile(record: list[index]),
           );
@@ -224,20 +231,23 @@ class _RecordTileState extends ConsumerState<_RecordTile> {
             Row(
               children: [
                 // Step 1: marked as deleted, in words as well as by being
-                // here at all.
-                Container(
-                  key: Key('deleted.badge.${record.id}'),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    'Deleted ${record.kind.label.toLowerCase()}',
-                    style: theme.textTheme.labelSmall,
+                // here at all. It wraps rather than overflows on a narrow
+                // phone.
+                Flexible(
+                  child: Container(
+                    key: Key('deleted.badge.${record.id}'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      'Deleted ${record.kind.label.toLowerCase()}',
+                      style: theme.textTheme.labelSmall,
+                    ),
                   ),
                 ),
               ],

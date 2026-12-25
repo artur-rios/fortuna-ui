@@ -9,6 +9,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -95,7 +96,10 @@ class _ConflictsScreenState extends ConsumerState<ConflictsScreen> {
       final list = conflicts.requireValue;
       final listed = {for (final c in list) c.entry.sequence};
       body = ListView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.symmetric(
+          horizontal: context.bifrostPageInset,
+          vertical: BifrostSpace.s16,
+        ),
         children: [
           if (message != null) ...[
             Semantics(
@@ -139,7 +143,10 @@ class _ConflictsScreenState extends ConsumerState<ConflictsScreen> {
       );
     } else if (conflicts.hasError) {
       body = ListView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.symmetric(
+          horizontal: context.bifrostPageInset,
+          vertical: BifrostSpace.s16,
+        ),
         children: [
           Text(
             '${conflicts.error}',
@@ -161,7 +168,10 @@ class _ConflictsScreenState extends ConsumerState<ConflictsScreen> {
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text(conflictsTitle)),
+      appBar: bifrostPageBar(
+        context,
+        AppBar(title: const Text(conflictsTitle)),
+      ),
       body: body,
     );
   }

@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -21,9 +22,12 @@ class ImportFileScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final appBar = AppBar(
-      title: const Text('Import a file'),
-      actions: const [SignOutAction()],
+    final appBar = bifrostPageBar(
+      context,
+      AppBar(
+        title: const Text('Import a file'),
+        actions: const [SignOutAction()],
+      ),
     );
 
     // Offline, the core has no parser: no file is offered for a refusal.
@@ -46,7 +50,10 @@ class ImportFileScreen extends ConsumerWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560),
           child: ListView(
-            padding: const EdgeInsets.all(24),
+            padding: EdgeInsets.symmetric(
+              horizontal: context.bifrostPageInset,
+              vertical: BifrostSpace.s24,
+            ),
             shrinkWrap: true,
             children: [
               Text(

@@ -1,6 +1,7 @@
 /// Bank connections (UC-31).
 library;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -21,16 +22,19 @@ class ConnectionsScreen extends ConsumerWidget {
     final connections = ref.watch(connectionsProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Connections'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Refresh',
-            onPressed: () => ref.invalidate(connectionsProvider),
-          ),
-          const SignOutAction(),
-        ],
+      appBar: bifrostPageBar(
+        context,
+        AppBar(
+          title: const Text('Connections'),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.refresh),
+              tooltip: 'Refresh',
+              onPressed: () => ref.invalidate(connectionsProvider),
+            ),
+            const SignOutAction(),
+          ],
+        ),
       ),
       body: connections.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -43,7 +47,10 @@ class ConnectionsScreen extends ConsumerWidget {
         data: (data) => data.isEmpty
             ? const _Empty()
             : ListView.separated(
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.symmetric(
+                  horizontal: context.bifrostPageInset,
+                  vertical: BifrostSpace.s16,
+                ),
                 itemCount: data.length,
                 separatorBuilder: (context, index) =>
                     const SizedBox(height: 12),

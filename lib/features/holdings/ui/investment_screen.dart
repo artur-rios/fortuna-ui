@@ -11,6 +11,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -33,19 +34,22 @@ class InvestmentScreen extends ConsumerWidget {
     final investment = ref.watch(investmentProvider(investmentId));
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Investment'),
-        actions: [
-          if (investment case AsyncData<Investment>(:final value))
-            IconButton(
-              key: const Key('investment.edit'),
-              tooltip: 'Edit',
-              icon: const Icon(Icons.edit_outlined),
-              onPressed: () => unawaited(
-                showInvestmentEditor(context, ref, investment: value),
+      appBar: bifrostPageBar(
+        context,
+        AppBar(
+          title: const Text('Investment'),
+          actions: [
+            if (investment case AsyncData<Investment>(:final value))
+              IconButton(
+                key: const Key('investment.edit'),
+                tooltip: 'Edit',
+                icon: const Icon(Icons.edit_outlined),
+                onPressed: () => unawaited(
+                  showInvestmentEditor(context, ref, investment: value),
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
       body: investment.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -91,7 +95,10 @@ class _Investment extends ConsumerWidget {
     );
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.symmetric(
+        horizontal: context.bifrostPageInset,
+        vertical: BifrostSpace.s16,
+      ),
       children: [
         Text(investment.instrument, style: theme.textTheme.headlineSmall),
         const SizedBox(height: 4),

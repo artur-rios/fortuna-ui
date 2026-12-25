@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -171,7 +172,7 @@ class _Explanation extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Subscribe')),
+    appBar: bifrostPageBar(context, AppBar(title: const Text('Subscribe'))),
     body: Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 480),
@@ -227,7 +228,7 @@ class _Waiting extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Subscribe')),
+    appBar: bifrostPageBar(context, AppBar(title: const Text('Subscribe'))),
     body: Center(
       child: Padding(
         padding: const EdgeInsets.all(24),

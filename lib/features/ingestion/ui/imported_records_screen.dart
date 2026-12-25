@@ -37,7 +37,10 @@ class _ImportedRecordsScreenState extends ConsumerState<ImportedRecordsScreen> {
     final records = ref.watch(importedRecordsProvider(_request));
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Imported records')),
+      appBar: bifrostPageBar(
+        context,
+        AppBar(title: const Text('Imported records')),
+      ),
       bottomNavigationBar: switch (records) {
         AsyncData(value: final page) when page.totalPages > 1 => _Pagination(
           page: page,
@@ -91,7 +94,10 @@ class _ImportedRecordsScreenState extends ConsumerState<ImportedRecordsScreen> {
           }
 
           return ListView.builder(
-            padding: const EdgeInsets.all(12),
+            padding: EdgeInsets.symmetric(
+              horizontal: context.bifrostPageInset,
+              vertical: BifrostSpace.s12,
+            ),
             itemCount: page.items.length + 1,
             itemBuilder: (context, index) {
               // Step 4, said once at the top rather than on every row.

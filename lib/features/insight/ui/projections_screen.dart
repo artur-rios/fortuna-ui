@@ -16,6 +16,7 @@
 ///    reader.
 library;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -46,7 +47,10 @@ class _ProjectionsScreenState extends ConsumerState<ProjectionsScreen> {
     );
     if (unavailable != null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Projections')),
+        appBar: bifrostPageBar(
+          context,
+          AppBar(title: const Text('Projections')),
+        ),
         body: OfflineUnavailableNotice(reason: unavailable),
       );
     }
@@ -58,9 +62,12 @@ class _ProjectionsScreenState extends ConsumerState<ProjectionsScreen> {
     );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Projections')),
+      appBar: bifrostPageBar(context, AppBar(title: const Text('Projections'))),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.symmetric(
+          horizontal: context.bifrostPageInset,
+          vertical: BifrostSpace.s16,
+        ),
         children: [
           const _NetPositionSection(),
           const SizedBox(height: 24),

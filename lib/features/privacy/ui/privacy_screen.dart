@@ -8,6 +8,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -146,9 +147,12 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
     final browserHoldsData = mode == AppMode.local && ref.watch(isWebProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Privacy')),
+      appBar: bifrostPageBar(context, AppBar(title: const Text('Privacy'))),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.symmetric(
+          horizontal: context.bifrostPageInset,
+          vertical: BifrostSpace.s16,
+        ),
         children: [
           _Controller(controller: controller),
           if (browserHoldsData) ...[

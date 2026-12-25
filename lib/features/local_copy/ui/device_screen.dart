@@ -10,6 +10,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -108,9 +109,15 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
         ref.watch(deviceModeProvider).value == DeviceMode.keepCopy;
 
     return Scaffold(
-      appBar: AppBar(title: const Text(thisDeviceTitle)),
+      appBar: bifrostPageBar(
+        context,
+        AppBar(title: const Text(thisDeviceTitle)),
+      ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.symmetric(
+          horizontal: context.bifrostPageInset,
+          vertical: BifrostSpace.s16,
+        ),
         children: [
           if (offered)
             _ModeChoice(

@@ -14,6 +14,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -39,20 +40,23 @@ class TransactionScreen extends ConsumerWidget {
     final transaction = ref.watch(transactionProvider(transactionId));
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Transaction'),
-        actions: [
-          // AF-05: editing is not offered on something that is deleted.
-          if (transaction case AsyncData(value: final value)
-              when value.isEditable)
-            IconButton(
-              key: const Key('transaction.edit'),
-              tooltip: 'Edit',
-              icon: const Icon(Icons.edit_outlined),
-              onPressed: () =>
-                  unawaited(showTransactionEditor(context, ref, value)),
-            ),
-        ],
+      appBar: bifrostPageBar(
+        context,
+        AppBar(
+          title: const Text('Transaction'),
+          actions: [
+            // AF-05: editing is not offered on something that is deleted.
+            if (transaction case AsyncData(value: final value)
+                when value.isEditable)
+              IconButton(
+                key: const Key('transaction.edit'),
+                tooltip: 'Edit',
+                icon: const Icon(Icons.edit_outlined),
+                onPressed: () =>
+                    unawaited(showTransactionEditor(context, ref, value)),
+              ),
+          ],
+        ),
       ),
       body: transaction.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -99,7 +103,10 @@ class _Detail extends ConsumerWidget {
     final dates = DateFormat.yMMMd(locale);
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.symmetric(
+        horizontal: context.bifrostPageInset,
+        vertical: BifrostSpace.s16,
+      ),
       children: [
         // AF-05, stated before anything else: what this record is now.
         if (transaction.isDeleted)

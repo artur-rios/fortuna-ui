@@ -7,6 +7,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -53,7 +54,7 @@ class RecurringScreen extends ConsumerWidget {
     void add() => unawaited(showRecurringEditor(context));
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Recurring')),
+      appBar: bifrostPageBar(context, AppBar(title: const Text('Recurring'))),
       floatingActionButton: missing.isNotEmpty
           ? null
           : FloatingActionButton.extended(
@@ -118,7 +119,10 @@ class RecurringScreen extends ConsumerWidget {
                 }
 
                 return ListView(
-                  padding: const EdgeInsets.all(12),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: context.bifrostPageInset,
+                    vertical: BifrostSpace.s12,
+                  ),
                   children: [
                     Padding(
                       padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),

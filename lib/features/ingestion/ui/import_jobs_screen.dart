@@ -1,6 +1,7 @@
 /// Import and synchronization jobs (UC-33).
 library;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -24,16 +25,19 @@ class ImportJobsScreen extends ConsumerWidget {
     final jobs = ref.watch(importJobsProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Imports'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Refresh',
-            onPressed: () => ref.invalidate(importJobsProvider),
-          ),
-          const SignOutAction(),
-        ],
+      appBar: bifrostPageBar(
+        context,
+        AppBar(
+          title: const Text('Imports'),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.refresh),
+              tooltip: 'Refresh',
+              onPressed: () => ref.invalidate(importJobsProvider),
+            ),
+            const SignOutAction(),
+          ],
+        ),
       ),
       // A bar under the list, as in the transaction grid, once there is a
       // page to step through.
@@ -58,7 +62,10 @@ class ImportJobsScreen extends ConsumerWidget {
         data: (page) => page.isEmpty
             ? const _Empty()
             : ListView.separated(
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.symmetric(
+                  horizontal: context.bifrostPageInset,
+                  vertical: BifrostSpace.s16,
+                ),
                 itemCount: page.items.length,
                 separatorBuilder: (context, index) =>
                     const SizedBox(height: 12),

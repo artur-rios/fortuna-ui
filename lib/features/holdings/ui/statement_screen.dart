@@ -10,6 +10,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -43,7 +44,7 @@ class StatementScreen extends ConsumerWidget {
     );
     if (unavailable != null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Statement')),
+        appBar: bifrostPageBar(context, AppBar(title: const Text('Statement'))),
         body: OfflineUnavailableNotice(reason: unavailable),
       );
     }
@@ -51,7 +52,7 @@ class StatementScreen extends ConsumerWidget {
     final statement = ref.watch(statementProvider(statementId));
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Statement')),
+      appBar: bifrostPageBar(context, AppBar(title: const Text('Statement'))),
       body: statement.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         // AF-05: not found, and not yours, are the same answer.
@@ -99,7 +100,10 @@ class _Statement extends ConsumerWidget {
     final dates = DateFormat.yMMMd(locale);
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.symmetric(
+        horizontal: context.bifrostPageInset,
+        vertical: BifrostSpace.s16,
+      ),
       children: [
         Text(
           '${dates.format(statement.periodStart)} – '

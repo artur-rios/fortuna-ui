@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -75,9 +76,9 @@ class SettingsScreen extends ConsumerWidget {
             (ref.watch(localCopyEligibilityProvider).value ?? false));
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Settings'),
-        actions: const [SignOutAction()],
+      appBar: bifrostPageBar(
+        context,
+        AppBar(title: const Text('Settings'), actions: const [SignOutAction()]),
       ),
       body: ListView(
         padding: const EdgeInsets.symmetric(vertical: 8),

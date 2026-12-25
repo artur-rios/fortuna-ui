@@ -7,6 +7,7 @@
 /// distortion that looks plausible on every screen it reaches.
 library;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -119,7 +120,10 @@ class _RecordTransferScreenState extends ConsumerState<RecordTransferScreen> {
     );
     if (unavailable != null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Record a transfer')),
+        appBar: bifrostPageBar(
+          context,
+          AppBar(title: const Text('Record a transfer')),
+        ),
         body: OfflineUnavailableNotice(reason: unavailable),
       );
     }
@@ -129,13 +133,19 @@ class _RecordTransferScreenState extends ConsumerState<RecordTransferScreen> {
     final recorded = _recorded;
     if (recorded != null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Transferred')),
+        appBar: bifrostPageBar(
+          context,
+          AppBar(title: const Text('Transferred')),
+        ),
         body: _Confirmation(transfer: recorded),
       );
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Record a transfer')),
+      appBar: bifrostPageBar(
+        context,
+        AppBar(title: const Text('Record a transfer')),
+      ),
       body: accounts.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) => Center(
@@ -164,7 +174,10 @@ class _RecordTransferScreenState extends ConsumerState<RecordTransferScreen> {
     );
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.symmetric(
+        horizontal: context.bifrostPageInset,
+        vertical: BifrostSpace.s16,
+      ),
       children: [
         DropdownButtonFormField<String>(
           key: const Key('recordTransfer.origin'),

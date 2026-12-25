@@ -12,6 +12,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -44,7 +45,7 @@ class BudgetsScreen extends ConsumerWidget {
     };
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Budgets')),
+      appBar: bifrostPageBar(context, AppBar(title: const Text('Budgets'))),
       floatingActionButton: hasNoCategories
           ? null
           : FloatingActionButton.extended(
@@ -109,7 +110,10 @@ class BudgetsScreen extends ConsumerWidget {
                 }
 
                 return ListView.builder(
-                  padding: const EdgeInsets.all(12),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: context.bifrostPageInset,
+                    vertical: BifrostSpace.s12,
+                  ),
                   itemCount: list.length,
                   itemBuilder: (context, index) =>
                       _BudgetTile(budget: list[index]),

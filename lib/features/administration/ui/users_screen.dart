@@ -6,6 +6,7 @@
 /// nothing (FR-BL-02, BR-43).
 library;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -50,13 +51,16 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
     // is kept while it is.
     if (offer.isLoading && !offer.hasValue) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Users')),
+        appBar: bifrostPageBar(context, AppBar(title: const Text('Users'))),
         body: const Center(child: CircularProgressIndicator()),
       );
     }
     if (!allowed) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Administration')),
+        appBar: bifrostPageBar(
+          context,
+          AppBar(title: const Text('Administration')),
+        ),
         body: const Center(child: Text('Nothing to show here.')),
       );
     }
@@ -65,16 +69,19 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
     final tag = SupportedLocales.tagOf(ref.watch(preferencesProvider).locale);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Users'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Refresh',
-            onPressed: () => ref.invalidate(usersProvider),
-          ),
-          const SignOutAction(),
-        ],
+      appBar: bifrostPageBar(
+        context,
+        AppBar(
+          title: const Text('Users'),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.refresh),
+              tooltip: 'Refresh',
+              onPressed: () => ref.invalidate(usersProvider),
+            ),
+            const SignOutAction(),
+          ],
+        ),
       ),
       bottomNavigationBar: switch (users.value) {
         final PagedList<UserSummary> page => PageBar(
@@ -111,7 +118,10 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
             // Kept when the page it was given on is left empty.
             if (_notice != null)
               Padding(
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.symmetric(
+                  horizontal: context.bifrostPageInset,
+                  vertical: BifrostSpace.s16,
+                ),
                 child: Text(_notice!, key: const Key('billing.users.notice')),
               ),
             if (page.isEmpty)

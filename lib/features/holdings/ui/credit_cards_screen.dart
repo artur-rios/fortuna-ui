@@ -8,6 +8,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -28,7 +29,10 @@ class CreditCardsScreen extends ConsumerWidget {
     final cards = ref.watch(creditCardsProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Credit cards')),
+      appBar: bifrostPageBar(
+        context,
+        AppBar(title: const Text('Credit cards')),
+      ),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('cards.add'),
         onPressed: () => unawaited(showCreditCardEditor(context, ref)),
@@ -89,7 +93,10 @@ class CreditCardsScreen extends ConsumerWidget {
           }
 
           return ListView.builder(
-            padding: const EdgeInsets.all(12),
+            padding: EdgeInsets.symmetric(
+              horizontal: context.bifrostPageInset,
+              vertical: BifrostSpace.s12,
+            ),
             itemCount: list.length,
             itemBuilder: (context, index) => _CardTile(card: list[index]),
           );

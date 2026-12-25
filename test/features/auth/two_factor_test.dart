@@ -824,6 +824,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('twoFactor.enable')));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('twoFactor.abandon')));
       await tester.tap(find.byKey(const Key('twoFactor.abandon')));
       await tester.pumpAndSettle();
 

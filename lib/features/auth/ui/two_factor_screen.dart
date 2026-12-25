@@ -79,10 +79,16 @@ class _TwoFactorScreenState extends ConsumerState<TwoFactorScreen> {
         if (leave ?? false) navigator.pop();
       },
       child: Scaffold(
-        appBar: AppBar(title: const Text('Two-factor authentication')),
+        appBar: bifrostPageBar(
+          context,
+          AppBar(title: const Text('Two-factor authentication')),
+        ),
         body: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            padding: EdgeInsets.symmetric(
+              horizontal: context.bifrostPageInset,
+              vertical: BifrostSpace.s24,
+            ),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 460),
               child: switch (state) {
