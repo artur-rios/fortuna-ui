@@ -195,8 +195,9 @@ class _Notice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = BifrostColors.of(context);
-    // An error in its colour on its tint; a code sent in the text colour on
-    // the container tone. The icon says which as well.
+    // An error's icon in its colour on its tint; a code sent in the text
+    // colour on the container tone. The words are in the text colour, and
+    // the icon says which as well.
     final background = isError ? colors.tint(colors.error) : colors.container;
     final foreground = isError ? colors.error : colors.text;
 
@@ -220,7 +221,7 @@ class _Notice extends StatelessWidget {
             ),
             const SizedBox(width: BifrostSpace.s12),
             Expanded(
-              child: Text(message, style: TextStyle(color: foreground)),
+              child: Text(message, style: TextStyle(color: colors.text)),
             ),
           ],
         ),

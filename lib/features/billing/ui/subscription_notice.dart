@@ -249,8 +249,8 @@ class _Banner extends ConsumerWidget {
             children: [
               Padding(
                 padding: const EdgeInsets.only(right: BifrostSpace.s8),
-                // The error's icon and words in its colour: never colour
-                // alone.
+                // The error's icon in its colour, the words in the text
+                // colour: never colour alone.
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -267,7 +267,7 @@ class _Banner extends ConsumerWidget {
                         child: Text(
                           text,
                           key: textKey,
-                          style: TextStyle(color: colors.error),
+                          style: TextStyle(color: colors.text),
                         ),
                       ),
                     ),

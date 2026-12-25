@@ -3,24 +3,32 @@
 /// through a screen that holds it.
 library;
 
+import 'dart:math' show max, min;
+
 import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/app/navigation_shell.dart';
 import 'package:fortuna_ui/app/theme.dart';
+import 'package:fortuna_ui/core/bindings/core_library.dart';
+import 'package:fortuna_ui/core/config/app_config.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
+import 'package:fortuna_ui/features/auth/data/registration_repository.dart';
+import 'package:fortuna_ui/features/auth/ui/sign_up_screen.dart';
 import 'package:fortuna_ui/features/auth/ui/two_factor_challenge_screen.dart';
 import 'package:fortuna_ui/features/categories/data/category_repository.dart';
 import 'package:fortuna_ui/features/categories/ui/categories_screen.dart';
 import 'package:fortuna_ui/features/holdings/data/account_repository.dart';
 import 'package:fortuna_ui/features/holdings/data/credit_card_repository.dart';
 import 'package:fortuna_ui/features/ingestion/data/import_job_repository.dart';
+import 'package:fortuna_ui/features/ingestion/data/imported_record_repository.dart';
 import 'package:fortuna_ui/features/ingestion/ui/import_jobs_screen.dart';
+import 'package:fortuna_ui/features/ingestion/ui/imported_records_screen.dart';
 import 'package:fortuna_ui/features/planning/data/budget_repository.dart';
 import 'package:fortuna_ui/features/planning/ui/budgets_screen.dart';
 import 'package:fortuna_ui/features/preferences/data/currency_repository.dart';
@@ -28,6 +36,8 @@ import 'package:fortuna_ui/features/transactions/data/transaction_repository.dar
 import 'package:fortuna_ui/features/transactions/ui/transactions_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../features/auth/sign_up_controller_test.dart' show FakeRegistration;
+import '../features/auth/sign_up_screen_test.dart' show fillForm;
 import '../features/auth/two_factor_challenge_controller_test.dart'
     show challenged, credentials;
 import '../features/categories/categories_screen_test.dart'
@@ -36,6 +46,9 @@ import '../features/holdings/accounts_test.dart'
     show FakeAccounts, FakeCurrencies, account;
 import '../features/ingestion/import_jobs_screen_test.dart'
     show FakeJobRepository, job;
+import '../features/ingestion/imported_records_test.dart'
+    as records
+    show FakeImportedRecords, page;
 import '../features/planning/budgets_test.dart' show FakeBudgets, budget;
 import '../features/transactions/record_transaction_test.dart'
     show FakeCards, FakeCategories, treeWith;
@@ -123,13 +136,47 @@ void _fitTestFontToPhone(WidgetTester tester, Size size) {
 BifrostColors _colorsAt(WidgetTester tester, Finder finder) =>
     BifrostColors.of(tester.element(finder));
 
+double _contrast(Color a, Color b) {
+  final (l1, l2) = (a.computeLuminance(), b.computeLuminance());
+  return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05);
+}
+
+/// Checks the error notice around [message] and returns it: on the error's
+/// tint, led by the error icon in the error's colour (3:1 at least), the
+/// words in the text colour (4.5:1 at least).
+Finder _expectErrorNotice(WidgetTester tester, Finder message) {
+  final colors = _colorsAt(tester, message);
+  final notice = find
+      .ancestor(of: message, matching: find.byType(DecoratedBox))
+      .first;
+  final icon = find.descendant(
+    of: notice,
+    matching: find.byIcon(Icons.error_outline),
+  );
+  final fill =
+      (tester.widget<DecoratedBox>(notice).decoration as BoxDecoration).color!;
+  final words = tester.widget<Text>(message).style!.color!;
+
+  expect(fill, colors.tint(colors.error));
+  expect(icon, findsOneWidget);
+  final glyph = tester.widget<Icon>(icon).color!;
+  expect(glyph, colors.error);
+  expect(_contrast(glyph, fill), greaterThanOrEqualTo(3));
+  expect(tester.getTopRight(icon).dx, lessThan(tester.getTopLeft(message).dx));
+  expect(words, colors.text);
+  expect(_contrast(words, fill), greaterThanOrEqualTo(4.5));
+  return notice;
+}
+
 void main() {
   group('A notice', () {
     for (final brightness in Brightness.values) {
       testWidgets('Given a code the API refuses '
           'When the challenge says so in ${brightness.name} '
-          'Then its notice leads with the error icon and says it in the '
-          "error's colour, on the error's tint", (tester) async {
+          "Then its notice leads with the error's icon in the error's colour "
+          "and says it in the text colour, on the error's tint", (
+        tester,
+      ) async {
         final fake = credentials()
           ..verifyAnswer = () => const Failure(
             message: 'The code is invalid or has expired.',
@@ -150,28 +197,64 @@ void main() {
         await tester.tap(find.byKey(const Key('twoFactorChallenge.submit')));
         await tester.pump();
 
-        final message = find.text('The code is invalid or has expired.');
-        final colors = _colorsAt(tester, message);
-        final notice = find
-            .ancestor(of: message, matching: find.byType(DecoratedBox))
-            .first;
-        final icon = find.descendant(
-          of: notice,
-          matching: find.byIcon(Icons.error_outline),
+        _expectErrorNotice(
+          tester,
+          find.text('The code is invalid or has expired.'),
+        );
+      });
+    }
+  });
+
+  group('A notice with a retry', () {
+    for (final brightness in Brightness.values) {
+      testWidgets('Given the identity service is down '
+          'When the sign-up says so in ${brightness.name} '
+          "Then its panel is drawn as the challenge's notice and keeps its "
+          'keyed retry, which resubmits', (tester) async {
+        final registration = FakeRegistration(
+          () => const Failure(
+            message: 'The identity service is temporarily unavailable.',
+            kind: FailureKind.serverError,
+          ),
+        );
+        await _pump(
+          tester,
+          _container([
+            appConfigProvider.overrideWithValue(
+              const AppConfig(
+                apiBaseUrl: 'https://fortuna.example',
+                googleClientId: '',
+                transport: Transport.http,
+                databasePath: '',
+              ),
+            ),
+            coreLibraryProbeProvider.overrideWithValue(
+              const FixedCoreLibraryProbe(CoreLibraryAvailability.absent),
+            ),
+            registrationRepositoryProvider.overrideWithValue(registration),
+          ]),
+          const SignUpScreen(),
+          brightness: brightness,
         );
 
-        expect(
-          (tester.widget<DecoratedBox>(notice).decoration as BoxDecoration)
-              .color,
-          colors.tint(colors.error),
+        await fillForm(tester);
+        await tester.tap(find.byKey(const Key('signUp.submit')));
+        await tester.pumpAndSettle();
+
+        final message = find.text(
+          'The identity service is temporarily unavailable.',
         );
-        expect(icon, findsOneWidget);
-        expect(tester.widget<Icon>(icon).color, colors.error);
-        expect(
-          tester.getTopRight(icon).dx,
-          lessThan(tester.getTopLeft(message).dx),
+        final notice = _expectErrorNotice(tester, message);
+        final retry = find.descendant(
+          of: notice,
+          matching: find.byKey(const Key('signUp.retry')),
         );
-        expect(tester.widget<Text>(message).style?.color, colors.error);
+        expect(tester.widget(retry), isA<TextButton>());
+
+        await tester.tap(retry);
+        await tester.pumpAndSettle();
+
+        expect(registration.submitted, hasLength(2));
       });
     }
   });
@@ -406,6 +489,46 @@ void main() {
           0,
         );
         expect(tester.getTopLeft(total).dx, inset);
+      });
+
+      testWidgets('Given more imported records than one page holds '
+          'When they are shown ${size.width.toInt()} wide '
+          'Then their pager lies flat and ends at the page inset', (
+        tester,
+      ) async {
+        _fitTestFontToPhone(tester, size);
+        await _pump(
+          tester,
+          _container([
+            importedRecordRepositoryProvider.overrideWithValue(
+              records.FakeImportedRecords(
+                onForJob: (number) =>
+                    Success(records.page(pageNumber: number, totalPages: 3)),
+              ),
+            ),
+          ]),
+          const ImportedRecordsScreen(jobId: 'job1'),
+          size: size,
+        );
+
+        for (final key in ['previous', 'pageNumber', 'next']) {
+          expect(find.byKey(Key('records.$key')), findsOneWidget);
+        }
+        final next = find.byKey(const Key('records.next'));
+        expect(
+          tester
+              .widget<Material>(
+                find
+                    .ancestor(
+                      of: find.byKey(const Key('records.pageNumber')),
+                      matching: find.byType(Material),
+                    )
+                    .first,
+              )
+              .elevation,
+          0,
+        );
+        expect(tester.getTopRight(next).dx, size.width - inset);
       });
     }
   });

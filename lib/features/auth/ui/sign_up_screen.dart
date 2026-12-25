@@ -496,50 +496,54 @@ class _Panel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final background = isError
-        ? scheme.errorContainer
-        : scheme.secondaryContainer;
-    final foreground = isError
-        ? scheme.onErrorContainer
-        : scheme.onSecondaryContainer;
+    final colors = BifrostColors.of(context);
+    // An error's icon in its colour on its tint; anything else in the text
+    // colour on the container tone. The words are in the text colour, and
+    // the icon says which as well.
+    final background = isError ? colors.tint(colors.error) : colors.container;
+    final iconColour = isError ? colors.error : colors.text;
 
-    return Container(
-      padding: const EdgeInsets.all(12),
+    return DecoratedBox(
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(BifrostRadius.card),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(
-                icon ??
-                    (isError
-                        ? Icons.error_outline
-                        : Icons.mark_email_read_outlined),
-                size: 20,
-                color: foreground,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(message, style: TextStyle(color: foreground)),
-              ),
-            ],
-          ),
-          if (onRetry != null)
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                key: retryKey,
-                onPressed: onRetry,
-                child: const Text('Try again'),
-              ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: BifrostSpace.s16,
+          vertical: BifrostSpace.s12,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  icon ??
+                      (isError
+                          ? Icons.error_outline
+                          : Icons.mark_email_read_outlined),
+                  size: BifrostSpace.s20,
+                  color: iconColour,
+                ),
+                const SizedBox(width: BifrostSpace.s12),
+                Expanded(
+                  child: Text(message, style: TextStyle(color: colors.text)),
+                ),
+              ],
             ),
-        ],
+            if (onRetry != null)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  key: retryKey,
+                  onPressed: onRetry,
+                  child: const Text('Try again'),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

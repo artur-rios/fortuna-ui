@@ -121,7 +121,8 @@ class _Banner extends StatelessWidget {
     final openElsewhere = kind == CoreUnavailableKind.openElsewhere;
 
     return Material(
-      // The error's tint, with its icon and words in its colour.
+      // The error's tint, its icon in its colour, the words in the text
+      // colour.
       color: colors.tint(colors.error),
       child: SafeArea(
         bottom: false,
@@ -153,7 +154,7 @@ class _Banner extends StatelessWidget {
                           ? 'core.openElsewhere'
                           : 'core.storageUnavailable',
                     ),
-                    style: TextStyle(color: colors.error),
+                    style: TextStyle(color: colors.text),
                   ),
                 ),
               ),

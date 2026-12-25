@@ -259,7 +259,8 @@ class _Notice extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = BifrostColors.of(context);
 
-    // The words and their icon in the error's colour, on its tint.
+    // The icon in the error's colour and the words in the text colour, on
+    // the error's tint.
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colors.tint(colors.error),
@@ -276,7 +277,7 @@ class _Notice extends StatelessWidget {
             Icon(icon, size: BifrostSpace.s20, color: colors.error),
             const SizedBox(width: BifrostSpace.s12),
             Expanded(
-              child: Text(message, style: TextStyle(color: colors.error)),
+              child: Text(message, style: TextStyle(color: colors.text)),
             ),
           ],
         ),

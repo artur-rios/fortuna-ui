@@ -410,8 +410,9 @@ class _Banner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = BifrostColors.of(context);
-    // Given a colour, it is the refusal (the error's); without one, a result
-    // in the text colour on the container tone. The icon says which as well.
+    // Given a colour, it is the refusal: the error's icon in its colour on
+    // its tint; without one, a result on the container tone. The words are
+    // in the text colour, and the icon says which as well.
     final error = color != null;
     final colour = color ?? colors.text;
 
@@ -440,7 +441,7 @@ class _Banner extends StatelessWidget {
                 child: Text(
                   text,
                   key: Key(keyName),
-                  style: TextStyle(color: colour),
+                  style: TextStyle(color: colors.text),
                 ),
               ),
             ],

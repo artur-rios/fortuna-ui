@@ -298,34 +298,43 @@ class _Pagination extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    elevation: 3,
-    child: SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            IconButton(
-              key: const Key('records.previous'),
-              icon: const Icon(Icons.chevron_left),
-              onPressed: page.hasPrevious
-                  ? () => onGoTo(page.pageNumber - 1)
-                  : null,
+    // Flat on the page and on its inset, as `PageBar` is.
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Divider(height: 1),
+        SafeArea(
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: context.bifrostPageInset,
+              vertical: BifrostSpace.s8,
             ),
-            Text(
-              'Page ${page.pageNumber} of ${page.totalPages}',
-              key: const Key('records.pageNumber'),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                IconButton(
+                  key: const Key('records.previous'),
+                  icon: const Icon(Icons.chevron_left),
+                  onPressed: page.hasPrevious
+                      ? () => onGoTo(page.pageNumber - 1)
+                      : null,
+                ),
+                Text(
+                  'Page ${page.pageNumber} of ${page.totalPages}',
+                  key: const Key('records.pageNumber'),
+                ),
+                IconButton(
+                  key: const Key('records.next'),
+                  icon: const Icon(Icons.chevron_right),
+                  onPressed: page.hasNext
+                      ? () => onGoTo(page.pageNumber + 1)
+                      : null,
+                ),
+              ],
             ),
-            IconButton(
-              key: const Key('records.next'),
-              icon: const Icon(Icons.chevron_right),
-              onPressed: page.hasNext
-                  ? () => onGoTo(page.pageNumber + 1)
-                  : null,
-            ),
-          ],
+          ),
         ),
-      ),
+      ],
     ),
   );
 }

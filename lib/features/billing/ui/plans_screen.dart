@@ -257,6 +257,9 @@ class _PlanCard extends StatelessWidget {
                   BifrostStatusPill(
                     key: Key('billing.plans.current.$id'),
                     label: 'Your plan',
+                    // The neutral circle would read as "not chosen" on the
+                    // plan that is.
+                    icon: Icons.check_circle_outline,
                   ),
               ],
             ),
