@@ -4,6 +4,7 @@ import 'package:flutter/services.dart'
     show LogicalKeyboardKey, MethodCall, SystemChannels;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fortuna_ui/app/theme.dart';
 import 'package:fortuna_ui/core/bindings/core_dispatcher.dart';
 import 'package:fortuna_ui/core/config/app_config.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
@@ -112,6 +113,62 @@ void main() {
       expect(find.text('the application'), findsNothing);
 
       await tester.pumpAndSettle();
+    });
+
+    testWidgets('Given a platform in the dark '
+        'When the session is being restored '
+        "Then the screen is drawn in Fortuna's dark theme: its background "
+        'and its gold accent', (tester) async {
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      await tester.pumpWidget(
+        harness(tokenStore: await _storeWithToken(), repository: _Unanswered()),
+      );
+      await tester.pump();
+
+      final dark = FortunaTheme.dark();
+      final spinner = find.byType(CircularProgressIndicator);
+      final scaffold = find.ancestor(
+        of: spinner,
+        matching: find.byType(Scaffold),
+      );
+      final ground = tester
+          .widget<Material>(
+            find
+                .descendant(of: scaffold, matching: find.byType(Material))
+                .first,
+          )
+          .color;
+      expect(ground, dark.scaffoldBackgroundColor);
+      final theme = Theme.of(tester.element(spinner));
+      expect(theme.colorScheme.primary, dark.colorScheme.primary);
+      expect(
+        theme.progressIndicatorTheme.color ?? theme.colorScheme.primary,
+        dark.colorScheme.primary,
+      );
+    });
+
+    testWidgets('Given restoration fails '
+        'When the gate says so '
+        "Then its retry is the theme's filled button", (tester) async {
+      await tester.pumpWidget(
+        harness(
+          tokenStore: await _storeWithToken(),
+          repository: _Repository(
+            () => const Failure(
+              message: 'The instance could not be reached.',
+              kind: FailureKind.unreachable,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final retry = find.widgetWithText(FilledButton, 'Retry');
+      expect(
+        FilledButtonTheme.of(tester.element(retry)).style,
+        FortunaTheme.light().filledButtonTheme.style,
+      );
     });
 
     testWidgets('Given restoration completes '

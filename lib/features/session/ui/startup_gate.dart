@@ -13,6 +13,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/theme.dart';
 import '../state/session_restore_controller.dart';
 
 class StartupGate extends ConsumerStatefulWidget {
@@ -65,8 +66,8 @@ class _RestoringScreen extends StatelessWidget {
     builder: (context) => const Scaffold(
       body: Center(
         child: SizedBox(
-          width: 32,
-          height: 32,
+          width: BifrostSpace.s32,
+          height: BifrostSpace.s32,
           child: CircularProgressIndicator(strokeWidth: 3),
         ),
       ),
@@ -148,6 +149,10 @@ class _StartupAppState extends State<_StartupApp> {
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
+    // Fortuna's theme, as the application's: the stored choice of light or
+    // dark is not read yet, so the platform's is followed.
+    theme: FortunaTheme.light(),
+    darkTheme: FortunaTheme.dark(),
     builder: (context, _) => FocusScope(
       node: _focus,
       autofocus: true,
