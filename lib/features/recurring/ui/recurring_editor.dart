@@ -34,11 +34,8 @@ const deletionKeepsRecorded =
     'has already recorded are kept.';
 
 Future<void> showRecurringEditor(BuildContext context, {RecurringRule? rule}) =>
-    // A sheet on a phone, whose title wraps: the full-screen form's bar
-    // cuts "New recurring commitment" at 360 px.
     showBifrostDialogRoute<void>(
       context: context,
-      size: BifrostDialogSize.confirmation,
       builder: (context) => RecurringEditor(rule: rule),
     );
 

@@ -6,6 +6,7 @@
 library;
 
 import 'package:bifrost_ui/bifrost_ui.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/result/result.dart';
@@ -280,6 +281,47 @@ void main() {
         tester.getSize(surface).width,
         lessThanOrEqualTo(BifrostSizes.dialogMax),
       );
+    });
+
+    testWidgets('Given a phone '
+        'When a new recurring commitment is opened '
+        'Then it fills the window with a close button, its whole title on '
+        'up to two lines, and Create lowest', (tester) async {
+      await _open(tester, _phone, at: '/recurring');
+
+      final opener = find.byKey(const Key('recurring.add'));
+      await tester.tap(opener);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(BottomSheet), findsNothing);
+      final dialog = find.byType(Dialog);
+      expect(dialog, findsOneWidget);
+      expect(tester.getSize(dialog), _phone);
+      expect(
+        find.descendant(
+          of: dialog,
+          matching: find.widgetWithIcon(IconButton, Icons.close),
+        ),
+        findsOneWidget,
+      );
+      final title = find.descendant(
+        of: find.descendant(of: dialog, matching: find.byType(AppBar)),
+        matching: find.text('New recurring commitment'),
+      );
+      expect(title, findsOneWidget);
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: title, matching: find.byType(RichText)),
+      );
+      expect(paragraph.didExceedMaxLines, isFalse);
+      final create = find.widgetWithText(FilledButton, 'Create');
+      final cancel = find.widgetWithText(TextButton, 'Cancel');
+      expect(
+        tester.getTopLeft(create).dy,
+        greaterThan(tester.getTopLeft(cancel).dy),
+      );
+      expect(tester.getBottomLeft(create).dy, lessThanOrEqualTo(_phone.height));
+      expect(unansweredCalls, isEmpty);
     });
 
     testWidgets('Given a half-filled editor on a phone '

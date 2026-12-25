@@ -146,7 +146,7 @@ const List<_DialogAct> _dialogActs = <_DialogAct>[
   _DialogAct('/investments', '#investments.add', Dialog),
   _DialogAct('/goals', '#goals.add', Dialog),
   _DialogAct('/budgets', '#budgets.add', Dialog),
-  _DialogAct('/recurring', '#recurring.add', BottomSheet),
+  _DialogAct('/recurring', '#recurring.add', Dialog),
   _DialogAct('/transactions/t1', '#transaction.edit', Dialog),
   _DialogAct(
     '/credit-cards/c1/statements/s1',
