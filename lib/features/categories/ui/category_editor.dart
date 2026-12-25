@@ -1,6 +1,7 @@
 /// Creating and editing a category (UC-26 steps 2–5, AF-01, AF-02).
 library;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -97,9 +98,18 @@ class _CategoryEditorState extends ConsumerState<_CategoryEditor> {
             ),
             if (_refusal case final String refusal) ...[
               const SizedBox(height: 16),
-              Text(
-                refusal,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              // The error's icon in its colour, the words in the text colour.
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.error_outline,
+                    size: BifrostSpace.s20,
+                    color: BifrostColors.of(context).error,
+                  ),
+                  const SizedBox(width: BifrostSpace.s8),
+                  Expanded(child: Text(refusal)),
+                ],
               ),
             ],
           ],

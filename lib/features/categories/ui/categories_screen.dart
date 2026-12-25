@@ -56,7 +56,15 @@ class _Tree extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => ListView(
-    padding: const EdgeInsets.only(bottom: 88),
+    // The keyline: the list on the page's inset and its rows none of their
+    // own, so each root starts under the title. The end leaves the floating
+    // button room to clear the last row.
+    padding: EdgeInsets.fromLTRB(
+      context.bifrostPageInset,
+      BifrostSpace.s12,
+      context.bifrostPageInset,
+      BifrostSpace.s56 + BifrostSpace.s32,
+    ),
     children: [
       for (final root in tree.roots)
         _CategoryNode(category: root, tree: tree, depth: 0),
@@ -78,10 +86,13 @@ class _CategoryNode extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tile = ListTile(
-      contentPadding: EdgeInsets.only(left: 16.0 + depth * 20, right: 8),
+      // A child is indented a step per level under its parent.
+      contentPadding: EdgeInsetsDirectional.only(
+        start: depth * BifrostSpace.s20,
+      ),
       leading: Icon(
         category.children.isEmpty ? Icons.label_outline : Icons.folder_outlined,
-        size: 20,
+        size: BifrostSpace.s20,
       ),
       title: Text(category.name),
       trailing: Row(
