@@ -41,7 +41,7 @@ dependencies:
     git:
       url: https://github.com/artur-rios/bifrost.git
       path: packages/bifrost_ui
-      ref: b84981d3529b696f0cb64b0244bca9eeecf0291b # 0.2.0 once it is tagged
+      ref: aadda4eebe262bcf26775e1bc8274bb6b05b64d5 # 0.2.0 once it is tagged
   # Flutter 3.50 deprecates flutter_localizations'
   # GlobalCupertinoLocalizations in favour of the one this package exports.
   cupertino_ui: ^1.1.6
