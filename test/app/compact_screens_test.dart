@@ -160,6 +160,63 @@ void main() {
     container.dispose();
   });
 
+  // The record button floats over the grid: scrolled to its end, the last
+  // row comes clear of it, as a list's last card does.
+  for (final window in _windows) {
+    testWidgets('Given the transactions in a ${window.width.toInt()} by '
+        '${window.height.toInt()} window '
+        'When the grid is scrolled to its end '
+        'Then its last row is clear of the record button', (tester) async {
+      final container = fixtureContainer(repositories: fixtureRepositories());
+      await pumpFixtureApp(
+        tester,
+        container,
+        at: '/transactions',
+        session: owner,
+        size: window,
+      );
+
+      final grid = find.byKey(const Key('transactions.grid'));
+      final downward = find.ancestor(
+        of: grid,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              axisDirectionToAxis(widget.axisDirection) == Axis.vertical,
+        ),
+      );
+      final scroll = tester.state<ScrollableState>(downward.first);
+      scroll.position.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+
+      // A row runs the grid's width; its height is the step between two
+      // rows' checkboxes.
+      final boxes = find.descendant(of: grid, matching: find.byType(Checkbox));
+      final last = tester.getCenter(boxes.last);
+      final step =
+          last.dy - tester.getCenter(boxes.at(boxes.evaluate().length - 2)).dy;
+      final viewport = tester.getRect(downward.first);
+      final row = Rect.fromLTRB(
+        viewport.left,
+        last.dy - step / 2,
+        viewport.right,
+        last.dy + step / 2,
+      );
+      final button = tester.getRect(
+        find.byKey(const Key('transactions.record')),
+      );
+
+      expect(
+        row.overlaps(button),
+        isFalse,
+        reason: 'the last row $row is under the record button $button',
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      container.dispose();
+    });
+  }
+
   for (final route in _routes) {
     for (final brightness in Brightness.values) {
       for (final window in _windows) {

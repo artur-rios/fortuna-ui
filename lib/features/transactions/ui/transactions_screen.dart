@@ -389,7 +389,12 @@ class _Grid extends ConsumerWidget {
         scrollDirection: Axis.horizontal,
         padding: EdgeInsets.symmetric(horizontal: context.bifrostPageInset),
         child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(vertical: BifrostSpace.s8),
+          // Room at the end for the record button, as the lists leave it:
+          // scrolled to its end, the last row comes clear of the button.
+          padding: const EdgeInsets.only(
+            top: BifrostSpace.s8,
+            bottom: BifrostSpace.s56 + BifrostSpace.s32,
+          ),
           child: DataTable(
             key: const Key('transactions.grid'),
             checkboxHorizontalMargin: 0,
