@@ -420,6 +420,50 @@ void main() {
     });
   }
 
+  // Two-factor authentication as Settings opens it: pushed, with a back
+  // button beside its title, which leaves the title less room than the same
+  // screen opened by its address.
+  for (final window in _windows) {
+    testWidgets('Given Settings in a ${window.width.toInt()} by '
+        '${window.height.toInt()} window '
+        'When two-factor authentication is opened from it '
+        'Then its title, beside the back button, is not cut short', (
+      tester,
+    ) async {
+      final container = fixtureContainer(repositories: fixtureRepositories());
+      await pumpFixtureApp(
+        tester,
+        container,
+        at: '/settings',
+        session: owner,
+        size: window,
+      );
+
+      // Below the lazy list's first screenful: scrolled to.
+      final tile = find.byKey(const Key('settings.twoFactor'));
+      await tester.scrollUntilVisible(
+        tile,
+        200,
+        scrollable: find
+            .ancestor(
+              of: find.text('Match the system'),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('twoFactor.status')), findsOneWidget);
+      expect(find.byType(BackButton), findsOneWidget);
+      expect(_cut(tester), isEmpty, reason: 'texts cut short');
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      container.dispose();
+    });
+  }
+
   // The dialogs on a phone: a form full screen, a confirmation (and a short
   // pick with no keyboard) a bottom sheet, and the sheets the screens open
   // themselves. None overflows or cuts its text, its full-screen title
