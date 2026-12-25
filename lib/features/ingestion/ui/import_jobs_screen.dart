@@ -204,8 +204,9 @@ class _Outcomes extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = BifrostColors.of(context);
     // A count with nothing to flag reads in the secondary text colour.
-    final muted = BifrostColors.of(context).muted;
+    final muted = colors.muted;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -217,7 +218,7 @@ class _Outcomes extends StatelessWidget {
             _Count(
               label: 'imported',
               value: job.imported,
-              colour: theme.colorScheme.primary,
+              colour: colors.success,
             ),
             _Count(
               label: 'skipped as duplicates',
@@ -227,7 +228,7 @@ class _Outcomes extends StatelessWidget {
             _Count(
               label: 'rejected',
               value: job.rejected,
-              colour: job.rejected > 0 ? theme.colorScheme.error : muted,
+              colour: job.rejected > 0 ? colors.error : muted,
             ),
           ],
         ),

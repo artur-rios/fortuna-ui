@@ -1230,7 +1230,8 @@ class _ImportedRecords
   );
 }
 
-/// The reference of the first connection the fixtures hold.
+/// The name the first connection's card shows: the fixtures keep it in the
+/// connection's `externalReference`, the line the card draws under its state.
 const String connectionName = 'Nubank — personal checking and credit card';
 
 class _Connections with _Unanswered implements ConnectionRepository {

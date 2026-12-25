@@ -152,6 +152,19 @@ void main() {
       );
     });
 
+    testWidgets('Given a finished import with rows imported and rejected '
+        'When its outcomes are shown '
+        'Then the imported count is in the success tone and the rejected '
+        'count in the error tone', (tester) async {
+      final (_, _) = await pumpJobs(tester, () => Success([job()]));
+
+      Color? colourOf(String figure) =>
+          tester.widget<Text>(find.text(figure)).style?.color;
+      final colors = BifrostColors.of(tester.element(find.text('397')));
+      expect(colourOf('397'), colors.success);
+      expect(colourOf('1'), colors.error);
+    });
+
     testWidgets('Given a running import '
         'When it is shown '
         'Then progress is indeterminate and no percentage is invented '

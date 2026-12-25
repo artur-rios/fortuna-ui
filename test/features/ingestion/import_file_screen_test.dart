@@ -4,6 +4,7 @@ import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fortuna_ui/app/navigation_shell.dart' show windowClassOf;
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session_controller.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
@@ -52,6 +53,11 @@ Future<FakeUploads> pumpImport(
   List<FinancialAccount>? accounts,
   List<CreditCard>? cards,
   List<Override> extra = const [],
+
+  /// Whether the window class is the app's own (compact below 840), as
+  /// FortunaApp publishes it above the router, rather than Bifrost's
+  /// fallback.
+  bool appWindowClasses = false,
 }) async {
   final uploads = FakeUploads(uploadResult ?? () => const Success('job-1'));
   tester.view.physicalSize = const Size(1000, 1600);
@@ -82,7 +88,15 @@ Future<FakeUploads> pumpImport(
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: const MaterialApp(home: ImportFileScreen()),
+      child: MaterialApp(
+        home: const ImportFileScreen(),
+        builder: appWindowClasses
+            ? (context, child) => BifrostWindowClassScope(
+                windowClass: windowClassOf(MediaQuery.sizeOf(context).width),
+                child: child!,
+              )
+            : null,
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -168,6 +182,33 @@ void main() {
 
       expect(find.text('That file was not sent'), findsOneWidget);
       expect(find.textContaining('.xlsx'), findsWidgets);
+    });
+
+    testWidgets('Given a chosen file and a refused one '
+        'When their notices are shown '
+        'Then each icon takes its tone: information for a file ready to '
+        'send, error for one refused', (tester) async {
+      var name = 'statement.xlsx';
+      await pumpImport(
+        tester,
+        picked: () => PickedFile(name: name, bytes: Uint8List(10)),
+      );
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Choose file').first);
+      await tester.pumpAndSettle();
+      final ready = tester.widget<Icon>(
+        find.byIcon(Icons.description_outlined),
+      );
+      final colors = BifrostColors.of(tester.element(find.byWidget(ready)));
+      expect(ready.color, colors.info);
+
+      name = 'notes.pdf';
+      await tester.tap(find.widgetWithText(FilledButton, 'Choose file').first);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Icon>(find.byIcon(Icons.block_outlined)).color,
+        colors.error,
+      );
     });
 
     testWidgets('Given the upload fails '
@@ -344,6 +385,38 @@ void main() {
         find.widgetWithText(FilledButton, 'Choose file').first,
       );
       expect(button.top, greaterThanOrEqualTo(description.bottom));
+    });
+
+    testWidgets('Given the Choose file button has focus in a wide window '
+        'When the window narrows past the layout threshold '
+        'Then the same button keeps its state and its focus', (tester) async {
+      await pumpImport(tester, appWindowClasses: true);
+
+      final button = find.widgetWithText(FilledButton, 'Choose file').first;
+      final before = tester.state(button);
+      Focus.of(tester.element(find.text('Choose file').first)).requestFocus();
+      await tester.pump();
+      expect(
+        Focus.of(tester.element(find.text('Choose file').first)).hasFocus,
+        isTrue,
+      );
+
+      tester.view.physicalSize = const Size(700, 1600);
+      await tester.pumpAndSettle();
+
+      // The narrow layout is the stacked one: the button under the words.
+      final description = tester.getRect(
+        find.textContaining('Accepts .xlsx or .xls'),
+      );
+      expect(
+        tester.getRect(button).top,
+        greaterThanOrEqualTo(description.bottom),
+      );
+      expect(tester.state(button), same(before));
+      expect(
+        Focus.of(tester.element(find.text('Choose file').first)).hasFocus,
+        isTrue,
+      );
     });
 
     testWidgets('Given a chosen workbook '

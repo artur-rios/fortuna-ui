@@ -164,29 +164,36 @@ class _ConnectionCard extends ConsumerWidget {
                 style: theme.textTheme.bodySmall,
               )
             else
-              Wrap(
-                alignment: WrapAlignment.end,
-                spacing: BifrostSpace.s8,
-                children: [
-                  if (needsReauth)
-                    FilledButton.tonal(
-                      onPressed: () => _reauthenticate(context, ref),
-                      child: const Text('Reauthenticate'),
-                    )
-                  else
-                    FilledButton.tonal(
-                      onPressed: running != null
-                          ? null
-                          : () => _synchronize(context, ref),
-                      child: Text(
-                        running != null ? 'Synchronizing…' : 'Synchronize now',
+              // Full width, so that `end` puts the actions at the card's
+              // end rather than at the start of a shrunken wrap.
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: BifrostSpace.s8,
+                  children: [
+                    if (needsReauth)
+                      FilledButton.tonal(
+                        onPressed: () => _reauthenticate(context, ref),
+                        child: const Text('Reauthenticate'),
+                      )
+                    else
+                      FilledButton.tonal(
+                        onPressed: running != null
+                            ? null
+                            : () => _synchronize(context, ref),
+                        child: Text(
+                          running != null
+                              ? 'Synchronizing…'
+                              : 'Synchronize now',
+                        ),
                       ),
+                    TextButton(
+                      onPressed: () => _revoke(context, ref),
+                      child: const Text('Revoke'),
                     ),
-                  TextButton(
-                    onPressed: () => _revoke(context, ref),
-                    child: const Text('Revoke'),
-                  ),
-                ],
+                  ],
+                ),
               ),
           ],
         ),

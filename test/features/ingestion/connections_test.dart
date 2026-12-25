@@ -487,6 +487,43 @@ void main() {
       },
     );
 
+    for (final width in [1440.0, 360.0]) {
+      testWidgets('Given an active connection in a window ${width.round()} '
+          'px wide '
+          'When its card is shown '
+          'Then its actions sit at the card\'s end, in their order', (
+        tester,
+      ) async {
+        await pump(tester, connections: [connection()]);
+        tester.view.physicalSize = Size(width, 1600);
+        await tester.pumpAndSettle();
+
+        // The card's drawn surface, inside its margin.
+        final card = tester.getRect(
+          find
+              .descendant(
+                of: find.byType(Card).first,
+                matching: find.byType(Material),
+              )
+              .first,
+        );
+        final sync = tester.getRect(
+          find.widgetWithText(FilledButton, 'Synchronize now'),
+        );
+        final revoke = tester.getRect(
+          find.widgetWithText(TextButton, 'Revoke'),
+        );
+        expect(revoke.right, card.right - BifrostSpace.s16);
+        // Before Revoke: beside it, or on the run above where the two do
+        // not fit side by side, and then at the end too.
+        if (sync.bottom <= revoke.top) {
+          expect(sync.right, revoke.right);
+        } else {
+          expect(sync.right, lessThan(revoke.left));
+        }
+      });
+    }
+
     testWidgets('Given revocation is confirmed '
         'When the dialog is read '
         'Then it says imported data is kept (UC-31 step 5, BR-29)', (

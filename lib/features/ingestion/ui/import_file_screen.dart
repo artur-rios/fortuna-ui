@@ -103,6 +103,9 @@ class _SourceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final choose = FilledButton.tonal(
+      // The button changes parent when the window crosses the layout
+      // threshold: the key moves its state (and focus) with it.
+      key: GlobalObjectKey(source),
       onPressed: enabled ? onChoose : null,
       child: const Text('Choose file'),
     );
@@ -157,7 +160,7 @@ class _StateView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final controller = ref.read(importUploadProvider.notifier);
-    final theme = Theme.of(context);
+    final colors = BifrostColors.of(context);
 
     return switch (state) {
       ImportIdle() => const SizedBox.shrink(),
@@ -165,14 +168,14 @@ class _StateView extends ConsumerWidget {
       // AF-01, AF-02: refused before anything was sent, naming why.
       ImportRejected(:final reason) => _Notice(
         icon: Icons.block_outlined,
-        colour: theme.colorScheme.error,
+        colour: colors.error,
         title: 'That file was not sent',
         body: reason,
       ),
 
       ImportReady(:final upload) => _Notice(
         icon: Icons.description_outlined,
-        colour: theme.colorScheme.primary,
+        colour: colors.info,
         title: upload.fileName,
         titleIsData: true,
         body: '${(upload.sizeBytes / 1024).round()} KB, ready to send.',
@@ -185,7 +188,7 @@ class _StateView extends ConsumerWidget {
 
       ImportUploading(:final upload) => _Notice(
         icon: Icons.upload_outlined,
-        colour: theme.colorScheme.primary,
+        colour: colors.info,
         title: 'Sending ${upload.fileName}…',
         body: 'The file is being uploaded exactly as it is.',
         progress: true,
@@ -194,7 +197,7 @@ class _StateView extends ConsumerWidget {
       // AF-04, AF-05: the reason, and the same file offered again.
       ImportFailed(:final upload, :final reason, :final canRetry) => _Notice(
         icon: Icons.error_outline,
-        colour: theme.colorScheme.error,
+        colour: colors.error,
         title: 'The import did not start',
         body: reason,
         action: canRetry
@@ -207,7 +210,7 @@ class _StateView extends ConsumerWidget {
 
       ImportStarted() => _Notice(
         icon: Icons.check_circle_outline,
-        colour: BifrostColors.of(context).success,
+        colour: colors.success,
         title: 'The import has started',
         body:
             'It runs on the instance. You can follow it under Imports, and '
