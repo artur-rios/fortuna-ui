@@ -313,10 +313,20 @@ class _Ready extends ConsumerWidget {
         // has not gone anywhere.
         if (saveRefusal case final refusal?) ...[
           const SizedBox(height: 12),
-          Text(
-            refusal,
-            key: const Key('export.saveRefused'),
-            style: TextStyle(color: theme.colorScheme.error),
+          // The error's icon in its colour, the words in the text colour.
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.error_outline,
+                size: BifrostSpace.s20,
+                color: BifrostColors.of(context).error,
+              ),
+              const SizedBox(width: BifrostSpace.s8),
+              Expanded(
+                child: Text(refusal, key: const Key('export.saveRefused')),
+              ),
+            ],
           ),
           const SizedBox(height: 4),
           Text(

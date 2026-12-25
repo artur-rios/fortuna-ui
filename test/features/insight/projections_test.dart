@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:decimal/decimal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -439,6 +440,23 @@ void main() {
       expect(find.byKey(const Key('projected.label')), findsWidgets);
       expect(find.text('Projected'), findsWidgets);
       expect(find.textContaining('forecasts, not records'), findsWidgets);
+    });
+
+    testWidgets('Given a projection '
+        'When it is shown '
+        'Then its badge is a pill in the info tone, with the projection\'s '
+        'own symbol', (tester) async {
+      await pumpProjections(tester, FakeProjections());
+
+      final badges = tester.widgetList<BifrostStatusPill>(
+        find.byKey(const Key('projected.label')),
+      );
+      expect(badges, isNotEmpty);
+      for (final badge in badges) {
+        expect(badge.label, 'Projected');
+        expect(badge.tone, BifrostTone.info);
+        expect(badge.icon, Icons.trending_up);
+      }
     });
 
     testWidgets('Given too little history to project '

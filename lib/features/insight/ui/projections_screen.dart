@@ -70,7 +70,7 @@ class _ProjectionsScreenState extends ConsumerState<ProjectionsScreen> {
         ),
         children: [
           const _NetPositionSection(),
-          const SizedBox(height: 24),
+          const SizedBox(height: BifrostSpace.s24),
 
           // Step 2: the period is the user's to choose. A wrap rather than a
           // row, so that on a phone the choice moves under the title instead
@@ -78,7 +78,7 @@ class _ProjectionsScreenState extends ConsumerState<ProjectionsScreen> {
           Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 16,
+            spacing: BifrostSpace.s16,
             children: [
               Text(
                 'Looking ahead',
@@ -100,10 +100,10 @@ class _ProjectionsScreenState extends ConsumerState<ProjectionsScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: BifrostSpace.s12),
 
           _CashFlowSection(request: request),
-          const SizedBox(height: 24),
+          const SizedBox(height: BifrostSpace.s24),
           _ObligationsSection(request: request),
         ],
       ),
@@ -272,22 +272,38 @@ class _CashFlowSection extends ConsumerWidget {
       ),
       data: (value) {
         // AF-01: said plainly, instead of a forecast built on nothing.
+        // A notice in the neutral tone: its icon and its words in the text
+        // colour, on the container.
         if (value.hasNothingToProject) {
-          return Card(
+          final colors = BifrostColors.of(context);
+
+          return DecoratedBox(
             key: const Key('cashFlow.nothingToProject'),
+            decoration: BoxDecoration(
+              color: colors.container,
+              borderRadius: BorderRadius.circular(BifrostRadius.card),
+            ),
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.symmetric(
+                horizontal: BifrostSpace.s16,
+                vertical: BifrostSpace.s12,
+              ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.info_outline),
-                  const SizedBox(width: 12),
+                  Icon(
+                    Icons.info_outline,
+                    size: BifrostSpace.s20,
+                    color: colors.text,
+                  ),
+                  const SizedBox(width: BifrostSpace.s12),
                   Expanded(
                     child: Text(
                       value.flatReason ??
                           'There is too little history to project from. A '
                               'forecast built on nothing would be a guess '
                               'dressed as a figure.',
+                      style: TextStyle(color: colors.text),
                     ),
                   ),
                 ],
@@ -472,9 +488,9 @@ class _ProjectedCard extends StatelessWidget {
       key: Key('projected.${title.toLowerCase().replaceAll(' ', '-')}'),
       decoration: BoxDecoration(
         border: Border.all(color: theme.colorScheme.outline),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(BifrostRadius.card),
       ),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(BifrostSpace.s16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -485,22 +501,20 @@ class _ProjectedCard extends StatelessWidget {
                 size: 18,
                 color: theme.colorScheme.onSurfaceVariant,
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: BifrostSpace.s8),
               Text(title, style: theme.textTheme.titleSmall),
               const Spacer(),
-              // The word itself. A reader who sees only this still knows.
-              Container(
-                key: const Key('projected.label'),
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  border: Border.all(color: theme.colorScheme.outline),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text('Projected', style: theme.textTheme.labelSmall),
+              // The word itself. A reader who sees only this still knows. A
+              // pill in the info tone, with the projection's own symbol.
+              const BifrostStatusPill(
+                key: Key('projected.label'),
+                label: 'Projected',
+                tone: BifrostTone.info,
+                icon: Icons.trending_up,
               ),
             ],
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: BifrostSpace.s4),
           Text(
             'These figures are forecasts, not records. Nothing here is '
             'stored.',

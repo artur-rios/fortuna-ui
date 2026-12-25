@@ -83,6 +83,8 @@ class _InsightScreenState extends ConsumerState<InsightScreen> {
     return Scaffold(
       appBar: bifrostPageBar(context, AppBar(title: const Text('Insight'))),
       body: Column(
+        // Stretched, so the controls start on the keyline rather than centred.
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _Controls(
             request: _request,
@@ -96,23 +98,13 @@ class _InsightScreenState extends ConsumerState<InsightScreen> {
                 child: CircularProgressIndicator(),
               ),
               // AF-02.
-              error: (error, _) => Center(
+              error: (error, _) => BifrostErrorState(
                 key: const Key('insight.failed'),
-                child: Padding(
-                  padding: const EdgeInsets.all(32),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text('$error', textAlign: TextAlign.center),
-                      const SizedBox(height: 24),
-                      FilledButton(
-                        key: const Key('insight.retry'),
-                        onPressed: () =>
-                            ref.invalidate(aggregationProvider(request)),
-                        child: const Text('Try again'),
-                      ),
-                    ],
-                  ),
+                title: '$error',
+                action: FilledButton(
+                  key: const Key('insight.retry'),
+                  onPressed: () => ref.invalidate(aggregationProvider(request)),
+                  child: const Text('Try again'),
                 ),
               ),
               data: (value) => value.isEmpty
@@ -159,8 +151,8 @@ class _Controls extends ConsumerWidget {
         vertical: BifrostSpace.s12,
       ),
       child: Wrap(
-        spacing: 8,
-        runSpacing: 8,
+        spacing: BifrostSpace.s8,
+        runSpacing: BifrostSpace.s8,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           DropdownButton<Grouping>(
@@ -244,7 +236,7 @@ class _Loaded extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final colors = BifrostColors.of(context);
 
     return ListView(
       padding: EdgeInsets.symmetric(
@@ -254,16 +246,29 @@ class _Loaded extends StatelessWidget {
       children: [
         // AF-03, said before the figures rather than after them: a reader who
         // does not know the totals are incomplete will read them as complete.
+        // A notice in the neutral tone: its icon and its words in the text
+        // colour, on the container.
         if (aggregation.spansCurrencies)
-          Card(
+          DecoratedBox(
             key: const Key('insight.multipleCurrencies'),
+            decoration: BoxDecoration(
+              color: colors.container,
+              borderRadius: BorderRadius.circular(BifrostRadius.card),
+            ),
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.symmetric(
+                horizontal: BifrostSpace.s16,
+                vertical: BifrostSpace.s12,
+              ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.info_outline, size: 20),
-                  const SizedBox(width: 12),
+                  Icon(
+                    Icons.info_outline,
+                    size: BifrostSpace.s20,
+                    color: colors.text,
+                  ),
+                  const SizedBox(width: BifrostSpace.s12),
                   Expanded(
                     child: Text(
                       aggregation.displayCurrencyCode == null
@@ -275,14 +280,15 @@ class _Loaded extends StatelessWidget {
                                 '${aggregation.displayCurrencyCode}. They are '
                                 'listed in their own currency rather than '
                                 'folded into the totals.',
-                      style: theme.textTheme.bodySmall,
+                      style: TextStyle(color: colors.text),
                     ),
                   ),
                 ],
               ),
             ),
           ),
-        if (aggregation.spansCurrencies) const SizedBox(height: 16),
+        if (aggregation.spansCurrencies)
+          const SizedBox(height: BifrostSpace.s16),
 
         AggregationChart(aggregation: aggregation, onSelect: onSelect),
       ],
