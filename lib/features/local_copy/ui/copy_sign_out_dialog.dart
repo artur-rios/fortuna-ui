@@ -188,7 +188,11 @@ class _HeldSignInNoticeState extends ConsumerState<HeldSignInNotice> {
               node: _scope,
               child: Stack(
                 children: [
-                  const ModalBarrier(dismissible: false, color: Colors.black54),
+                  ModalBarrier(
+                    dismissible: false,
+                    color: Theme.of(context).colorScheme.scrim
+                        .withValues(alpha: 0.54),
+                  ),
                   Center(
                     child: Padding(
                       padding: const EdgeInsets.all(24),

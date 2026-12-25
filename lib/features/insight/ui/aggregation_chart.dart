@@ -91,7 +91,9 @@ class _TemporalChart extends StatelessWidget {
                         padding: const EdgeInsets.only(top: 6),
                         child: Text(
                           buckets[index].label,
-                          style: theme.textTheme.labelSmall,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
                       );
                     },
@@ -185,12 +187,22 @@ class _CategoricalChart extends StatelessWidget {
                       if (index < 0 || index >= buckets.length) {
                         return const SizedBox.shrink();
                       }
+                      // Each label keeps to its bar's share of the width, so
+                      // a long name is cut short instead of drawn over its
+                      // neighbours'; the legend below carries it whole.
                       return Padding(
                         padding: const EdgeInsets.only(top: 6),
-                        child: Text(
-                          buckets[index].label,
-                          style: theme.textTheme.labelSmall,
-                          overflow: TextOverflow.ellipsis,
+                        child: SizedBox(
+                          width: meta.parentAxisSize / buckets.length,
+                          child: Text(
+                            buckets[index].label,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       );
                     },

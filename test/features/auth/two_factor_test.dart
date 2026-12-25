@@ -1,11 +1,14 @@
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fortuna_ui/app/theme.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/features/auth/data/two_factor_repository.dart';
 import 'package:fortuna_ui/features/auth/state/two_factor_controller.dart';
 import 'package:fortuna_ui/features/auth/ui/two_factor_screen.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 const _otpUri =
     'otpauth://totp/Fortuna:someone@example.com'
@@ -756,6 +759,60 @@ void main() {
 
       expect(find.byKey(const Key('twoFactor.codes')), findsNothing);
       expect(find.byKey(const Key('twoFactor.status')), findsOneWidget);
+    });
+
+    testWidgets('Given an authenticator setup and the recovery codes after it '
+        'When each is shown '
+        "Then the secret and the codes are set in the design system's "
+        'monospace face', (tester) async {
+      await pumpScreen(tester, FakeTwoFactor());
+      await tester.tap(find.byKey(const Key('twoFactor.enable')));
+      await tester.pumpAndSettle();
+
+      final secret = tester.widget<SelectableText>(
+        find.byKey(const Key('twoFactor.secret')),
+      );
+      expect(secret.style?.fontFamily, BifrostTextStyles.mono.fontFamily);
+
+      await tester.enterText(
+        find.byKey(const Key('twoFactor.appCode')),
+        '123456',
+      );
+      await tester.tap(find.byKey(const Key('twoFactor.confirm')));
+      await tester.pumpAndSettle();
+
+      final codes = tester.widget<SelectableText>(
+        find.descendant(
+          of: find.byKey(const Key('twoFactor.codes')),
+          matching: find.byType(SelectableText),
+        ),
+      );
+      expect(codes.style?.fontFamily, BifrostTextStyles.mono.fontFamily);
+    });
+
+    testWidgets('Given the dark theme '
+        'When an authenticator setup is presented '
+        'Then the scannable code is still drawn on a light ground, as '
+        'authenticators read it', (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            twoFactorRepositoryProvider.overrideWithValue(FakeTwoFactor()),
+          ],
+          child: MaterialApp(
+            theme: FortunaTheme.dark(),
+            home: const TwoFactorScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('twoFactor.enable')));
+      await tester.pumpAndSettle();
+
+      final qr = tester.widget<QrImageView>(
+        find.byKey(const Key('twoFactor.qr')),
+      );
+      expect(qr.backgroundColor.computeLuminance(), greaterThan(0.9));
     });
 
     testWidgets('Given a pending setup '

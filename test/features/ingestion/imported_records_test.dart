@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/app/routes.dart';
@@ -409,6 +410,29 @@ void main() {
 
       expect(find.text('2026-09-10;125.50;A MARKET'), findsOneWidget);
       expect(find.byType(TextField), findsNothing);
+    });
+
+    testWidgets('Given a record carrying its raw row '
+        'When it is expanded '
+        "Then the row is set in the design system's monospace face", (
+      tester,
+    ) async {
+      await pumpRecords(
+        tester,
+        FakeImportedRecords(
+          onForJob: (_) => Success(
+            page(items: [record(rawPayload: '2026-09-10;125.50;A MARKET')]),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('The row as it arrived'));
+      await tester.pumpAndSettle();
+
+      final row = tester.widget<SelectableText>(
+        find.widgetWithText(SelectableText, '2026-09-10;125.50;A MARKET'),
+      );
+      expect(row.style?.fontFamily, BifrostTextStyles.mono.fontFamily);
     });
 
     testWidgets('Given more than one page '

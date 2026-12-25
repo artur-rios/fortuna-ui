@@ -31,8 +31,8 @@ class FortunaApp extends ConsumerWidget {
     return MaterialApp.router(
       title: 'Fortuna',
       debugShowCheckedModeBanner: false,
-      theme: FortunaTheme.light,
-      darkTheme: FortunaTheme.dark,
+      theme: FortunaTheme.light(),
+      darkTheme: FortunaTheme.dark(),
       themeMode: preferences.themeMode,
       supportedLocales: SupportedLocales.all,
       // The chosen locale wins; resolution is only the fallback for a first run

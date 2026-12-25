@@ -1,7 +1,7 @@
-import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:bifrost_ui/testing.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,34 +18,15 @@ const String screenshotSet = String.fromEnvironment(
 /// icons with glyphs instead of the test engine's boxes. Call it once, before
 /// the first frame.
 ///
-/// The application bundles no font of its own: every family of its
-/// `FontManifest.json` is loaded (the Material and Cupertino icons), and
-/// Roboto comes from the Flutter SDK's cache, which the Material text styles
-/// name. The theme falls back to `monospace` for figures, which the test
-/// engine has no face for: Roboto stands in.
+/// Bifrost's `loadBifrostFonts` loads every family of the application's
+/// `FontManifest.json` (Geist, JetBrains Mono, the Material and Cupertino
+/// icons), and Roboto comes from the Flutter SDK's cache, which text styles
+/// that name no family fall back to.
 ///
-/// The one place the fonts are chosen: once the application draws with the
-/// design system's fonts, this is what loads them.
+/// The one place the fonts are chosen.
 Future<void> loadScreenshotFonts() async {
-  await _loadManifestFonts();
+  await loadBifrostFonts();
   await _loadRoboto();
-}
-
-Future<void> _loadManifestFonts() async {
-  final manifest = await rootBundle.loadString('FontManifest.json');
-  final families = jsonDecode(manifest) as List<dynamic>;
-
-  for (final family in families) {
-    final entry = family as Map<String, dynamic>;
-    final loader = FontLoader(entry['family'] as String);
-
-    for (final font in entry['fonts'] as List<dynamic>) {
-      final asset = (font as Map<String, dynamic>)['asset'] as String;
-      loader.addFont(rootBundle.load(asset));
-    }
-
-    await loader.load();
-  }
 }
 
 Future<void> _loadRoboto() async {
@@ -54,7 +35,6 @@ Future<void> _loadRoboto() async {
       '${Platform.environment['HOME']}/sdk/flutter';
   final directory = '$root/bin/cache/artifacts/material_fonts';
   final roboto = FontLoader('Roboto');
-  final monospace = FontLoader('monospace');
 
   for (final weight in <String>['Regular', 'Medium', 'Bold']) {
     final file = File('$directory/Roboto-$weight.ttf');
@@ -65,11 +45,9 @@ Future<void> _loadRoboto() async {
 
     final data = ByteData.sublistView(file.readAsBytesSync());
     roboto.addFont(Future<ByteData>.value(data));
-    monospace.addFont(Future<ByteData>.value(data));
   }
 
   await roboto.load();
-  await monospace.load();
 }
 
 /// Gives the images on screen the real time they need to load and decode,

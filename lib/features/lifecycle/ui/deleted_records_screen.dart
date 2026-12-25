@@ -286,27 +286,32 @@ class _RecordTileState extends ConsumerState<_RecordTile> {
             ],
 
             const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                // Step 2. Ordinary, and needing no ceremony: a restore can
-                // be undone by deleting again.
-                FilledButton.tonal(
-                  key: Key('deleted.restore.${record.id}'),
-                  onPressed: _busy ? null : () => unawaited(_restore()),
-                  child: const Text('Restore'),
-                ),
-                const SizedBox(width: 8),
-                // Step 3. Separate, and destructive.
-                TextButton(
-                  key: Key('deleted.purge.${record.id}'),
-                  onPressed: _busy ? null : () => unawaited(_purge()),
-                  child: Text(
-                    'Remove permanently',
-                    style: TextStyle(color: theme.colorScheme.error),
+            // Wraps rather than overflows where both do not fit on a line.
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  // Step 2. Ordinary, and needing no ceremony: a restore can
+                  // be undone by deleting again.
+                  FilledButton.tonal(
+                    key: Key('deleted.restore.${record.id}'),
+                    onPressed: _busy ? null : () => unawaited(_restore()),
+                    child: const Text('Restore'),
                   ),
-                ),
-              ],
+                  // Step 3. Separate, and destructive.
+                  TextButton(
+                    key: Key('deleted.purge.${record.id}'),
+                    onPressed: _busy ? null : () => unawaited(_purge()),
+                    child: Text(
+                      'Remove permanently',
+                      style: TextStyle(color: theme.colorScheme.error),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ),

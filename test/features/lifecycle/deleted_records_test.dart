@@ -316,6 +316,24 @@ void main() {
       expect(find.text('Deleted transaction'), findsOneWidget);
     });
 
+    testWidgets('Given a phone-wide window '
+        'When a deleted record is listed '
+        'Then its two actions fit, wrapping rather than overflowing', (
+      tester,
+    ) async {
+      await pumpDeleted(tester, FakeDeletedRecords());
+      tester.view.physicalSize = const Size(320, 2400);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final card = tester.getRect(find.byKey(const Key('deleted.item.r1')));
+      for (final key in ['deleted.restore.r1', 'deleted.purge.r1']) {
+        final action = tester.getRect(find.byKey(Key(key)));
+        expect(action.left, greaterThanOrEqualTo(card.left), reason: key);
+        expect(action.right, lessThanOrEqualTo(card.right), reason: key);
+      }
+    });
+
     testWidgets('Given a deleted transaction with an amount and a date '
         'When it is listed '
         'Then both are formatted for the locale, not shown raw (FR-PS-02)', (

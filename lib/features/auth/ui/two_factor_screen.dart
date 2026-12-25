@@ -9,6 +9,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -317,7 +318,9 @@ class _PendingSetupState extends State<_PendingSetup> {
               key: const Key('twoFactor.qr'),
               data: uri,
               size: 200,
-              backgroundColor: Colors.white,
+              // An authenticator reads a code dark on light, in either
+              // theme: the light theme's surface, never the active one.
+              backgroundColor: BifrostNeutrals.light.surface,
             ),
           ),
           const SizedBox(height: 16),
@@ -337,10 +340,7 @@ class _PendingSetupState extends State<_PendingSetup> {
                   child: SelectableText(
                     key: const Key('twoFactor.secret'),
                     secret,
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      letterSpacing: 1.5,
-                    ),
+                    style: BifrostTextStyles.mono.copyWith(letterSpacing: 1.5),
                   ),
                 ),
                 IconButton(
@@ -448,7 +448,7 @@ class _RecoveryCodesState extends State<_RecoveryCodes> {
           ),
           child: SelectableText(
             widget.codes.join('\n'),
-            style: const TextStyle(fontFamily: 'monospace', height: 1.6),
+            style: BifrostTextStyles.mono.copyWith(height: 1.6),
           ),
         ),
         const SizedBox(height: 16),

@@ -7,6 +7,7 @@
 /// say where a correction *does* belong.
 library;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -251,7 +252,7 @@ class _RecordTile extends ConsumerWidget {
                       // and never editable.
                       child: SelectableText(
                         payload,
-                        style: const TextStyle(fontFamily: 'monospace'),
+                        style: BifrostTextStyles.mono,
                       ),
                     ),
                   ],

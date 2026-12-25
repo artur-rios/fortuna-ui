@@ -6,6 +6,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -343,7 +344,7 @@ class _NewCodesState extends State<_NewCodes> {
           ),
           child: SelectableText(
             widget.codes.join('\n'),
-            style: const TextStyle(fontFamily: 'monospace', height: 1.6),
+            style: BifrostTextStyles.mono.copyWith(height: 1.6),
           ),
         ),
         const SizedBox(height: 12),

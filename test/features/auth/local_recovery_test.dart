@@ -1,3 +1,4 @@
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -626,6 +627,32 @@ void main() {
         isNotNull,
       );
     });
+    testWidgets('Given new codes are issued '
+        'When they are shown '
+        "Then they are set in the design system's monospace face", (
+      tester,
+    ) async {
+      await pumpScreen(
+        tester,
+        FakeLocalAccounts(
+          onRecover: (_, _, _) => recovered(),
+          onRegenerate: (_) => _newCodes,
+        ),
+      );
+      await submitRecovery(tester);
+      await tester.tap(find.byKey(const Key('recovery.regenerate')));
+      await tester.pumpAndSettle();
+
+      final codes = tester.widget<SelectableText>(
+        find.descendant(
+          of: find.byKey(const Key('recovery.newCodes')),
+          matching: find.byType(SelectableText),
+        ),
+      );
+
+      expect(codes.style?.fontFamily, BifrostTextStyles.mono.fontFamily);
+    });
+
     testWidgets('Given the core refuses the recovery '
         'When it answers '
         'Then its message is shown under the form, and editing clears it '
