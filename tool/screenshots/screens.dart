@@ -318,14 +318,22 @@ final List<Screen> extraScreens = <Screen>[
         _tap(tester, find.byKey(const Key('recordTransaction.date'))),
     expects: const <String>['Select date', 'December 2026'],
   ),
-  // A form dialog other than the category editor, with more fields than the
-  // window is high on a phone: full screen there, a centred dialog on a
+  // A form dialog other than the category editor, with five fields: full
+  // screen on a phone, its actions at the bottom, and a centred dialog on a
   // desktop. No "before": added with the dialogs' redesign.
   Screen(
     'account-editor',
     at: '/accounts',
     act: (tester) => _tap(tester, find.byKey(const Key('accounts.add'))),
     expects: const <String>['New account'],
+  ),
+  // The longest form, whose title takes two lines of the full-screen bar on
+  // a phone. No "before": added with the dialogs' redesign.
+  Screen(
+    'recurring-editor',
+    at: '/recurring',
+    act: (tester) => _tap(tester, find.byKey(const Key('recurring.add'))),
+    expects: const <String>['New recurring commitment'],
   ),
   const Screen(
     'not-found',
