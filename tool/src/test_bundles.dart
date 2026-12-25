@@ -20,6 +20,14 @@ final RegExp _widgetBinding = RegExp(
   r'\btestWidgets\s*\(|\bWidgetTester\b|WidgetsFlutterBinding\b',
 );
 
+/// Whether a test file's [source] loads the real fonts (Bifrost's
+/// `loadBifrostFonts`). A loaded font stays loaded for the rest of the
+/// isolate and cannot be put back, so such a file runs after every other
+/// file of its bundle (see [planTestBundles]).
+bool loadsRealFonts(String source) => _realFonts.hasMatch(source);
+
+final RegExp _realFonts = RegExp(r'\bloadBifrostFonts\b');
+
 /// What a test file is expected to cost to run, from its [source].
 int testWeight(String source) =>
     source.length * (usesWidgetBinding(source) ? widgetWeightFactor : 1);
@@ -31,7 +39,16 @@ int testWeight(String source) =>
 /// bundle, and files of equal weight are taken in path order. Empty bundles
 /// are dropped and each bundle's files are sorted by path, so the plan only
 /// changes when the suite does.
-List<List<String>> planTestBundles(Map<String, int> weights, int count) {
+///
+/// The files in [runLast] (those that load the real fonts) are shared out by
+/// weight like any other, then moved to the end of their bundle, in path
+/// order among themselves, so that no file after them measures with what
+/// they loaded.
+List<List<String>> planTestBundles(
+  Map<String, int> weights,
+  int count, {
+  Set<String> runLast = const {},
+}) {
   if (count < 1) {
     throw ArgumentError.value(count, 'count', 'must be 1 or more');
   }
@@ -58,7 +75,16 @@ List<List<String>> planTestBundles(Map<String, int> weights, int count) {
 
   return <List<String>>[
     for (final bundle in bundles)
-      if (bundle.isNotEmpty) bundle..sort(),
+      if (bundle.isNotEmpty)
+        bundle..sort((a, b) {
+          final last = runLast.contains(a) == runLast.contains(b)
+              ? 0
+              : runLast.contains(a)
+              ? 1
+              : -1;
+
+          return last != 0 ? last : a.compareTo(b);
+        }),
   ];
 }
 

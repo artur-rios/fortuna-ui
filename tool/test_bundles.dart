@@ -22,7 +22,11 @@ import 'src/test_bundles.dart';
 /// What a bundle gives up is a process per test file: the files of a bundle
 /// share an isolate, so no test may depend on running alone. A test that sets
 /// global state (a mock method channel handler, `Intl.defaultLocale`) sets it
-/// in its own `setUp` and puts it back in a tear-down. flutter_test's widget
+/// in its own `setUp` and puts it back in a tear-down. A font, once loaded,
+/// cannot be put back: a test file that loads the real fonts (calls
+/// `loadBifrostFonts`) therefore runs last in its bundle, after every file
+/// that measures text with the test font, and if several land in one bundle
+/// they all go to its end. flutter_test's widget
 /// binding, once the first `testWidgets` has created it, also answers every
 /// `HttpClient` request in the isolate with HTTP 400; that is harmless here
 /// because no test reaches the network (Testing Specification Document,
@@ -64,10 +68,20 @@ void main(List<String> arguments) {
     return;
   }
 
-  final bundles = planTestBundles(<String, int>{
-    for (final file in tests)
-      posixPath(file.path): testWeight(file.readAsStringSync()),
-  }, count);
+  final sources = <String, String>{
+    for (final file in tests) posixPath(file.path): file.readAsStringSync(),
+  };
+  final bundles = planTestBundles(
+    <String, int>{
+      for (final MapEntry(:key, :value) in sources.entries)
+        key: testWeight(value),
+    },
+    count,
+    runLast: <String>{
+      for (final MapEntry(:key, :value) in sources.entries)
+        if (loadsRealFonts(value)) key,
+    },
+  );
 
   final output = Directory(directory);
   if (output.existsSync()) output.deleteSync(recursive: true);
