@@ -168,6 +168,7 @@ List<Override> fixtureRepositories({
   AccountRepository? accounts,
   AuditRepository? audit,
   BillingRepository? billing,
+  DeletedRecordRepository? deleted,
 }) => <Override>[
   accountRepositoryProvider.overrideWithValue(accounts ?? _Accounts()),
   creditCardRepositoryProvider.overrideWithValue(_CreditCards()),
@@ -186,7 +187,9 @@ List<Override> fixtureRepositories({
   raw.importedRecordRepositoryProvider.overrideWithValue(_ImportedRecords()),
   connectionRepositoryProvider.overrideWithValue(_Connections()),
   dataSourceRepositoryProvider.overrideWithValue(_DataSources()),
-  deletedRecordRepositoryProvider.overrideWithValue(_DeletedRecords()),
+  deletedRecordRepositoryProvider.overrideWithValue(
+    deleted ?? _DeletedRecords(),
+  ),
   auditRepositoryProvider.overrideWithValue(audit ?? _Audit()),
   consentRepositoryProvider.overrideWithValue(_Consents()),
   currencyRepositoryProvider.overrideWithValue(_Currencies()),

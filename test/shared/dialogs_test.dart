@@ -6,7 +6,10 @@
 library;
 
 import 'package:bifrost_ui/bifrost_ui.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fortuna_ui/core/result/result.dart';
+import 'package:fortuna_ui/features/lifecycle/data/deleted_record_repository.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/app_fixtures.dart';
@@ -18,19 +21,17 @@ Future<void> _open(
   WidgetTester tester,
   Size size, {
   Brightness brightness = Brightness.light,
+  String at = '/categories',
+  List<Override>? repositories,
 }) async {
   tester.platformDispatcher.platformBrightnessTestValue = brightness;
   addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
   unansweredCalls.clear();
-  final container = fixtureContainer(repositories: fixtureRepositories());
-  addTearDown(container.dispose);
-  await pumpFixtureApp(
-    tester,
-    container,
-    at: '/categories',
-    session: owner,
-    size: size,
+  final container = fixtureContainer(
+    repositories: repositories ?? fixtureRepositories(),
   );
+  addTearDown(container.dispose);
+  await pumpFixtureApp(tester, container, at: at, session: owner, size: size);
 }
 
 Future<void> _tapTooltip(WidgetTester tester, String tooltip) async {
@@ -142,6 +143,71 @@ void main() {
     });
   });
 
+  group('A keyed confirmation', () {
+    for (final (choice, purged) in <(String, List<String>)>[
+      ('deleted.purge.cancel', <String>[]),
+      ('deleted.purge.proceed', <String>['d3']),
+    ]) {
+      testWidgets('Given a phone '
+          "When a permanent removal is asked about and '$choice' is chosen "
+          'Then its sheet holds the keyed buttons, and the purge follows the '
+          'choice', (tester) async {
+        final deleted = _RecordingDeleted();
+        await _open(
+          tester,
+          _phone,
+          at: '/deleted',
+          repositories: fixtureRepositories(deleted: deleted),
+        );
+
+        final opener = find.byKey(const Key('deleted.purge.d3'));
+        await tester.ensureVisible(opener);
+        await tester.pumpAndSettle();
+        await tester.tap(opener);
+        await tester.pumpAndSettle();
+
+        final sheet = find.byType(BottomSheet);
+        expect(sheet, findsOneWidget);
+        expect(
+          find.descendant(
+            of: sheet,
+            matching: find.byKey(const Key('deleted.purge.confirm')),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: sheet,
+            matching: find.byKey(const Key('deleted.purge.cannotBeUndone')),
+          ),
+          findsOneWidget,
+        );
+        final cancel = find.descendant(
+          of: sheet,
+          matching: find.byKey(const Key('deleted.purge.cancel')),
+        );
+        final proceed = find.descendant(
+          of: sheet,
+          matching: find.byKey(const Key('deleted.purge.proceed')),
+        );
+        expect(tester.widget(cancel), isA<TextButton>());
+        expect(tester.widget(proceed), isA<FilledButton>());
+        expect(
+          tester.getTopLeft(proceed).dy,
+          greaterThan(tester.getTopLeft(cancel).dy),
+        );
+
+        await tester.tap(find.byKey(Key(choice)));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(BottomSheet), findsNothing);
+        expect(deleted.purged, purged);
+        expect(tester.takeException(), isNull);
+        expect(unansweredCalls, isEmpty);
+      });
+    }
+  });
+
   group('A form', () {
     testWidgets('Given a phone '
         'When the category editor opens '
@@ -235,4 +301,29 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+}
+
+/// The deleted records the fixtures hold, purges recorded and answered.
+class _RecordingDeleted implements DeletedRecordRepository {
+  final purged = <String>[];
+
+  @override
+  Future<Result<List<DeletedRecord>>> list() async => const Success([
+    DeletedRecord(
+      id: 'd3',
+      kind: RecordKind.account,
+      label: 'Old savings',
+      detail: 'Savings · BRL',
+    ),
+  ]);
+
+  @override
+  Future<Result<void>> restore(DeletedRecord record) async =>
+      const Success(null);
+
+  @override
+  Future<Result<void>> purge(DeletedRecord record) async {
+    purged.add(record.id);
+    return const Success(null);
+  }
 }
