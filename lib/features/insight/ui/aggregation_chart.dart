@@ -14,6 +14,9 @@
 /// carries its label and its figure as text beside it (`NFR-17`).
 library;
 
+import 'dart:math' show max;
+
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -136,6 +139,12 @@ class _TemporalChart extends StatelessWidget {
   }
 }
 
+/// The width of a bar.
+const double _barWidth = 18;
+
+/// The room left between two neighbouring bar labels.
+const double _labelGutter = BifrostSpace.s8;
+
 /// A categorical aggregation reads as bars: the order is by size, not time.
 class _CategoricalChart extends StatelessWidget {
   const _CategoricalChart({required this.aggregation, this.onSelect});
@@ -166,7 +175,7 @@ class _CategoricalChart extends StatelessWidget {
                         // A share, scaled for drawing. Nothing monetary.
                         toY: (buckets[i].sharePermille ?? 0) / 1000,
                         color: theme.colorScheme.primary,
-                        width: 18,
+                        width: _barWidth,
                         borderRadius: const BorderRadius.vertical(
                           top: Radius.circular(4),
                         ),
@@ -187,13 +196,21 @@ class _CategoricalChart extends StatelessWidget {
                       if (index < 0 || index >= buckets.length) {
                         return const SizedBox.shrink();
                       }
-                      // Each label keeps to its bar's share of the width, so
-                      // a long name is cut short instead of drawn over its
-                      // neighbours'; the legend below carries it whole.
+                      // Each label keeps to the room between its bar's
+                      // centre and its neighbours', less a gutter, so a long
+                      // name is cut short instead of drawn over theirs; the
+                      // legend below carries it whole. The bars are spaced
+                      // evenly (fl_chart's default): n bars leave n + 1 equal
+                      // gaps, so their centres are (width + bar) / (n + 1)
+                      // apart.
+                      final pitch =
+                          (meta.parentAxisSize + _barWidth) /
+                          (buckets.length + 1);
                       return Padding(
                         padding: const EdgeInsets.only(top: 6),
                         child: SizedBox(
-                          width: meta.parentAxisSize / buckets.length,
+                          // Many bars leave no room for a label at all.
+                          width: max(0, pitch - _labelGutter),
                           child: Text(
                             buckets[index].label,
                             style: theme.textTheme.labelSmall?.copyWith(

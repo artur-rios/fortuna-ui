@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fortuna_ui/app/theme.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/format/money.dart';
 import 'package:fortuna_ui/core/result/result.dart';
@@ -82,8 +83,9 @@ ProviderContainer containerWith(FakeDeletedRecords fake) {
 
 Future<void> pumpDeleted(
   WidgetTester tester,
-  DeletedRecordRepository fake,
-) async {
+  DeletedRecordRepository fake, {
+  ThemeData? theme,
+}) async {
   tester.view.physicalSize = const Size(1000, 2400);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -94,7 +96,7 @@ Future<void> pumpDeleted(
         deletedRecordRepositoryProvider.overrideWithValue(fake),
         preferencesStoreProvider.overrideWithValue(InMemoryPreferencesStore()),
       ],
-      child: const MaterialApp(home: DeletedRecordsScreen()),
+      child: MaterialApp(theme: theme, home: const DeletedRecordsScreen()),
     ),
   );
   await tester.pumpAndSettle();
@@ -321,7 +323,12 @@ void main() {
         'Then its two actions fit, wrapping rather than overflowing', (
       tester,
     ) async {
-      await pumpDeleted(tester, FakeDeletedRecords());
+      // In the app's theme: its buttons are the ones that did not fit.
+      await pumpDeleted(
+        tester,
+        FakeDeletedRecords(),
+        theme: FortunaTheme.light(),
+      );
       tester.view.physicalSize = const Size(320, 2400);
       await tester.pumpAndSettle();
 

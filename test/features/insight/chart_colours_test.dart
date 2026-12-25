@@ -20,13 +20,15 @@ double _contrast(Color a, Color b) {
   return (light + 0.05) / (dark + 0.05);
 }
 
-/// Pumps [value] as the insight screen draws it, on a scaffold, in [theme].
+/// Pumps [value] as the insight screen draws it, on a scaffold, in [theme],
+/// in a window [width] wide.
 Future<void> _pumpChart(
   WidgetTester tester,
   Aggregation value,
-  ThemeData theme,
-) async {
-  tester.view.physicalSize = const Size(1200, 2400);
+  ThemeData theme, {
+  double width = 1200,
+}) async {
+  tester.view.physicalSize = Size(width, 2400);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
@@ -130,30 +132,46 @@ void main() {
         expect(_contrast(label!, surface), greaterThanOrEqualTo(4.5));
       });
 
-      testWidgets("Given a category whose name is longer than its bar's share "
-          'of the width '
-          'When it is drawn '
-          'Then its label is cut short within that share rather than drawn '
-          "over its neighbours' (FR-CH-09)", (tester) async {
-        const long = 'Condominium fees and building maintenance and repairs';
-        final buckets = [
-          for (final label in ['Housing', long, 'Transport', 'Leisure'])
-            bucket(label: label),
-        ];
-        await _pumpChart(tester, aggregation(buckets: buckets), theme);
+      for (final width in [360.0, 1440.0]) {
+        testWidgets('Given two long category names side by side in a window '
+            '${width.round()} wide '
+            'When they are drawn '
+            'Then each label ends before the next one starts rather than '
+            "being drawn over its neighbour's (FR-CH-09)", (tester) async {
+          const labels = [
+            'Housing',
+            'Condominium fees and building maintenance and repairs',
+            'Health insurance, pharmacy and dental appointments',
+            'Leisure',
+          ];
+          await _pumpChart(
+            tester,
+            aggregation(buckets: [for (final l in labels) bucket(label: l)]),
+            theme,
+            width: width,
+          );
 
-        final chart = tester.getRect(find.byKey(const Key('chart.bars')));
-        final share = chart.width / buckets.length;
-        final drawn = tester.getRect(
-          find.descendant(
-            of: find.byKey(const Key('chart.bars')),
-            matching: find.text(long),
-          ),
-        );
+          final drawn = [
+            for (final label in labels)
+              tester.getRect(
+                find.descendant(
+                  of: find.byKey(const Key('chart.bars')),
+                  matching: find.text(label),
+                ),
+              ),
+          ];
 
-        // Within a rounding error of the share.
-        expect(drawn.width, lessThanOrEqualTo(share + 1e-6));
-      });
+          for (var i = 0; i + 1 < drawn.length; i++) {
+            expect(
+              drawn[i].right,
+              lessThanOrEqualTo(drawn[i + 1].left),
+              reason:
+                  '"${labels[i]}" ends at ${drawn[i].right}, past the '
+                  'start of "${labels[i + 1]}" at ${drawn[i + 1].left}',
+            );
+          }
+        });
+      }
     });
   }
 }
