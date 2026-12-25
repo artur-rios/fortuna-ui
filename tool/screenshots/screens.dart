@@ -182,7 +182,8 @@ final List<Screen> mainScreens = <Screen>[
   ),
 ];
 
-/// The other screens, at the narrowest and the widest.
+/// The other screens, at the narrowest and the widest (and a few in more
+/// windows: see `capture_test.dart`).
 final List<Screen> extraScreens = <Screen>[
   const Screen(
     'sign-up',
@@ -216,6 +217,13 @@ final List<Screen> extraScreens = <Screen>[
       'Two-factor authentication is off.',
       'Set up two-factor authentication',
     ],
+  ),
+  // The form of a purchase paid in installments. No "before": added to see
+  // its title in the band from 840 px.
+  const Screen(
+    'installment-new',
+    at: '/installments/new',
+    expects: <String>['Number of installments', 'Dec 15, 2026'],
   ),
   const Screen(
     'recurring',
@@ -334,6 +342,14 @@ final List<Screen> extraScreens = <Screen>[
     at: '/recurring',
     act: (tester) => _tap(tester, find.byKey(const Key('recurring.add'))),
     expects: const <String>['New recurring commitment'],
+  ),
+  // The plans with no one signed in: the page bar with no shell around it.
+  // No "before".
+  const Screen(
+    'plans-signed-out',
+    at: '/plans',
+    session: SignedOut(),
+    expects: <String>[r'Monthly: $7.99'],
   ),
   const Screen(
     'not-found',

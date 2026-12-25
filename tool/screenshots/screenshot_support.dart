@@ -154,10 +154,10 @@ Future<void> capture(WidgetTester tester, String name) async {
 
 // --- Faults -----------------------------------------------------------------
 //
-// Two lists, kept apart on purpose. A layout overflow is how the app looks
-// today (its screens are not yet laid out for a phone): the capture is written
-// with the overflow's stripes in it, the screen is listed in `overflows.txt`,
-// and the run goes on. Anything else a screen throws, and anything a capture
+// Two lists, kept apart on purpose. A layout overflow is a fault of the look,
+// and the image shows where it is: the capture is written with the overflow's
+// stripes in it, the screen is listed in `overflows.txt`, and the run goes
+// on. Anything else a screen throws, and anything a capture
 // itself throws, is a capture that cannot be trusted: it is listed in
 // `exceptions.txt` and fails its test.
 

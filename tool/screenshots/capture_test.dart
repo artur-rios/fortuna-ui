@@ -1,6 +1,7 @@
 // Captures the application's main screens, in both themes and three window
 // sizes, and the other screens, dialogs and overlays at the narrowest and the
-// widest (under `extra/`), as PNG files:
+// widest (under `extra/`), a few of them in more windows (`_moreWindows`), as
+// PNG files:
 //
 //   flutter test tool/screenshots/capture_test.dart --dart-define=SHOTS=before
 //
@@ -25,6 +26,29 @@ const List<Size> _sizes = <Size>[
 const List<(String, Brightness)> _themes = <(String, Brightness)>[
   ('light', Brightness.light),
   ('dark', Brightness.dark),
+];
+
+/// Screens drawn, under `extra/`, in windows other than their own, in the
+/// themes named. None has a "before".
+final List<(List<String>, List<Size>, List<(String, Brightness)>)>
+_moreWindows = <(List<String>, List<Size>, List<(String, Brightness)>)>[
+  // The band from 840 px, where the sidebar opens and leaves a screen's title
+  // the least room: the titles that were cut there before Bifrost stepped
+  // them down.
+  (
+    <String>[
+      'transaction-new',
+      'installment-new',
+      'labels',
+      'security',
+      'admin-health',
+    ],
+    <Size>[Size(840, 900), Size(1024, 768)],
+    _themes.take(1).toList(),
+  ),
+  // A full-screen editor and a confirmation sheet on a tablet, below the
+  // wide layout.
+  (<String>['category-dialog', 'delete-confirm'], <Size>[_sizes[1]], _themes),
 ];
 
 void main() {
@@ -53,6 +77,19 @@ void main() {
     for (final (themeName, brightness) in _themes) {
       for (final size in [_sizes.first, _sizes.last]) {
         _shoot(screen, 'extra/${screen.name}', themeName, brightness, size);
+      }
+    }
+  }
+  final screens = <String, Screen>{
+    for (final screen in [...mainScreens, ...extraScreens]) screen.name: screen,
+  };
+  for (final (names, sizes, themes) in _moreWindows) {
+    for (final name in names) {
+      final screen = screens[name]!;
+      for (final (themeName, brightness) in themes) {
+        for (final size in sizes) {
+          _shoot(screen, 'extra/$name', themeName, brightness, size);
+        }
       }
     }
   }
