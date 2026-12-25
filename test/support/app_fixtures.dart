@@ -53,6 +53,7 @@ import 'package:fortuna_ui/features/insight/data/aggregation_repository.dart';
 import 'package:fortuna_ui/features/insight/data/projection_repository.dart';
 import 'package:fortuna_ui/features/labels/data/label_repository.dart';
 import 'package:fortuna_ui/features/lifecycle/data/deleted_record_repository.dart';
+import 'package:fortuna_ui/features/local_copy/state/keep_copy_controller.dart';
 import 'package:fortuna_ui/features/planning/data/budget_repository.dart';
 import 'package:fortuna_ui/features/planning/data/goal_repository.dart';
 import 'package:fortuna_ui/features/preferences/data/currency_repository.dart';
@@ -1600,6 +1601,13 @@ class _EndedBilling extends _Billing {
       dataDeletesAt: DateTime(2027, 1, 9, 12),
     ),
   );
+}
+
+/// Keeping this device's copy once the subscription ended: its form, with
+/// two changes that never reached the server.
+class KeepingCopy extends KeepCopyController {
+  @override
+  KeepCopyState build() => const KeepCopyTold(2);
 }
 
 /// The backup reminder, due: no archive saved for two weeks.

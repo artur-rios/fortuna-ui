@@ -15,6 +15,7 @@ import 'package:fortuna_ui/core/bindings/core_library.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/features/auth/data/credentials_repository.dart';
 import 'package:fortuna_ui/features/data_safety/state/backup_reminder_state.dart';
+import 'package:fortuna_ui/features/local_copy/state/keep_copy_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../test/support/app_fixtures.dart';
@@ -349,6 +350,25 @@ final List<Screen> extraScreens = <Screen>[
     act: (tester) =>
         _tap(tester, find.byKey(const Key('billing.settings.takeData'))),
     expects: const <String>['Take your data into this device'],
+  ),
+  // The same move from the gate, pushed over the whole window: the entry
+  // screens' frame.
+  Screen(
+    'data-move-gate',
+    at: '/',
+    repositories: subscriptionEnded,
+    act: (tester) =>
+        _tap(tester, find.byKey(const Key('billing.notice.takeData'))),
+    expects: const <String>['Take your data into this device'],
+  ),
+  // Keeping this device's copy, over every screen: the entry screens' frame.
+  Screen(
+    'keep-copy',
+    at: '/',
+    overrides: <Override>[
+      keepCopyControllerProvider.overrideWith(KeepingCopy.new),
+    ],
+    expects: const <String>["Keep this device's copy"],
   ),
   // The sign-in after a refused attempt: its notice.
   Screen(
