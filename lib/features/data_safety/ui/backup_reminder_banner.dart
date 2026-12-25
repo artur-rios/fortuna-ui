@@ -15,6 +15,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/format/supported_locales.dart';
+import '../../../shared/widgets/band_inset.dart';
 import '../../preferences/state/preferences_controller.dart';
 import '../backup_reminder_controller.dart';
 import '../state/backup_reminder_state.dart';
@@ -133,8 +134,10 @@ class _Banner extends ConsumerWidget {
       child: SafeArea(
         bottom: false,
         child: Padding(
+          // From the shell's edge: the page's inset on a phone, where the
+          // panels start from the wide layout up.
           padding: EdgeInsets.fromLTRB(
-            context.bifrostPageInset,
+            bandInset(context),
             BifrostSpace.s12,
             BifrostSpace.s8,
             BifrostSpace.s4,

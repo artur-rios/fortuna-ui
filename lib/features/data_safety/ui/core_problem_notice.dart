@@ -20,6 +20,7 @@ import '../../../core/config/instance_config.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/ffi_transport.dart';
 import '../../../core/network/offline_capabilities.dart';
+import '../../../shared/widgets/band_inset.dart';
 
 /// Shows [child], with the core's problem above it while there is one.
 class CoreProblemNotice extends ConsumerStatefulWidget {
@@ -127,8 +128,10 @@ class _Banner extends StatelessWidget {
       child: SafeArea(
         bottom: false,
         child: Padding(
+          // From the shell's edge: the page's inset on a phone, where the
+          // panels start from the wide layout up.
           padding: EdgeInsets.fromLTRB(
-            context.bifrostPageInset,
+            bandInset(context),
             BifrostSpace.s12,
             BifrostSpace.s8,
             BifrostSpace.s12,

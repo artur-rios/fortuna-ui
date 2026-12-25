@@ -9,6 +9,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -90,7 +91,7 @@ class _StorageStatusSectionState extends ConsumerState<StorageStatusSection> {
     return Card(
       key: const Key('storage.status'),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(BifrostSpace.s16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -105,7 +106,7 @@ class _StorageStatusSectionState extends ConsumerState<StorageStatusSection> {
                 style: theme.textTheme.bodyMedium,
               ),
               if (!persistent) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: BifrostSpace.s12),
                 OutlinedButton(
                   key: const Key('storage.askToKeep'),
                   onPressed: () => unawaited(_askToKeep()),
@@ -114,7 +115,7 @@ class _StorageStatusSectionState extends ConsumerState<StorageStatusSection> {
               ],
             ],
             if (!installed && install.canPrompt) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: BifrostSpace.s16),
               FilledButton(
                 key: const Key('storage.install'),
                 onPressed: () => unawaited(_install()),
@@ -122,7 +123,7 @@ class _StorageStatusSectionState extends ConsumerState<StorageStatusSection> {
               ),
             ],
             if (!installed && install.isAppleMobile) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: BifrostSpace.s16),
               Text(
                 'In Safari, select Share, then Add to Home Screen. Installed, '
                 "Fortuna's data is safe from Safari's 7-day clean-up.",

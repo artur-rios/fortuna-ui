@@ -40,6 +40,7 @@ import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:bifrost_ui/testing.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fortuna_ui/core/session/session.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/app_fixtures.dart';
@@ -52,6 +53,7 @@ class _Route {
     this.keyline = const <String>[],
     this.rows = const <String>[],
     this.settles = true,
+    this.session = owner,
   });
 
   final String at;
@@ -67,6 +69,10 @@ class _Route {
   /// import still running) animates for as long as it is shown, and is drawn
   /// for a fixed second instead, as the harness does.
   final bool settles;
+
+  /// Who is signed in: the account owner, or the administrator for the
+  /// administration's screens.
+  final SessionState session;
 }
 
 const List<_Route> _routes = <_Route>[
@@ -101,6 +107,18 @@ const List<_Route> _routes = <_Route>[
   _Route('/sources', keyline: ['sources.item.pluggy']),
   _Route('/deleted', keyline: ['deleted.item.d1']),
   _Route('/audit', rows: ['Any period', 'RecordTransaction · Transaction']),
+  // Settings, billing, the device, privacy and administration.
+  _Route('/settings', rows: ['Match the system', 'English (United States)']),
+  _Route(
+    '/settings/security',
+    keyline: ['twoFactor.status', 'twoFactor.enable'],
+  ),
+  _Route('/settings/billing', keyline: ['billing.settings.changePlan']),
+  _Route('/plans', rows: ['Sync']),
+  _Route('/settings/device', keyline: ['localCopy.notOffered']),
+  _Route('/privacy', keyline: ['privacy.controller']),
+  _Route('/admin', rows: ['Instance', 'import-queue'], session: administrator),
+  _Route('/admin/users', keyline: ['billing.users.u1'], session: administrator),
 ];
 
 const Key _chartBars = Key('chart.bars');
@@ -149,7 +167,9 @@ List<String> _cut(WidgetTester tester) {
 /// A dropdown menu's own arrow (an icon button) is left out: Material pads it
 /// 4 px inside the field's 48 px suffix box, so it is 40 high, and the whole
 /// field around it opens the menu. The field is measured instead (a finding,
-/// reported).
+/// reported). So is a checkbox list tile's box: Material shrinks the box to
+/// its 40 px glyph there, because the whole row, the tile, is its target; the
+/// tile is measured.
 final Finder _buttons = find.byElementPredicate((element) {
   final widget = element.widget;
   final isControl =
@@ -157,12 +177,16 @@ final Finder _buttons = find.byElementPredicate((element) {
       widget is IconButton ||
       widget is FloatingActionButton ||
       widget is Checkbox ||
+      widget is CheckboxListTile ||
       widget is DropdownButton ||
       widget is DropdownMenu;
-  if (!isControl || widget is DropdownMenu) return isControl;
+  if (!isControl || widget is DropdownMenu || widget is CheckboxListTile) {
+    return isControl;
+  }
   var inMenu = false;
   element.visitAncestorElements((ancestor) {
-    inMenu = ancestor.widget is DropdownMenu;
+    inMenu =
+        ancestor.widget is DropdownMenu || ancestor.widget is CheckboxListTile;
     return !inMenu;
   });
   return !inMenu;
@@ -370,7 +394,7 @@ void main() {
               tester,
               container,
               at: route.at,
-              session: owner,
+              session: route.session,
               size: window,
               settles: route.settles,
             );
