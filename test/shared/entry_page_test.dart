@@ -238,7 +238,7 @@ void main() {
 
       testWidgets('Given a desktop window in the ${brightness.name} theme '
           'When a screen with a bar of its own is framed '
-          "Then the colour the bar paints, with any tint its elevation adds, "
+          'Then the colour the bar paints, with any tint its elevation adds, '
           "is the frame's ground", (tester) async {
         await openNotFound(tester, 1440, brightness);
         final colors = BifrostColors.of(tester.element(find.byType(EntryPage)));
