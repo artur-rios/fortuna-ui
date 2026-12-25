@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/app/routes.dart';
 import 'package:fortuna_ui/app/theme.dart';
 import 'package:fortuna_ui/core/session/session.dart';
+import 'package:fortuna_ui/shared/widgets/brand.dart';
 import 'package:fortuna_ui/shared/widgets/entry_page.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -95,11 +96,45 @@ void main() {
       tester.getSemantics(find.text('Sign in')),
       isSemantics(label: 'Sign in', isHeader: true),
     );
-    final brand = tester.getRect(find.text('Fortuna'));
+    // The brand is the mark and the name: the two together are centred.
+    final brand = tester.getRect(find.byType(FortunaBrand));
     final card = tester.getRect(find.byType(BifrostPanel));
     expect(brand.bottom, lessThanOrEqualTo(card.top));
     expect(brand.center.dx, closeTo(card.center.dx, 0.01));
     semantics.dispose();
+  });
+
+  testWidgets('Given the sign-in in a phone-wide and in a desktop window '
+      'When it is drawn '
+      "Then the brand above the card draws Fortuna's mark at 32 px before "
+      'the name', (tester) async {
+    for (final size in const [Size(360, 760), Size(1440, 900)]) {
+      _useWindow(tester, size);
+      await pumpApp(tester, at: Routes.signIn);
+
+      final mark = find.descendant(
+        of: find.byType(FortunaBrand),
+        matching: find.byKey(const Key('brand.mark')),
+      );
+      final at = '${size.width.round()}';
+      expect(mark, findsOneWidget, reason: at);
+      expect(tester.widget<Image>(mark).image, fortunaMark, reason: at);
+      expect(
+        tester.getSize(mark),
+        const Size.square(BifrostSpace.s32),
+        reason: at,
+      );
+      expect(
+        tester.getRect(mark).right,
+        lessThan(tester.getRect(find.byKey(const Key('brand.name'))).left),
+        reason: at,
+      );
+      expect(
+        tester.getRect(mark).bottom,
+        lessThanOrEqualTo(tester.getRect(_email).top),
+        reason: at,
+      );
+    }
   });
 
   testWidgets('Given a window that crosses from a phone to a desktop '

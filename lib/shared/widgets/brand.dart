@@ -5,13 +5,11 @@ library;
 import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Fortuna's mark, once its images are in the application.
-///
-/// They are rendered from Bifrost's logo set and declared under `assets/brand/`
-/// (`mark.png`, with its 2.0x and 3.0x variants); until then there is no mark,
-/// and the brand is the name alone. Then this becomes
-/// `AssetImage('assets/brand/mark.png')`.
-const ImageProvider? fortunaMark = null;
+/// Fortuna's mark: the wheel on its dark tile, copied from Bifrost's rendered
+/// logo set (`logos/fortuna/dist/flutter`) into `assets/brand/` (`mark.png`,
+/// with its 2.0x and 3.0x variants). The tile is the same in both themes, so
+/// one image serves the light and the dark one.
+const ImageProvider fortunaMark = AssetImage('assets/brand/mark.png');
 
 /// The largest text scale the name is drawn at: the one the sidebar's own
 /// labels are clamped at.

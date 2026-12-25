@@ -463,6 +463,12 @@ void main() {
 
       await tester.tap(find.byKey(const Key('localAccount.kept')));
       await tester.pumpAndSettle();
+      // The brand's mark makes the page taller than the test's 800 by 600
+      // window: the button is scrolled to, as a person would.
+      await tester.ensureVisible(
+        find.byKey(const Key('localAccount.continue')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('localAccount.continue')));
       await tester.pumpAndSettle();
 

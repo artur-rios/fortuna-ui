@@ -120,6 +120,10 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  assets:
+    # Fortuna's mark from Bifrost's icon set (logos/fortuna/dist/flutter), with its 2.0x and 3.0x variants beside it.
+    - assets/brand/mark.png
+
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg

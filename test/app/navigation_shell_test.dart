@@ -360,13 +360,32 @@ void main() {
 
     test('Given the mark the application ships '
         'When it is looked up '
-        'Then it is none, or an image the application has on disk', () {
-      // None until the logo's images are rendered into `assets/brand/`.
+        "Then it is Bifrost's mark, an image the application has on disk", () {
       final mark = fortunaMark;
-      if (mark == null) return;
 
-      expect(mark, isA<AssetImage>());
+      expect(mark, const AssetImage('assets/brand/mark.png'));
       expect(File((mark as AssetImage).assetName).existsSync(), isTrue);
+    });
+
+    testWidgets('Given an owner in a desktop window '
+        'When the sidebar is shown '
+        "Then its brand draws Fortuna's mark at 32 px before the name", (
+      tester,
+    ) async {
+      await _open(tester, Routes.budgets, const Size(1440, 900));
+
+      final brand = find.byType(FortunaBrand);
+      final mark = find.descendant(
+        of: brand,
+        matching: find.byKey(const Key('brand.mark')),
+      );
+      expect(mark, findsOneWidget);
+      expect(tester.widget<Image>(mark).image, fortunaMark);
+      expect(tester.getSize(mark), const Size.square(BifrostSpace.s32));
+      expect(
+        tester.getRect(mark).right,
+        lessThan(tester.getRect(find.byKey(const Key('brand.name'))).left),
+      );
     });
   });
 
