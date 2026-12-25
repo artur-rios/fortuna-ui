@@ -1,6 +1,8 @@
-/// Every screen of the app at a phone's width and at a desktop's, in both
-/// themes: the real `FortunaApp`, routed to the screen's address and drawn
-/// with the screenshot harness's fixtures (`test/support/app_fixtures.dart`).
+/// Every screen of the app at a phone's width, at a desktop's, and at the two
+/// edges of the band between (840 px, where the sidebar first opens and
+/// leaves the title the least room, and 1024 px), in both themes: the real
+/// `FortunaApp`, routed to the screen's address and drawn with the screenshot
+/// harness's fixtures (`test/support/app_fixtures.dart`).
 ///
 /// In each window the screen must
 ///
@@ -9,7 +11,7 @@
 /// - cut no text short of its line limit;
 /// - put its content on the page's keyline: the left edge of each widget
 ///   named in the route's `keyline` is the left edge of the page's title (16
-///   at 360 px, 40 from the content panel's edge at 1440 px);
+///   at 360 px, 40 from the content panel's edge from 840 px);
 /// - draw every button, checkbox and dropdown it shows at least 48 px high
 ///   (the test runs on a touch platform, where Bifrost's controls are
 ///   `BifrostSizes.controlTouch` high), and let each be scrolled to and
@@ -164,7 +166,13 @@ const List<_DialogAct> _dialogActs = <_DialogAct>[
 
 const Key _chartBars = Key('chart.bars');
 
-const List<Size> _windows = <Size>[Size(360, 760), Size(1440, 900)];
+/// The phone first: the tests that need one window take it.
+const List<Size> _windows = <Size>[
+  Size(360, 760),
+  Size(840, 900),
+  Size(1024, 768),
+  Size(1440, 900),
+];
 
 /// Texts that are cut short by design, matched against the whole text, each
 /// with why. None is today.
