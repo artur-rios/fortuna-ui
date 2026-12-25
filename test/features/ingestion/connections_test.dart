@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
@@ -17,6 +18,8 @@ import 'package:fortuna_ui/features/ingestion/state/connection_providers.dart';
 import 'package:fortuna_ui/features/ingestion/state/import_job_providers.dart';
 import 'package:fortuna_ui/features/ingestion/ui/connections_screen.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../support/look_expectations.dart';
 
 class FakeConnections implements ConnectionRepository {
   FakeConnections(this.connections);
@@ -408,6 +411,60 @@ void main() {
         find.widgetWithText(FilledButton, 'Synchronize now'),
         findsNothing,
       );
+    });
+
+    testWidgets('Given a connection needing reauthentication '
+        'When it is shown '
+        'Then its notice is drawn in the error\'s tone: the icon in the '
+        'error colour, the words in the text colour, on the error\'s tint', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        connections: [
+          connection(state: BankConnectionState.requiresReauthentication),
+        ],
+      );
+
+      final words = find.textContaining('stopped bringing data in');
+      final colors = BifrostColors.of(tester.element(words));
+      final notice = tester.widget<DecoratedBox>(
+        find.ancestor(of: words, matching: find.byType(DecoratedBox)).first,
+      );
+      final decoration = notice.decoration as BoxDecoration;
+      expect(decoration.color, colors.tint(colors.error));
+      expect(
+        decoration.borderRadius,
+        BorderRadius.circular(BifrostRadius.card),
+      );
+      final icon = tester.widget<Icon>(
+        find.descendant(
+          of: find.byWidget(notice),
+          matching: find.byIcon(Icons.lock_reset),
+        ),
+      );
+      expect(icon.color, colors.error);
+      expectInTextColour(tester, words);
+    });
+
+    testWidgets('Given a phone\'s width '
+        'When a connection needing reauthentication is shown '
+        'Then its state and its date wrap onto two lines rather than '
+        'overflowing, and the date is whole', (tester) async {
+      await pump(
+        tester,
+        connections: [
+          connection(state: BankConnectionState.requiresReauthentication),
+        ],
+      );
+      tester.view.physicalSize = const Size(360, 800);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final pill = tester.getRect(find.byType(BifrostStatusPill));
+      final date = tester.getRect(find.textContaining('Connected '));
+      expect(date.top, greaterThanOrEqualTo(pill.bottom));
+      expect(date.left, pill.left);
     });
 
     testWidgets(

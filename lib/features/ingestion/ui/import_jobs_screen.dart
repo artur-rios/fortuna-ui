@@ -68,7 +68,7 @@ class ImportJobsScreen extends ConsumerWidget {
                 ),
                 itemCount: page.items.length,
                 separatorBuilder: (context, index) =>
-                    const SizedBox(height: 12),
+                    const SizedBox(height: BifrostSpace.s12),
                 itemBuilder: (context, index) =>
                     _JobCard(job: page.items[index]),
               ),
@@ -98,25 +98,33 @@ class _JobCard extends ConsumerWidget {
 
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(BifrostSpace.s16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                _StateChip(state: job.state),
-                const Spacer(),
-                Text(started, style: theme.textTheme.bodySmall),
-              ],
+            // The state at the start and the time at the end, or the time
+            // on a line of its own under the state where the two do not fit.
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: BifrostSpace.s8,
+                runSpacing: BifrostSpace.s8,
+                children: [
+                  _StateChip(state: job.state),
+                  Text(started, style: theme.textTheme.bodySmall),
+                ],
+              ),
             ),
 
             // AF-05. The API supplies no progress figure and no row total, so
             // there is nothing to compute a percentage from — an indeterminate
             // bar and the count of rows read so far, never a fabricated one.
             if (!job.isFinished) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               const LinearProgressIndicator(),
-              const SizedBox(height: 8),
+              const SizedBox(height: BifrostSpace.s8),
               Text(
                 job.processed == 0
                     ? 'Starting…'
@@ -126,31 +134,39 @@ class _JobCard extends ConsumerWidget {
             ],
 
             if (job.isFinished) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               _Outcomes(job: job),
-              const SizedBox(height: 8),
+              const SizedBox(height: BifrostSpace.s8),
               // UC-34 step 1: the records behind those counts, reached from
-              // the job that produced them.
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  key: Key('jobs.records.${job.id}'),
-                  icon: const Icon(Icons.list_alt_outlined, size: 18),
-                  label: const Text('Review the records'),
-                  onPressed: () => context.go(Routes.importRecordsOf(job.id)),
-                ),
+              // the job that produced them. A link on the card's text edge.
+              BifrostLinkButton(
+                key: Key('jobs.records.${job.id}'),
+                icon: const Icon(Icons.list_alt_outlined),
+                label: const Text('Review the records'),
+                onPressed: () => context.go(Routes.importRecordsOf(job.id)),
               ),
             ],
 
             // AF-01. The failure and its reason, then a retry — or, offline,
             // why there is none.
             if (job.state == JobState.failed) ...[
-              const SizedBox(height: 12),
-              Text(
-                job.failureReason ?? 'The import failed.',
-                style: TextStyle(color: theme.colorScheme.error),
+              const SizedBox(height: BifrostSpace.s12),
+              // The error's icon in its colour, the words in the text colour.
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.error_outline,
+                    size: BifrostSpace.s20,
+                    color: BifrostColors.of(context).error,
+                  ),
+                  const SizedBox(width: BifrostSpace.s8),
+                  Expanded(
+                    child: Text(job.failureReason ?? 'The import failed.'),
+                  ),
+                ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               if (retryUnavailable != null)
                 OfflineUnavailableLine(reason: retryUnavailable)
               else
@@ -247,7 +263,7 @@ class _Count extends StatelessWidget {
         '$value',
         style: Theme.of(context).textTheme.titleMedium?.copyWith(color: colour),
       ),
-      const SizedBox(width: 4),
+      const SizedBox(width: BifrostSpace.s4),
       Text(label, style: Theme.of(context).textTheme.bodySmall),
     ],
   );

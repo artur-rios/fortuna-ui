@@ -47,6 +47,8 @@ import 'package:fortuna_ui/features/holdings/data/statement_repository.dart';
 import 'package:fortuna_ui/features/ingestion/data/connection_repository.dart';
 import 'package:fortuna_ui/features/ingestion/data/data_source_repository.dart';
 import 'package:fortuna_ui/features/ingestion/data/import_job_repository.dart';
+import 'package:fortuna_ui/features/ingestion/data/imported_record_repository.dart'
+    as raw;
 import 'package:fortuna_ui/features/insight/data/aggregation_repository.dart';
 import 'package:fortuna_ui/features/insight/data/projection_repository.dart';
 import 'package:fortuna_ui/features/labels/data/label_repository.dart';
@@ -179,6 +181,7 @@ List<Override> fixtureRepositories({
   projectionRepositoryProvider.overrideWithValue(_Projections()),
   aggregationRepositoryProvider.overrideWithValue(_Aggregations()),
   importJobRepositoryProvider.overrideWithValue(_ImportJobs()),
+  raw.importedRecordRepositoryProvider.overrideWithValue(_ImportedRecords()),
   connectionRepositoryProvider.overrideWithValue(_Connections()),
   dataSourceRepositoryProvider.overrideWithValue(_DataSources()),
   deletedRecordRepositoryProvider.overrideWithValue(_DeletedRecords()),
@@ -1174,6 +1177,62 @@ class _ImportJobs with _Unanswered implements ImportJobRepository {
       Success(_jobs.firstWhere((job) => job.id == id));
 }
 
+/// What job-6c21 took in: a record per outcome, and one whose transaction
+/// has since been deleted.
+class _ImportedRecords
+    with _Unanswered
+    implements raw.ImportedRecordRepository {
+  @override
+  Future<Result<raw.ImportedRecordPage>> forJob(
+    String jobId, {
+    int pageNumber = 1,
+    int pageSize = 50,
+  }) async => Success(
+    raw.ImportedRecordPage(
+      items: <raw.ImportedRecord>[
+        raw.ImportedRecord(
+          outcome: raw.RecordOutcome.imported,
+          hasLiveTransaction: true,
+          transactionId: 't1',
+          externalId: 'NU-2026-12-10-000231',
+          amount: '-125.50',
+          occurredOn: _day(12, 10),
+          rawPayload:
+              '2026-12-10;-125.50;PAO DE ACUCAR 1234;NU-2026-12-10-000231',
+        ),
+        raw.ImportedRecord(
+          outcome: raw.RecordOutcome.duplicate,
+          hasLiveTransaction: false,
+          externalId: 'NU-2026-12-09-000198',
+          amount: '-14.50',
+          occurredOn: _day(12, 9),
+        ),
+        raw.ImportedRecord(
+          outcome: raw.RecordOutcome.rejected,
+          hasLiveTransaction: false,
+          occurredOn: _day(12, 8),
+          rejectionReason:
+              'The amount column is empty on this row, so nothing could be '
+              'recorded from it.',
+        ),
+        raw.ImportedRecord(
+          outcome: raw.RecordOutcome.imported,
+          hasLiveTransaction: false,
+          transactionId: 't99',
+          externalId: 'NU-2026-12-07-000150',
+          amount: '-62.00',
+          occurredOn: _day(12, 7),
+        ),
+      ],
+      pageNumber: 1,
+      totalPages: 1,
+    ),
+  );
+}
+
+/// The reference of the first connection the fixtures hold.
+const String connectionName = 'Nubank — personal checking and credit card';
+
 class _Connections with _Unanswered implements ConnectionRepository {
   @override
   Future<Result<List<Connection>>> list() async => Success(<Connection>[
@@ -1181,7 +1240,7 @@ class _Connections with _Unanswered implements ConnectionRepository {
       id: 'conn1',
       state: BankConnectionState.active,
       connectedAt: DateTime(2026, 6, 2, 9, 15),
-      externalReference: 'Nubank — personal checking and credit card',
+      externalReference: connectionName,
     ),
     Connection(
       id: 'conn2',

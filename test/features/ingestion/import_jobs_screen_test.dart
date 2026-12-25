@@ -1,3 +1,4 @@
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +13,8 @@ import 'package:fortuna_ui/features/ingestion/data/import_job_repository.dart';
 import 'package:fortuna_ui/features/ingestion/ui/import_jobs_screen.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../support/look_expectations.dart';
 
 class FakeJobRepository implements ImportJobRepository {
   FakeJobRepository(this.next, {this.totalPages = 1});
@@ -199,6 +202,41 @@ void main() {
       expect(
         find.widgetWithText(FilledButton, 'Retry this import'),
         findsOneWidget,
+      );
+    });
+
+    testWidgets('Given a failed import '
+        'When its reason is shown '
+        'Then the error\'s icon is beside the words, and the words are in '
+        'the text colour rather than resting on the colour alone', (
+      tester,
+    ) async {
+      await pumpJobs(
+        tester,
+        () => Success([
+          job(
+            state: JobState.failed,
+            failureReason: 'The workbook could not be read.',
+          ),
+        ]),
+      );
+
+      expectErrorLine(tester, find.text('The workbook could not be read.'));
+    });
+
+    testWidgets('Given a finished import '
+        'When it is shown '
+        'Then its records are a link that starts on the card\'s text edge', (
+      tester,
+    ) async {
+      await pumpJobs(tester, () => Success([job()]));
+
+      final link = find.byKey(const Key('jobs.records.job-1'));
+      expect(tester.widget(link), isA<BifrostLinkButton>());
+      // The state pill opens the card's content, on its text edge.
+      expect(
+        tester.getTopLeft(link).dx,
+        tester.getTopLeft(find.byType(BifrostStatusPill)).dx,
       );
     });
 

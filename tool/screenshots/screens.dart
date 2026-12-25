@@ -244,6 +244,19 @@ final List<Screen> extraScreens = <Screen>[
     settles: false,
     expects: <String>['Nubank — personal checking and credit card'],
   ),
+  // The form before a file is chosen: the two sources, each with its button.
+  const Screen(
+    'import-file',
+    at: '/imports/new',
+    expects: <String>['Accepts .xlsx or .xls'],
+  ),
+  // What a finished import took in: a record per outcome, under the
+  // read-only notice.
+  const Screen(
+    'imported-records',
+    at: '/imports/job-6c21/records',
+    expects: <String>['NU-2026-12-10-000231', 'Already present'],
+  ),
   const Screen(
     'data-sources',
     at: '/sources',

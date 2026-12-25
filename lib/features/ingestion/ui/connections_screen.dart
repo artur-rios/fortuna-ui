@@ -53,7 +53,7 @@ class ConnectionsScreen extends ConsumerWidget {
                 ),
                 itemCount: data.length,
                 separatorBuilder: (context, index) =>
-                    const SizedBox(height: 12),
+                    const SizedBox(height: BifrostSpace.s12),
                 itemBuilder: (context, index) =>
                     _ConnectionCard(connection: data[index]),
               ),
@@ -70,6 +70,7 @@ class _ConnectionCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final colors = BifrostColors.of(context);
     final locale = SupportedLocales.tagOf(
       ref.watch(preferencesProvider).locale,
     );
@@ -79,68 +80,83 @@ class _ConnectionCard extends ConsumerWidget {
 
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(BifrostSpace.s16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                _StateChip(state: connection.state),
-                const Spacer(),
-                Text(
-                  'Connected '
-                  '${DateFormat.yMMMd(locale).format(connection.connectedAt.toLocal())}',
-                  style: theme.textTheme.bodySmall,
-                ),
-              ],
+            // The state at the start and the date at the end, or the date
+            // on a line of its own under the state where the two do not fit.
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: BifrostSpace.s8,
+                runSpacing: BifrostSpace.s8,
+                children: [
+                  _StateChip(state: connection.state),
+                  Text(
+                    'Connected '
+                    '${DateFormat.yMMMd(locale).format(connection.connectedAt.toLocal())}',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+              ),
             ),
             if (connection.externalReference case final String reference) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: BifrostSpace.s8),
               Text(reference, style: theme.textTheme.bodySmall),
             ],
 
             // Step 3: reauthentication is surfaced prominently, because a
             // connection stuck here silently stops bringing data in.
+            // A notice in the error's tone: its icon in its colour, the words
+            // in the text colour, on its tint.
             if (needsReauth) ...[
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(12),
+              const SizedBox(height: BifrostSpace.s12),
+              DecoratedBox(
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.errorContainer,
-                  borderRadius: BorderRadius.circular(8),
+                  color: colors.tint(colors.error),
+                  borderRadius: BorderRadius.circular(BifrostRadius.card),
                 ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.lock_reset,
-                      color: theme.colorScheme.onErrorContainer,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'This connection has stopped bringing data in until '
-                        'you authenticate with the institution again.',
-                        style: TextStyle(
-                          color: theme.colorScheme.onErrorContainer,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: BifrostSpace.s16,
+                    vertical: BifrostSpace.s12,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.lock_reset,
+                        size: BifrostSpace.s20,
+                        color: colors.error,
+                      ),
+                      const SizedBox(width: BifrostSpace.s12),
+                      Expanded(
+                        child: Text(
+                          'This connection has stopped bringing data in until '
+                          'you authenticate with the institution again.',
+                          style: TextStyle(color: colors.text),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ],
 
             if (running != null) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               const LinearProgressIndicator(),
-              const SizedBox(height: 8),
+              const SizedBox(height: BifrostSpace.s8),
               Text(
                 'Synchronizing now — ${running.processed} rows read so far.',
                 style: theme.textTheme.bodySmall,
               ),
             ],
 
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
             // AF-04: a revoked connection offers nothing, only its history.
             if (connection.isRevoked)
               Text(
@@ -150,7 +166,7 @@ class _ConnectionCard extends ConsumerWidget {
             else
               Wrap(
                 alignment: WrapAlignment.end,
-                spacing: 8,
+                spacing: BifrostSpace.s8,
                 children: [
                   if (needsReauth)
                     FilledButton.tonal(

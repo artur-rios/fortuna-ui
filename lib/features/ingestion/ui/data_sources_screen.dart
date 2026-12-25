@@ -50,43 +50,32 @@ class _DataSourcesScreenState extends ConsumerState<DataSourcesScreen> {
       ),
       body: sources.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('$error', textAlign: TextAlign.center),
-                const SizedBox(height: 24),
-                FilledButton(
-                  key: const Key('sources.retry'),
-                  onPressed: () => ref.invalidate(dataSourcesProvider),
-                  child: const Text('Try again'),
-                ),
-              ],
-            ),
+        error: (error, _) => BifrostErrorState(
+          title: '$error',
+          action: FilledButton(
+            key: const Key('sources.retry'),
+            onPressed: () => ref.invalidate(dataSourcesProvider),
+            child: const Text('Try again'),
           ),
         ),
         data: (list) {
           if (list.isEmpty) {
-            return const Center(
+            return const BifrostEmptyState(
               key: Key('sources.empty'),
-              child: Padding(
-                padding: EdgeInsets.all(32),
-                child: Text(
-                  'This instance supports no data sources.',
-                  textAlign: TextAlign.center,
-                ),
-              ),
+              icon: Icons.input_outlined,
+              title: 'This instance supports no data sources.',
             );
           }
 
-          return ListView.builder(
+          // The keyline: the cards on the page's inset, a token apart.
+          return ListView.separated(
             padding: EdgeInsets.symmetric(
               horizontal: context.bifrostPageInset,
               vertical: BifrostSpace.s12,
             ),
             itemCount: list.length,
+            separatorBuilder: (context, index) =>
+                const SizedBox(height: BifrostSpace.s12),
             itemBuilder: (context, index) => _SourceTile(source: list[index]),
           );
         },
@@ -107,7 +96,7 @@ class _SourceTile extends ConsumerWidget {
     return Card(
       key: Key('sources.item.${source.name}'),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(BifrostSpace.s16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -118,7 +107,7 @@ class _SourceTile extends ConsumerWidget {
                       ? Icons.description_outlined
                       : Icons.account_balance_outlined,
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: BifrostSpace.s12),
                 Expanded(
                   child: Text(
                     source.displayName,
@@ -131,16 +120,16 @@ class _SourceTile extends ConsumerWidget {
             // AF-06: listed, marked unavailable, and explained in the
             // instance's own words rather than this client's guess.
             if (!source.isAvailable) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: BifrostSpace.s8),
               Row(
                 key: Key('sources.unavailable.${source.name}'),
                 children: [
                   Icon(
                     Icons.block_outlined,
-                    size: 16,
-                    color: theme.colorScheme.onSurfaceVariant,
+                    size: BifrostSpace.s16,
+                    color: BifrostColors.of(context).muted,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: BifrostSpace.s8),
                   Expanded(
                     child: Text(
                       source.unavailableReason ?? 'Not available in this mode.',
@@ -150,7 +139,7 @@ class _SourceTile extends ConsumerWidget {
                 ],
               ),
             ] else if (source.kind == SourceKind.network) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               FilledButton.icon(
                 key: Key('sources.connect.${source.name}'),
                 icon: const Icon(Icons.link),
@@ -327,10 +316,23 @@ class _DisclosureDialogState extends ConsumerState<_DisclosureDialog> {
 
             if (_error case final message?) ...[
               const SizedBox(height: 16),
-              Text(
-                message,
-                key: const Key('sources.disclosure.error'),
-                style: TextStyle(color: theme.colorScheme.error),
+              // The error's icon in its colour, the words in the text colour.
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.error_outline,
+                    size: BifrostSpace.s20,
+                    color: BifrostColors.of(context).error,
+                  ),
+                  const SizedBox(width: BifrostSpace.s8),
+                  Expanded(
+                    child: Text(
+                      message,
+                      key: const Key('sources.disclosure.error'),
+                    ),
+                  ),
+                ],
               ),
             ],
           ],
@@ -477,10 +479,23 @@ class _ConnectDialogState extends ConsumerState<_ConnectDialog> {
               const SizedBox(height: 16),
               // AF-03: the API named a consent, so the disclosure is offered
               // rather than a bare error the user cannot act on.
-              Text(
-                missing.reason,
-                key: const Key('sources.consentMissing'),
-                style: TextStyle(color: theme.colorScheme.error),
+              // The error's icon in its colour, the words in the text colour.
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.error_outline,
+                    size: BifrostSpace.s20,
+                    color: BifrostColors.of(context).error,
+                  ),
+                  const SizedBox(width: BifrostSpace.s8),
+                  Expanded(
+                    child: Text(
+                      missing.reason,
+                      key: const Key('sources.consentMissing'),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 8),
               OutlinedButton(
@@ -504,10 +519,23 @@ class _ConnectDialogState extends ConsumerState<_ConnectDialog> {
 
             if (outcome case final ConnectFailed failed) ...[
               const SizedBox(height: 16),
-              Text(
-                failed.reason,
-                key: const Key('sources.connectFailed'),
-                style: TextStyle(color: theme.colorScheme.error),
+              // The error's icon in its colour, the words in the text colour.
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.error_outline,
+                    size: BifrostSpace.s20,
+                    color: BifrostColors.of(context).error,
+                  ),
+                  const SizedBox(width: BifrostSpace.s8),
+                  Expanded(
+                    child: Text(
+                      failed.reason,
+                      key: const Key('sources.connectFailed'),
+                    ),
+                  ),
+                ],
               ),
               // AF-05: retry where retrying could plausibly help.
               if (failed.action case final action?)

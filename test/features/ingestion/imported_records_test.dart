@@ -13,6 +13,8 @@ import 'package:fortuna_ui/features/ingestion/ui/imported_records_screen.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../support/look_expectations.dart';
+
 class FakeImportedRecords implements ImportedRecordRepository {
   FakeImportedRecords({this.onForJob});
 
@@ -477,6 +479,132 @@ void main() {
       expect(fake.pagesAsked, [1, 1]);
       expect(find.byKey(const Key('records.error')), findsNothing);
       expect(find.byKey(const Key('records.amount.1')), findsOneWidget);
+    });
+
+    testWidgets('Given a record carrying the external reference it arrived '
+        'with '
+        'When it is listed '
+        'Then the reference itself is data, in the mono style', (tester) async {
+      await pumpRecords(
+        tester,
+        FakeImportedRecords(
+          onForJob: (_) => Success(page(items: [record(externalId: 'ext-9')])),
+        ),
+      );
+
+      final line = tester.widget<Text>(find.text('Reference ext-9'));
+      final reference = (line.textSpan! as TextSpan).children!.single;
+      expect(reference.toPlainText(), 'ext-9');
+      expect(
+        (reference as TextSpan).style?.fontFamily,
+        BifrostTextStyles.mono.fontFamily,
+      );
+    });
+
+    testWidgets('Given the job does not exist '
+        'When the screen settles '
+        'Then its keyed failure is Bifrost\'s error state, holding the '
+        'keyed retry', (tester) async {
+      await pumpRecords(
+        tester,
+        FakeImportedRecords(
+          onForJob: (_) => const Failure(
+            message: 'That import job was not found.',
+            kind: FailureKind.notFound,
+          ),
+        ),
+      );
+
+      final failed = find.byKey(const Key('records.error'));
+      expect(tester.widget(failed), isA<BifrostErrorState>());
+      expect(
+        find.descendant(
+          of: failed,
+          matching: find.byKey(const Key('records.retry')),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Given an import that took in nothing '
+        'When the screen settles '
+        'Then its keyed empty state is Bifrost\'s', (tester) async {
+      await pumpRecords(
+        tester,
+        FakeImportedRecords(onForJob: (_) => Success(page(items: []))),
+      );
+
+      expect(
+        tester.widget(find.byKey(const Key('records.empty'))),
+        isA<BifrostEmptyState>(),
+      );
+    });
+
+    testWidgets('Given records '
+        'When the read-only notice is shown '
+        'Then it is a neutral notice: on the container, its words in the '
+        'text colour, apart from the records', (tester) async {
+      await pumpRecords(tester, FakeImportedRecords());
+
+      final notice = find.byKey(const Key('records.readOnlyNotice'));
+      final colors = BifrostColors.of(tester.element(notice));
+      final box = tester.widget<DecoratedBox>(notice);
+      expect((box.decoration as BoxDecoration).color, colors.container);
+      expectInTextColour(
+        tester,
+        find.descendant(
+          of: notice,
+          matching: find.textContaining('exactly as they arrived'),
+        ),
+      );
+      expect(
+        tester.getTopLeft(find.byKey(const Key('records.item.1'))).dy -
+            tester.getBottomLeft(notice).dy,
+        BifrostSpace.s12,
+      );
+    });
+
+    testWidgets('Given a record already present '
+        'When its outcome is shown '
+        'Then its neutral pill carries an icon of its own, not the tone\'s '
+        'empty circle', (tester) async {
+      await pumpRecords(
+        tester,
+        FakeImportedRecords(
+          onForJob: (_) => Success(
+            page(
+              items: [
+                record(
+                  outcome: RecordOutcome.duplicate,
+                  hasLiveTransaction: false,
+                  transactionId: null,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final pill = tester.widget<BifrostStatusPill>(
+        find.byKey(const Key('records.outcome.1')),
+      );
+      expect(pill.tone, BifrostTone.neutral);
+      expect(pill.icon, Icons.content_copy_outlined);
+    });
+
+    testWidgets('Given a record whose transaction is still there '
+        'When it is listed '
+        'Then the way to it is a link on the card\'s text edge', (
+      tester,
+    ) async {
+      await pumpRecords(tester, FakeImportedRecords());
+
+      final link = find.byKey(const Key('records.openTransaction.1'));
+      expect(tester.widget(link), isA<BifrostLinkButton>());
+      expect(
+        tester.getTopLeft(link).dx,
+        tester.getTopLeft(find.byKey(const Key('records.amount.1'))).dx,
+      );
     });
 
     testWidgets(

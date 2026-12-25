@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +14,7 @@ import 'package:fortuna_ui/features/ingestion/data/import_upload_repository.dart
 import 'package:fortuna_ui/features/ingestion/ui/import_file_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../support/look_expectations.dart';
 import '../holdings/accounts_test.dart' show FakeAccounts, account;
 import '../holdings/credit_cards_test.dart' show card;
 import '../transactions/record_transaction_test.dart' show FakeCards;
@@ -301,6 +303,81 @@ void main() {
         findsOneWidget,
       );
       expect(uploads.requests, isEmpty);
+    });
+
+    testWidgets('Given a desktop window '
+        'When the screen settles '
+        'Then its column is at most a form\'s width, on the page\'s keyline', (
+      tester,
+    ) async {
+      await pumpImport(tester);
+      tester.view.physicalSize = const Size(1440, 900);
+      await tester.pumpAndSettle();
+
+      final intro = tester.getTopLeft(
+        find.textContaining('uploaded exactly as it is'),
+      );
+      final card = tester.getRect(
+        find.ancestor(
+          of: find.text('Spreadsheet'),
+          matching: find.byType(Card),
+        ),
+      );
+      final inset = pageInsetAt(tester, find.byType(ListView));
+      expect(intro.dx, inset);
+      expect(card.left, inset);
+      expect(card.width, BifrostSizes.formMax);
+    });
+
+    testWidgets('Given a phone\'s width '
+        'When the sources are offered '
+        'Then each one\'s button is under its description, which keeps the '
+        'card\'s width', (tester) async {
+      await pumpImport(tester);
+      tester.view.physicalSize = const Size(360, 1600);
+      await tester.pumpAndSettle();
+
+      final description = tester.getRect(
+        find.textContaining('Accepts .xlsx or .xls'),
+      );
+      final button = tester.getRect(
+        find.widgetWithText(FilledButton, 'Choose file').first,
+      );
+      expect(button.top, greaterThanOrEqualTo(description.bottom));
+    });
+
+    testWidgets('Given a chosen workbook '
+        'When it is ready '
+        'Then its file\'s name is shown as data, in the mono style, and the '
+        'import is the form\'s full width', (tester) async {
+      await pumpImport(tester);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Choose file').first);
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget<Text>(find.text('statement.xlsx')).style?.fontFamily,
+        BifrostTextStyles.mono.fontFamily,
+      );
+      final target = tester.getRect(find.byKey(const Key('import.target')));
+      final submit = tester.getRect(find.byKey(const Key('import.submit')));
+      expect(submit.left, target.left);
+      expect(submit.width, target.width);
+    });
+
+    testWidgets('Given a chosen workbook '
+        'When it is imported without its holding '
+        'Then the error\'s icon is beside the words, in the text colour', (
+      tester,
+    ) async {
+      await pumpImport(tester);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Choose file').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('import.submit')));
+      await tester.pumpAndSettle();
+
+      expectErrorLine(tester, find.byKey(const Key('import.requestError')));
     });
 
     testWidgets('Given a chosen invoice '
