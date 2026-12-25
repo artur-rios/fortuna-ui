@@ -9,7 +9,10 @@ import 'package:fortuna_ui/features/billing/data/data_import_repository.dart';
 import 'package:fortuna_ui/features/billing/domain/subscription.dart';
 import 'package:fortuna_ui/features/billing/state/data_move_controller.dart';
 import 'package:fortuna_ui/features/billing/ui/data_move_screens.dart';
+import 'package:fortuna_ui/shared/widgets/entry_page.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../../support/look_expectations.dart';
 
 import '../support/data_move_rig.dart';
 
@@ -109,6 +112,67 @@ void main() {
 
       expect(find.byKey(const Key('billing.move.done')), findsOneWidget);
       expect(rig.serverImports.received, hasLength(1));
+    });
+
+    testWidgets('Given a wrong secret '
+        'When the prompt says so '
+        "Then it is an error line: the error's icon beside words in another "
+        'colour', (tester) async {
+      await _pump(tester, const DataMoveScreen(kind: DataMoveKind.moveUp));
+
+      await tester.tap(find.byKey(const Key('billing.move.moveUp')));
+      await tester.pumpAndSettle();
+      await _credentials(tester, name: 'Ana', password: 'wrong');
+
+      expectErrorLine(tester, find.byKey(const Key('billing.move.error')));
+    });
+
+    testWidgets('Given a move opened over another screen '
+        'When it stands in for the screens '
+        'Then it is framed as the entry screens are, with no way back in '
+        'its bar', (tester) async {
+      await _pump(
+        tester,
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    const DataMoveScreen(kind: DataMoveKind.takeDown),
+              ),
+            ),
+            child: const Text('Open'),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      final offer = find.byKey(const Key('billing.move.offer'));
+      expect(
+        find.ancestor(of: offer, matching: find.byType(EntryPage)),
+        findsOneWidget,
+      );
+      expect(find.byType(BackButton), findsNothing);
+    });
+
+    testWidgets('Given the decision could not be made '
+        'When the screens wait for it '
+        'Then the question is framed as the entry screens are', (tester) async {
+      final rig = DataMoveRig();
+      rig.billing.status = const Failure(
+        message: 'The server could not be reached.',
+        kind: FailureKind.unreachable,
+      );
+      await _pump(tester, _gate, rig: rig);
+
+      expect(
+        find.ancestor(
+          of: find.byKey(const Key('billing.move.undecided')),
+          matching: find.byType(EntryPage),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('GivenImportRunning_WhenMovingUp_ThenProgressShown', (

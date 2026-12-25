@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/navigation/external_page_opener.dart';
@@ -19,6 +20,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../support/fake_external_page_opener.dart';
+import '../../../support/look_expectations.dart';
 
 const _gib = 1024 * 1024 * 1024;
 
@@ -475,6 +477,58 @@ void main() {
       expect(find.byKey(const Key('billing.settings.cancel')), findsNothing);
     });
 
+    testWidgets('Given the subscription cannot be read '
+        'When the screen says so '
+        "Then it is Bifrost's error state, holding the reason and the "
+        'keyed retry', (tester) async {
+      await _pump(
+        tester,
+        const Failure(message: 'Offline.', kind: FailureKind.unreachable),
+      );
+
+      final state = find.byType(BifrostErrorState);
+      expect(state, findsOneWidget);
+      expect(
+        find.descendant(of: state, matching: find.text('Offline.')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: state,
+          matching: find.byKey(const Key('billing.settings.retry')),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Given billing has nothing to show '
+        'When the screen says so '
+        "Then it is Bifrost's empty state, with the same words", (
+      tester,
+    ) async {
+      await _pump(tester, Success(_status(endsAt: _ends)), local: true);
+
+      expect(
+        find.descendant(
+          of: find.byType(BifrostEmptyState),
+          matching: find.text('Nothing to show here.'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Given a desktop window '
+        'When a subscription is shown '
+        "Then its facts and actions start on the page's keyline, at most a "
+        "form's width", (tester) async {
+      await _pump(tester, Success(_status(endsAt: _ends)));
+
+      final change = find.byKey(const Key('billing.settings.changePlan'));
+      final inset = pageInsetAt(tester, change);
+      expect(tester.getRect(change).left, inset);
+      expect(tester.getRect(change).width, BifrostSizes.formMax);
+    });
+
     testWidgets('GivenNotFound_WhenShown_ThenPaymentsOffAndNothingBilling', (
       tester,
     ) async {
@@ -618,7 +672,14 @@ void main() {
           const Failure(message: 'Offline.', kind: FailureKind.unreachable),
         );
 
-        expect(_text(tester, 'billing.settings.error'), 'Offline.');
+        // Bifrost's error state, which draws the reason as its title.
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('billing.settings.error')),
+            matching: find.text('Offline.'),
+          ),
+          findsOneWidget,
+        );
         expect(find.byKey(const Key('billing.settings.retry')), findsOneWidget);
       },
     );

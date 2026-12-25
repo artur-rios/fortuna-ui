@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -56,33 +57,29 @@ class BillingSettingsScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: bifrostPageBar(context, AppBar(title: const Text('Billing'))),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: subscription.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (error, _) => _Unreadable(
-              message: 'The subscription could not be read.',
-              onRetry: () => ref.invalidate(billingSubscriptionProvider),
-            ),
-            data: (result) => switch (result) {
-              // An account that never subscribed is answered with its usage
-              // and no source, plan or state (AF-04).
-              Success(:final value) => _Subscription(
-                status: value.hasSubscription ? value : null,
-                locale: locale,
-              ),
-              // A 404 means the instance takes no payments (FR-BL-02).
-              Failure(kind: FailureKind.notFound) => const Center(
-                child: Text('Nothing to show here.'),
-              ),
-              Failure(:final message) => _Unreadable(
-                message: message,
-                onRetry: () => ref.invalidate(billingSubscriptionProvider),
-              ),
-            },
-          ),
+      body: subscription.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (error, _) => _Unreadable(
+          message: 'The subscription could not be read.',
+          onRetry: () => ref.invalidate(billingSubscriptionProvider),
         ),
+        data: (result) => switch (result) {
+          // An account that never subscribed is answered with its usage
+          // and no source, plan or state (AF-04).
+          Success(:final value) => _Subscription(
+            status: value.hasSubscription ? value : null,
+            locale: locale,
+          ),
+          // A 404 means the instance takes no payments (FR-BL-02).
+          Failure(kind: FailureKind.notFound) => const BifrostEmptyState(
+            icon: Icons.receipt_long_outlined,
+            title: 'Nothing to show here.',
+          ),
+          Failure(:final message) => _Unreadable(
+            message: message,
+            onRetry: () => ref.invalidate(billingSubscriptionProvider),
+          ),
+        },
       ),
     );
   }
@@ -94,7 +91,10 @@ class _NothingHere extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: bifrostPageBar(context, AppBar(title: const Text('Settings'))),
-    body: const Center(child: Text('Nothing to show here.')),
+    body: const BifrostEmptyState(
+      icon: Icons.receipt_long_outlined,
+      title: 'Nothing to show here.',
+    ),
   );
 }
 
@@ -105,23 +105,13 @@ class _Unreadable extends StatelessWidget {
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(24),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          message,
-          key: const Key('billing.settings.error'),
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 16),
-        FilledButton(
-          key: const Key('billing.settings.retry'),
-          onPressed: onRetry,
-          child: const Text('Try again'),
-        ),
-      ],
+  Widget build(BuildContext context) => BifrostErrorState(
+    key: const Key('billing.settings.error'),
+    title: message,
+    action: FilledButton(
+      key: const Key('billing.settings.retry'),
+      onPressed: onRetry,
+      child: const Text('Try again'),
     ),
   );
 }
@@ -145,66 +135,76 @@ class _Subscription extends ConsumerWidget {
     final canManage =
         status != null && !ended && !granted && status.admitsServer;
 
-    return ListView(
-      padding: EdgeInsets.symmetric(
-        horizontal: context.bifrostPageInset,
-        vertical: BifrostSpace.s16,
-      ),
-      children: [
-        ..._banner(action, theme, date),
-        if (status == null)
-          const Text(
-            'You have no subscription.',
-            key: Key('billing.settings.none'),
-          )
-        else ...[
-          _fact(
-            'billing.settings.source',
-            'Source',
-            granted ? 'Granted' : 'Paid',
+    // On the page's keyline, at most a form's width, as the forms are.
+    return LayoutBuilder(
+      builder: (context, constraints) => ListView(
+        padding: EdgeInsetsDirectional.fromSTEB(
+          context.bifrostPageInset,
+          BifrostSpace.s16,
+          math.max(
+            context.bifrostPageInset,
+            constraints.maxWidth -
+                context.bifrostPageInset -
+                BifrostSizes.formMax,
           ),
-          if (status.plan != null)
-            _fact('billing.settings.plan', 'Plan', status.plan!.label),
-          if (status.period != null)
-            _fact(
-              'billing.settings.period',
-              'Period',
-              status.period == BillingPeriod.yearly ? 'Yearly' : 'Monthly',
-            ),
-          _fact('billing.settings.state', 'State', _stateText(status)),
-          if (ended)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(
-                subscriptionEndedText(status, date),
-                key: const Key('billing.settings.ended'),
-              ),
-            )
-          else
-            _fact(
-              'billing.settings.renewal',
-              _renewalLabel(status),
-              _renewal(status, date),
-            ),
-          if (status.scheduledChange case final change?)
-            _fact(
-              'billing.settings.scheduled',
-              'Scheduled change',
-              _scheduledText(change, date),
-            ),
-          if (!ended) ..._usage(status, tag),
-        ],
-        const SizedBox(height: 16),
-        if (action is BillingWorking) const LinearProgressIndicator(),
-        ..._actions(
-          context,
-          ref,
-          status: status,
-          ended: ended,
-          granted: granted,
-          canManage: canManage,
+          BifrostSpace.s16,
         ),
-      ],
+        children: [
+          ..._banner(action, theme, date),
+          if (status == null)
+            const Text(
+              'You have no subscription.',
+              key: Key('billing.settings.none'),
+            )
+          else ...[
+            _fact(
+              'billing.settings.source',
+              'Source',
+              granted ? 'Granted' : 'Paid',
+            ),
+            if (status.plan != null)
+              _fact('billing.settings.plan', 'Plan', status.plan!.label),
+            if (status.period != null)
+              _fact(
+                'billing.settings.period',
+                'Period',
+                status.period == BillingPeriod.yearly ? 'Yearly' : 'Monthly',
+              ),
+            _fact('billing.settings.state', 'State', _stateText(status)),
+            if (ended)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: BifrostSpace.s8),
+                child: Text(
+                  subscriptionEndedText(status, date),
+                  key: const Key('billing.settings.ended'),
+                ),
+              )
+            else
+              _fact(
+                'billing.settings.renewal',
+                _renewalLabel(status),
+                _renewal(status, date),
+              ),
+            if (status.scheduledChange case final change?)
+              _fact(
+                'billing.settings.scheduled',
+                'Scheduled change',
+                _scheduledText(change, date),
+              ),
+            if (!ended) ..._usage(status, tag),
+          ],
+          const SizedBox(height: BifrostSpace.s16),
+          if (action is BillingWorking) const LinearProgressIndicator(),
+          ..._actions(
+            context,
+            ref,
+            status: status,
+            ended: ended,
+            granted: granted,
+            canManage: canManage,
+          ),
+        ],
+      ),
     );
   }
 
@@ -282,7 +282,7 @@ class _Subscription extends ConsumerWidget {
           child: const Text('Subscribe'),
         ),
       if (ended && status != null && status.holdsData) ...[
-        const SizedBox(height: 8),
+        const SizedBox(height: BifrostSpace.s8),
         OutlinedButton(
           key: const Key('billing.settings.takeData'),
           onPressed: () => _takeData(context, ref),
@@ -300,14 +300,14 @@ class _Subscription extends ConsumerWidget {
           ),
         // Cancelling is refused for an overdue payment too (UC-87).
         if (!cancelling && status.state != SubscriptionStateKind.suspended) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: BifrostSpace.s8),
           OutlinedButton(
             key: const Key('billing.settings.cancel'),
             onPressed: working ? null : () => _cancel(context, ref, status),
             child: const Text('Cancel subscription'),
           ),
         ],
-        const SizedBox(height: 8),
+        const SizedBox(height: BifrostSpace.s8),
         TextButton(
           key: const Key('billing.settings.receipts'),
           onPressed: working
@@ -453,7 +453,7 @@ class _Banner extends StatelessWidget {
 }
 
 Widget _fact(String keyName, String label, String value) => Padding(
-  padding: const EdgeInsets.symmetric(vertical: 4),
+  padding: const EdgeInsets.symmetric(vertical: BifrostSpace.s4),
   child: Row(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [

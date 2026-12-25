@@ -17,6 +17,8 @@ import '../../../core/format/byte_size.dart';
 import '../../../core/format/supported_locales.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
+import '../../../shared/widgets/band_inset.dart';
+import '../../../shared/widgets/entry_page.dart';
 import '../../auth/ui/create_local_account_screen.dart' show LocalRecoveryCodes;
 import '../domain/billing_refusal.dart';
 import '../state/data_move_controller.dart';
@@ -118,17 +120,30 @@ class _PendingImportNotice extends ConsumerWidget {
     final reason = current is DataMoveFailed
         ? current.reason
         : moveUpPendingReason;
-    final scheme = Theme.of(context).colorScheme;
+    final colors = BifrostColors.of(context);
     return Column(
       children: [
+        // A band in the information's tone: its icon in its colour, the
+        // words in the text colour, on its tint, from the shell's edge.
         Material(
-          color: scheme.secondaryContainer,
+          color: colors.tint(colors.info),
           child: SafeArea(
             bottom: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+              padding: EdgeInsetsDirectional.fromSTEB(
+                bandInset(context),
+                BifrostSpace.s12,
+                BifrostSpace.s8,
+                BifrostSpace.s12,
+              ),
               child: Row(
                 children: [
+                  Icon(
+                    Icons.info_outline,
+                    size: BifrostSpace.s20,
+                    color: colors.info,
+                  ),
+                  const SizedBox(width: BifrostSpace.s12),
                   Expanded(
                     child: Semantics(
                       container: true,
@@ -136,15 +151,15 @@ class _PendingImportNotice extends ConsumerWidget {
                       child: Text(
                         '$reason Your data is still on this device.',
                         key: const Key('billing.move.pendingNotice'),
-                        style: TextStyle(color: scheme.onSecondaryContainer),
+                        style: TextStyle(color: colors.text),
                       ),
                     ),
                   ),
                   if (checking)
                     const Padding(
-                      padding: EdgeInsets.all(12),
+                      padding: EdgeInsets.all(BifrostSpace.s12),
                       child: SizedBox.square(
-                        dimension: 20,
+                        dimension: BifrostSpace.s20,
                         child: CircularProgressIndicator(
                           key: Key('billing.move.progress'),
                           strokeWidth: 2,
@@ -197,47 +212,42 @@ class _Undecided extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => Scaffold(
-    appBar: AppBar(
+    // In place of the shell: one question in the middle of the window, in
+    // the entry screens' frame.
+    appBar: entryPageBar(
+      context,
       title: Text(_title(DataMoveKind.join)),
       automaticallyImplyLeading: false,
     ),
-    body: Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
-          child: Column(
-            key: const Key('billing.move.undecided'),
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                "Fortuna could not check whether this device's own data must "
-                'be saved before you use your account on the server.',
-              ),
-              if (reason case final reason?) ...[
-                const SizedBox(height: 8),
-                _Notice(text: reason),
-              ],
-              const SizedBox(height: 24),
-              FilledButton(
-                key: const Key('billing.move.decideAgain'),
-                onPressed: () => ref.invalidate(localDataDecisionProvider),
-                child: const Text('Try again'),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton(
-                key: const Key('billing.move.backToLocal'),
-                onPressed: () => unawaited(
-                  ref
-                      .read(dataMoveControllerProvider.notifier)
-                      .goBackToLocalMode(),
-                ),
-                child: const Text('Go back to local mode'),
-              ),
-            ],
+    body: EntryPage(
+      child: Column(
+        key: const Key('billing.move.undecided'),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            "Fortuna could not check whether this device's own data must "
+            'be saved before you use your account on the server.',
           ),
-        ),
+          if (reason case final reason?) ...[
+            const SizedBox(height: BifrostSpace.s8),
+            _Notice(text: reason),
+          ],
+          const SizedBox(height: BifrostSpace.s24),
+          FilledButton(
+            key: const Key('billing.move.decideAgain'),
+            onPressed: () => ref.invalidate(localDataDecisionProvider),
+            child: const Text('Try again'),
+          ),
+          const SizedBox(height: BifrostSpace.s8),
+          OutlinedButton(
+            key: const Key('billing.move.backToLocal'),
+            onPressed: () => unawaited(
+              ref.read(dataMoveControllerProvider.notifier).goBackToLocalMode(),
+            ),
+            child: const Text('Go back to local mode'),
+          ),
+        ],
       ),
     ),
   );
@@ -266,17 +276,30 @@ class DataMoveOutcomeNotice extends ConsumerWidget {
       _ => null,
     };
     if (text == null) return child;
-    final scheme = Theme.of(context).colorScheme;
+    final colors = BifrostColors.of(context);
     return Column(
       children: [
+        // A band in the information's tone: its icon in its colour, the
+        // words in the text colour, on its tint, from the shell's edge.
         Material(
-          color: scheme.secondaryContainer,
+          color: colors.tint(colors.info),
           child: SafeArea(
             bottom: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+              padding: EdgeInsetsDirectional.fromSTEB(
+                bandInset(context),
+                BifrostSpace.s12,
+                BifrostSpace.s8,
+                BifrostSpace.s12,
+              ),
               child: Row(
                 children: [
+                  Icon(
+                    Icons.info_outline,
+                    size: BifrostSpace.s20,
+                    color: colors.info,
+                  ),
+                  const SizedBox(width: BifrostSpace.s12),
                   Expanded(
                     child: Semantics(
                       container: true,
@@ -284,7 +307,7 @@ class DataMoveOutcomeNotice extends ConsumerWidget {
                       child: Text(
                         text,
                         key: const Key('billing.move.outcomeNotice'),
-                        style: TextStyle(color: scheme.onSecondaryContainer),
+                        style: TextStyle(color: colors.text),
                       ),
                     ),
                   ),
@@ -418,68 +441,63 @@ class _DataMoveScreenState extends ConsumerState<DataMoveScreen> {
         if (didPop && waiting) _controller.leaveIfWaiting();
       },
       child: Scaffold(
-        appBar: AppBar(
+        // In place of the shell: one task in the middle of the window, in
+        // the entry screens' frame.
+        appBar: entryPageBar(
+          context,
           title: Text(_title(widget.kind)),
           automaticallyImplyLeading: false,
         ),
-        body: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: switch (state) {
-                DataMoveIdle() || DataMoveOffered() => _Offer(
-                  kind: widget.kind,
-                  onFinished: _finish,
-                ),
-                DataMoveNeedsCredentials() => _Prompt(
-                  state: state,
-                  name: _name,
-                  password: _password,
-                  onSubmit: _submit,
-                  onCancel: _finish,
-                ),
-                DataMoveWorking(:final step) => _Progress(step: step),
-                DataMoveCodesShown(:final account) => LocalRecoveryCodes(
-                  account: account,
-                  onConfirmed: _controller.confirmCodesKept,
-                  continueLabel: 'Continue',
-                ),
-                DataMoveConfirmSave(:final fileName) => _ConfirmSave(
-                  fileName: fileName,
-                  onSaved: _controller.confirmSaved,
-                  onNotSaved: _controller.declineSaved,
-                ),
-                DataMoveDone() => _Done(state: state, onContinue: _finish),
-                DataMoveNothingChanged(:final reason) => Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _Notice(
-                      key: const Key('billing.move.nothingChanged'),
-                      text: '$reason Nothing has changed.',
-                    ),
-                    const SizedBox(height: 24),
-                    _Offer(kind: widget.kind, onFinished: _finish),
-                  ],
-                ),
-                DataMoveFailed() => _Failed(
-                  state: state,
-                  kind: widget.kind,
-                  onFinished: _finish,
-                ),
-                DataMoveReturnedToLocal() => _Outcome(
-                  text: _returnedText(context, state),
-                  onContinue: _finish,
-                ),
-                DataMoveReplacedNotSwitched(:final reason) => _Outcome(
-                  text: _notSwitchedText(reason),
-                  onContinue: _finish,
-                  onLocalMode: () => unawaited(_controller.goBackToLocalMode()),
-                ),
-              },
+        body: EntryPage(
+          child: switch (state) {
+            DataMoveIdle() ||
+            DataMoveOffered() => _Offer(kind: widget.kind, onFinished: _finish),
+            DataMoveNeedsCredentials() => _Prompt(
+              state: state,
+              name: _name,
+              password: _password,
+              onSubmit: _submit,
+              onCancel: _finish,
             ),
-          ),
+            DataMoveWorking(:final step) => _Progress(step: step),
+            DataMoveCodesShown(:final account) => LocalRecoveryCodes(
+              account: account,
+              onConfirmed: _controller.confirmCodesKept,
+              continueLabel: 'Continue',
+            ),
+            DataMoveConfirmSave(:final fileName) => _ConfirmSave(
+              fileName: fileName,
+              onSaved: _controller.confirmSaved,
+              onNotSaved: _controller.declineSaved,
+            ),
+            DataMoveDone() => _Done(state: state, onContinue: _finish),
+            DataMoveNothingChanged(:final reason) => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _Notice(
+                  key: const Key('billing.move.nothingChanged'),
+                  text: '$reason Nothing has changed.',
+                ),
+                const SizedBox(height: BifrostSpace.s24),
+                _Offer(kind: widget.kind, onFinished: _finish),
+              ],
+            ),
+            DataMoveFailed() => _Failed(
+              state: state,
+              kind: widget.kind,
+              onFinished: _finish,
+            ),
+            DataMoveReturnedToLocal() => _Outcome(
+              text: _returnedText(context, state),
+              onContinue: _finish,
+            ),
+            DataMoveReplacedNotSwitched(:final reason) => _Outcome(
+              text: _notSwitchedText(reason),
+              onContinue: _finish,
+              onLocalMode: () => unawaited(_controller.goBackToLocalMode()),
+            ),
+          },
         ),
       ),
     );
@@ -509,13 +527,13 @@ class _ConfirmSave extends StatelessWidget {
         'your downloads before going on: it is what you keep of the data '
         'about to be replaced.',
       ),
-      const SizedBox(height: 24),
+      const SizedBox(height: BifrostSpace.s24),
       FilledButton(
         key: const Key('billing.move.savedConfirm'),
         onPressed: onSaved,
         child: Text('I have saved $fileName'),
       ),
-      const SizedBox(height: 8),
+      const SizedBox(height: BifrostSpace.s8),
       OutlinedButton(
         key: const Key('billing.move.savedDecline'),
         onPressed: onNotSaved,
@@ -656,9 +674,9 @@ class _Offer extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(text),
-        const SizedBox(height: 24),
+        const SizedBox(height: BifrostSpace.s24),
         primary,
-        const SizedBox(height: 8),
+        const SizedBox(height: BifrostSpace.s8),
         secondary,
       ],
     );
@@ -699,14 +717,14 @@ class _Prompt extends StatelessWidget {
             "Enter this device's account name and secret. They unlock its "
             'data for this move only.',
           ),
-        const SizedBox(height: 16),
+        const SizedBox(height: BifrostSpace.s16),
         TextField(
           key: const Key('billing.move.name'),
           controller: name,
           autofillHints: const [AutofillHints.username],
           decoration: const InputDecoration(labelText: 'Account name'),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: BifrostSpace.s12),
         TextField(
           key: const Key('billing.move.password'),
           controller: password,
@@ -720,14 +738,24 @@ class _Prompt extends StatelessWidget {
           onSubmitted: (_) => onSubmit(),
         ),
         if (error != null) ...[
-          const SizedBox(height: 12),
-          Text(
-            error,
-            key: const Key('billing.move.error'),
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          const SizedBox(height: BifrostSpace.s12),
+          // The error's icon beside the words, in the text colour.
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.error_outline,
+                size: BifrostSpace.s20,
+                color: BifrostColors.of(context).error,
+              ),
+              const SizedBox(width: BifrostSpace.s8),
+              Expanded(
+                child: Text(error, key: const Key('billing.move.error')),
+              ),
+            ],
           ),
         ],
-        const SizedBox(height: 24),
+        const SizedBox(height: BifrostSpace.s24),
         FilledButton(
           key: const Key('billing.move.submit'),
           onPressed: onSubmit,
@@ -781,8 +809,11 @@ class _Done extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(text),
-        if (message != null) ...[const SizedBox(height: 8), Text(message)],
-        const SizedBox(height: 24),
+        if (message != null) ...[
+          const SizedBox(height: BifrostSpace.s8),
+          Text(message),
+        ],
+        const SizedBox(height: BifrostSpace.s24),
         FilledButton(
           key: const Key('billing.move.continue'),
           onPressed: onContinue,

@@ -1,3 +1,4 @@
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/navigation/external_page_opener.dart';
@@ -18,6 +19,7 @@ import 'package:fortuna_ui/features/preferences/state/preferences_controller.dar
 import 'package:material_ui/material_ui.dart';
 
 import '../../../support/fake_external_page_opener.dart';
+import '../../../support/look_expectations.dart';
 
 final _checkout = Uri.parse('https://moneta.example/checkout/abc');
 
@@ -413,6 +415,40 @@ void main() {
       expect(find.byKey(const Key('billing.subscribe.error')), findsOneWidget);
       expect(find.byKey(const Key('billing.subscribe.stop')), findsNothing);
       expect(find.byKey(_subscribe), findsOneWidget);
+    });
+
+    testWidgets('Given the checkout tab is blocked '
+        'When the plans say why '
+        "Then it is an error line: the error's icon beside words in another "
+        'colour', (tester) async {
+      final rig = await _pump(tester);
+      rig.opener.accepts = false;
+
+      await tester.tap(find.byKey(_subscribe));
+      await tester.pumpAndSettle();
+
+      expectErrorLine(tester, find.byKey(const Key('billing.subscribe.error')));
+    });
+
+    testWidgets('Given a desktop window and local mode '
+        'When subscribing needs an account '
+        "Then the explanation starts on the page's keyline, at most a form's "
+        'width', (tester) async {
+      await _pump(
+        tester,
+        session: const SignedIn(
+          role: Role.accountOwner,
+          mode: AppMode.local,
+          subjectReference: localSubjectReference,
+        ),
+      );
+      await tester.tap(find.byKey(_subscribe));
+      await tester.pumpAndSettle();
+
+      final signIn = find.byKey(const Key('billing.subscribe.signIn'));
+      final inset = pageInsetAt(tester, signIn);
+      expect(tester.getRect(signIn).left, inset);
+      expect(tester.getRect(signIn).width, BifrostSizes.formMax);
     });
 
     testWidgets('GivenFailedSubscriptionRead_WhenCheckoutSaysSubscription'

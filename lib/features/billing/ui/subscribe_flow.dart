@@ -3,6 +3,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -127,10 +128,20 @@ class _SubscribeFlowState extends ConsumerState<SubscribeFlow> {
         planChangedText(plan, period, change, date),
         key: const Key('billing.plans.changed'),
       ),
-      BillingRefused(:final message) => Text(
-        message,
-        key: const Key('billing.plans.changeError'),
-        style: TextStyle(color: Theme.of(context).colorScheme.error),
+      // The error's icon beside the words, in the text colour.
+      BillingRefused(:final message) => Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            Icons.error_outline,
+            size: BifrostSpace.s20,
+            color: BifrostColors.of(context).error,
+          ),
+          const SizedBox(width: BifrostSpace.s8),
+          Expanded(
+            child: Text(message, key: const Key('billing.plans.changeError')),
+          ),
+        ],
       ),
       _ => null,
     };
@@ -146,10 +157,22 @@ class _SubscribeFlowState extends ConsumerState<SubscribeFlow> {
       'again whenever you like.',
       key: Key('billing.subscribe.stopped'),
     ),
-    SubscribeFailed(:final failure) => Text(
-      failure.message,
-      key: const Key('billing.subscribe.error'),
-      style: TextStyle(color: Theme.of(context).colorScheme.error),
+    SubscribeFailed(:final failure) => Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(
+          Icons.error_outline,
+          size: BifrostSpace.s20,
+          color: BifrostColors.of(context).error,
+        ),
+        const SizedBox(width: BifrostSpace.s8),
+        Expanded(
+          child: Text(
+            failure.message,
+            key: const Key('billing.subscribe.error'),
+          ),
+        ),
+      ],
     ),
     SubscribeConfirmed() => const Text(
       'Your subscription is active.',
@@ -173,48 +196,55 @@ class _Explanation extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: bifrostPageBar(context, AppBar(title: const Text('Subscribe'))),
-    body: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 480),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'Subscribing needs an account on Fortuna\'s server. '
-                'Everything else in Fortuna is free on this device.',
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                "An account on Fortuna's server needs an invitation.",
-                key: Key('billing.subscribe.invitation'),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Your data on this device stays as it is. If you cannot '
-                'sign up, you can come back to it.',
-              ),
-              const SizedBox(height: 24),
-              FilledButton(
-                key: const Key('billing.subscribe.signIn'),
-                onPressed: onSignIn,
-                child: const Text('Sign in'),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton(
-                key: const Key('billing.subscribe.signUp'),
-                onPressed: onSignUp,
-                child: const Text('Sign up with an invitation'),
-              ),
-              TextButton(
-                key: const Key('billing.subscribe.back'),
-                onPressed: onBack,
-                child: const Text('Back to the plans'),
-              ),
-            ],
+    // On the page's keyline, at most a form's width.
+    body: LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        padding: EdgeInsetsDirectional.fromSTEB(
+          context.bifrostPageInset,
+          BifrostSpace.s24,
+          math.max(
+            context.bifrostPageInset,
+            constraints.maxWidth -
+                context.bifrostPageInset -
+                BifrostSizes.formMax,
           ),
+          BifrostSpace.s24,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Subscribing needs an account on Fortuna\'s server. '
+              'Everything else in Fortuna is free on this device.',
+            ),
+            const SizedBox(height: BifrostSpace.s8),
+            const Text(
+              "An account on Fortuna's server needs an invitation.",
+              key: Key('billing.subscribe.invitation'),
+            ),
+            const SizedBox(height: BifrostSpace.s8),
+            const Text(
+              'Your data on this device stays as it is. If you cannot '
+              'sign up, you can come back to it.',
+            ),
+            const SizedBox(height: BifrostSpace.s24),
+            FilledButton(
+              key: const Key('billing.subscribe.signIn'),
+              onPressed: onSignIn,
+              child: const Text('Sign in'),
+            ),
+            const SizedBox(height: BifrostSpace.s8),
+            OutlinedButton(
+              key: const Key('billing.subscribe.signUp'),
+              onPressed: onSignUp,
+              child: const Text('Sign up with an invitation'),
+            ),
+            TextButton(
+              key: const Key('billing.subscribe.back'),
+              onPressed: onBack,
+              child: const Text('Back to the plans'),
+            ),
+          ],
         ),
       ),
     ),
@@ -231,18 +261,18 @@ class _Waiting extends StatelessWidget {
     appBar: bifrostPageBar(context, AppBar(title: const Text('Subscribe'))),
     body: Center(
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(BifrostSpace.s24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             const CircularProgressIndicator(),
-            const SizedBox(height: 16),
+            const SizedBox(height: BifrostSpace.s16),
             const Text(
               'Waiting for Moneta to confirm your payment…',
               key: Key('billing.subscribe.waiting'),
               textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: BifrostSpace.s16),
             OutlinedButton(
               key: const Key('billing.subscribe.stop'),
               onPressed: onStop,

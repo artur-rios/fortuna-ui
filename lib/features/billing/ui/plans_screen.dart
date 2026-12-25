@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:decimal/decimal.dart';
@@ -55,29 +56,39 @@ class PlansScreen extends ConsumerWidget {
           actions: signedIn ? const [SignOutAction()] : null,
         ),
       ),
-      body: Column(
-        children: [
-          // Kept while the plans reload or cannot be read.
-          if (notice != null)
-            Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 640),
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: context.bifrostPageInset,
-                    vertical: BifrostSpace.s16,
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          // The page's keyline, and at most a form's width: the notice and
+          // the plans start under the title.
+          final end = math.max(
+            context.bifrostPageInset,
+            constraints.maxWidth -
+                context.bifrostPageInset -
+                BifrostSizes.formMax,
+          );
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Kept while the plans reload or cannot be read.
+              if (notice != null)
+                Padding(
+                  padding: EdgeInsetsDirectional.fromSTEB(
+                    context.bifrostPageInset,
+                    BifrostSpace.s16,
+                    end,
+                    BifrostSpace.s16,
                   ),
                   child: notice,
                 ),
-              ),
-            ),
-          Expanded(child: _body(state, ref)),
-        ],
+              Expanded(child: _body(state, ref, end)),
+            ],
+          );
+        },
       ),
     );
   }
 
-  Widget _body(AsyncValue<PlansState> state, WidgetRef ref) {
+  Widget _body(AsyncValue<PlansState> state, WidgetRef ref, double end) {
     return state.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       // The provider folds every failure into a state; this is a bug
@@ -103,6 +114,7 @@ class PlansScreen extends ConsumerWidget {
           },
           onSubscribe: onSubscribe,
           onChange: onChange,
+          end: end,
         ),
       },
     );
@@ -113,15 +125,10 @@ class _NoPlans extends StatelessWidget {
   const _NoPlans();
 
   @override
-  Widget build(BuildContext context) => const Center(
-    child: Padding(
-      padding: EdgeInsets.all(24),
-      child: Text(
-        'This instance has no plans. Every feature is free.',
-        key: Key('billing.plans.none'),
-        textAlign: TextAlign.center,
-      ),
-    ),
+  Widget build(BuildContext context) => const BifrostEmptyState(
+    key: Key('billing.plans.none'),
+    icon: Icons.workspace_premium_outlined,
+    title: 'This instance has no plans. Every feature is free.',
   );
 }
 
@@ -132,25 +139,13 @@ class _Unreachable extends StatelessWidget {
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            message,
-            key: const Key('billing.plans.unreachable'),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 16),
-          FilledButton(
-            key: const Key('billing.plans.retry'),
-            onPressed: onRetry,
-            child: const Text('Try again'),
-          ),
-        ],
-      ),
+  Widget build(BuildContext context) => BifrostErrorState(
+    key: const Key('billing.plans.unreachable'),
+    title: message,
+    action: FilledButton(
+      key: const Key('billing.plans.retry'),
+      onPressed: onRetry,
+      child: const Text('Try again'),
     ),
   );
 }
@@ -162,6 +157,7 @@ class _Plans extends ConsumerWidget {
     required this.canSubscribe,
     required this.onSubscribe,
     required this.onChange,
+    required this.end,
   });
 
   final ServerOffer offer;
@@ -170,44 +166,44 @@ class _Plans extends ConsumerWidget {
   final PlanChoice? onSubscribe;
   final PlanChoice? onChange;
 
+  /// The list's end padding: what keeps it at most a form's width.
+  final double end;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final locale = ref.watch(preferencesProvider).locale;
     final theme = Theme.of(context);
 
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 640),
-        child: ListView(
-          padding: EdgeInsets.symmetric(
-            horizontal: context.bifrostPageInset,
-            vertical: BifrostSpace.s16,
-          ),
-          children: [
-            Text(
-              'Everything else in Fortuna is free on this device.',
-              style: theme.textTheme.titleMedium,
-            ),
-            const SizedBox(height: 4),
-            const Text('There is no free trial.'),
-            const Text("An account on Fortuna's server needs an invitation."),
-            const SizedBox(height: 16),
-            for (final plan in offer.plans)
-              _PlanCard(
-                plan: plan,
-                locale: locale,
-                current: subscription?.plan == plan.plan,
-                currentPeriod: subscription?.period,
-                subscribed: subscription != null,
-                canSubscribe: canSubscribe,
-                onSubscribe: onSubscribe,
-                onChange: onChange,
-              ),
-            const SizedBox(height: 8),
-            const _Links(),
-          ],
-        ),
+    return ListView(
+      padding: EdgeInsetsDirectional.fromSTEB(
+        context.bifrostPageInset,
+        BifrostSpace.s16,
+        end,
+        BifrostSpace.s16,
       ),
+      children: [
+        Text(
+          'Everything else in Fortuna is free on this device.',
+          style: theme.textTheme.titleMedium,
+        ),
+        const SizedBox(height: BifrostSpace.s4),
+        const Text('There is no free trial.'),
+        const Text("An account on Fortuna's server needs an invitation."),
+        const SizedBox(height: BifrostSpace.s16),
+        for (final plan in offer.plans)
+          _PlanCard(
+            plan: plan,
+            locale: locale,
+            current: subscription?.plan == plan.plan,
+            currentPeriod: subscription?.period,
+            subscribed: subscription != null,
+            canSubscribe: canSubscribe,
+            onSubscribe: onSubscribe,
+            onChange: onChange,
+          ),
+        const SizedBox(height: BifrostSpace.s8),
+        const _Links(),
+      ],
     );
   }
 }
@@ -239,9 +235,9 @@ class _PlanCard extends StatelessWidget {
     final id = plan.plan.name;
 
     return Card(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: BifrostSpace.s12),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(BifrostSpace.s16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -263,12 +259,12 @@ class _PlanCard extends StatelessWidget {
                   ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: BifrostSpace.s8),
             Text(_allowance(plan, locale)),
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
             for (final period in BillingPeriod.values)
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
+                padding: const EdgeInsets.symmetric(vertical: BifrostSpace.s4),
                 child: Row(
                   children: [
                     Expanded(
@@ -330,8 +326,8 @@ class _Links extends ConsumerWidget {
       child: Text(label),
     );
 
+    // On the keyline, under the plans.
     return Wrap(
-      alignment: WrapAlignment.center,
       children: [
         link('features', 'Features', PublicPages.features),
         link('plans', 'Prices', PublicPages.plans),

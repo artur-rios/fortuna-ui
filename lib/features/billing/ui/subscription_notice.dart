@@ -23,6 +23,8 @@ import '../../../core/format/supported_locales.dart';
 import '../../../core/network/local_copy_access.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
+import '../../../shared/widgets/band_inset.dart';
+import '../../../shared/widgets/entry_page.dart';
 import '../../local_copy/state/keep_copy_controller.dart';
 import '../../local_copy/ui/copy_sign_out_dialog.dart';
 import '../../local_copy/ui/local_copy_texts.dart';
@@ -238,8 +240,10 @@ class _Banner extends ConsumerWidget {
       child: SafeArea(
         bottom: false,
         child: Padding(
+          // From the shell's edge: the page's inset on a phone, where the
+          // panels start from the wide layout up.
           padding: EdgeInsets.fromLTRB(
-            context.bifrostPageInset,
+            bandInset(context),
             BifrostSpace.s12,
             BifrostSpace.s8,
             BifrostSpace.s4,
@@ -350,69 +354,64 @@ class _Gate extends ConsumerWidget {
         ? 'Your subscription has ended.'
         : "Using your account on Fortuna's server needs a subscription.";
 
+    // In place of the shell: one question in the middle of the window, in
+    // the entry screens' frame.
     return Scaffold(
-      appBar: AppBar(
+      appBar: entryPageBar(
+        context,
         title: const Text('Subscription'),
         automaticallyImplyLeading: false,
       ),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: Column(
-              key: const Key('billing.notice.gate'),
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(text, key: const Key('billing.notice.gateText')),
-                const SizedBox(height: 8),
-                const Text(
-                  'Everything else in Fortuna is free on this device.',
-                ),
-                const SizedBox(height: 24),
-                FilledButton(
-                  key: const Key('billing.notice.plans'),
-                  onPressed: () => context.go(Routes.plans),
-                  child: const Text('See plans'),
-                ),
-                if (_copyElsewhere(ref)) ...[
-                  // A65: the copy is another tab's to keep.
-                  const SizedBox(height: 8),
-                  const Text(
-                    copyHeldElsewhere,
-                    key: Key('localCopy.heldElsewhere'),
-                  ),
-                ] else if (_keepsCopy(ref)) ...[
-                  const SizedBox(height: 8),
-                  const _KeepCopy(outlined: true),
-                ] else if (watch.endedAndKept) ...[
-                  const SizedBox(height: 8),
-                  OutlinedButton(
-                    key: const Key('billing.notice.takeData'),
-                    onPressed: () => unawaited(_takeData(context)),
-                    child: const Text('Take my data'),
-                  ),
-                ],
-                // Billing only says something to an account that holds a
-                // subscription: one that never did subscribes from the plans.
-                if (status?.hasSubscription ?? false) ...[
-                  const SizedBox(height: 8),
-                  TextButton(
-                    key: const Key('billing.notice.billing'),
-                    onPressed: () => context.go(Routes.settingsBilling),
-                    child: const Text('Billing'),
-                  ),
-                ],
-                const SizedBox(height: 8),
-                TextButton(
-                  key: const Key('billing.notice.signOut'),
-                  onPressed: () => unawaited(_signOut(context, ref)),
-                  child: const Text('Sign out'),
-                ),
-              ],
+      body: EntryPage(
+        child: Column(
+          key: const Key('billing.notice.gate'),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(text, key: const Key('billing.notice.gateText')),
+            const SizedBox(height: BifrostSpace.s8),
+            const Text('Everything else in Fortuna is free on this device.'),
+            const SizedBox(height: BifrostSpace.s24),
+            FilledButton(
+              key: const Key('billing.notice.plans'),
+              onPressed: () => context.go(Routes.plans),
+              child: const Text('See plans'),
             ),
-          ),
+            if (_copyElsewhere(ref)) ...[
+              // A65: the copy is another tab's to keep.
+              const SizedBox(height: BifrostSpace.s8),
+              const Text(
+                copyHeldElsewhere,
+                key: Key('localCopy.heldElsewhere'),
+              ),
+            ] else if (_keepsCopy(ref)) ...[
+              const SizedBox(height: BifrostSpace.s8),
+              const _KeepCopy(outlined: true),
+            ] else if (watch.endedAndKept) ...[
+              const SizedBox(height: BifrostSpace.s8),
+              OutlinedButton(
+                key: const Key('billing.notice.takeData'),
+                onPressed: () => unawaited(_takeData(context)),
+                child: const Text('Take my data'),
+              ),
+            ],
+            // Billing only says something to an account that holds a
+            // subscription: one that never did subscribes from the plans.
+            if (status?.hasSubscription ?? false) ...[
+              const SizedBox(height: BifrostSpace.s8),
+              TextButton(
+                key: const Key('billing.notice.billing'),
+                onPressed: () => context.go(Routes.settingsBilling),
+                child: const Text('Billing'),
+              ),
+            ],
+            const SizedBox(height: BifrostSpace.s8),
+            TextButton(
+              key: const Key('billing.notice.signOut'),
+              onPressed: () => unawaited(_signOut(context, ref)),
+              child: const Text('Sign out'),
+            ),
+          ],
         ),
       ),
     );

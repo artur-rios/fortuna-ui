@@ -86,7 +86,8 @@ class EntryPage extends StatelessWidget {
 }
 
 /// The app bar of a screen framed by [EntryPage], with [title], and
-/// [leading] and [actions] as an [AppBar] takes them.
+/// [leading], [actions] and [automaticallyImplyLeading] as an [AppBar] takes
+/// them.
 ///
 /// Where the frame floats its card on the ground, the bar is painted that
 /// ground and stays flat when the page scrolls under it, so the page reads
@@ -98,9 +99,15 @@ AppBar entryPageBar(
   required Widget title,
   Widget? leading,
   List<Widget>? actions,
+  bool automaticallyImplyLeading = true,
 }) {
   if (context.bifrostWindowClass == BifrostWindowClass.compact) {
-    return AppBar(title: title, leading: leading, actions: actions);
+    return AppBar(
+      title: title,
+      leading: leading,
+      actions: actions,
+      automaticallyImplyLeading: automaticallyImplyLeading,
+    );
   }
 
   final ground = BifrostColors.of(context).ground;
@@ -108,6 +115,7 @@ AppBar entryPageBar(
     title: title,
     leading: leading,
     actions: actions,
+    automaticallyImplyLeading: automaticallyImplyLeading,
     backgroundColor: ground,
     surfaceTintColor: ground,
     elevation: 0,
