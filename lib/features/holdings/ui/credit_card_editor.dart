@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -278,10 +279,20 @@ class _CreditCardEditorState extends ConsumerState<CreditCardEditor> {
 
             if (_error case final message?) ...[
               const SizedBox(height: 16),
-              Text(
-                message,
-                key: const Key('cardEditor.error'),
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              // The error's icon in its colour, the words in the text colour.
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.error_outline,
+                    size: BifrostSpace.s20,
+                    color: BifrostColors.of(context).error,
+                  ),
+                  const SizedBox(width: BifrostSpace.s8),
+                  Expanded(
+                    child: Text(message, key: const Key('cardEditor.error')),
+                  ),
+                ],
               ),
             ],
           ],

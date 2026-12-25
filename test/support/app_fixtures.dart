@@ -28,6 +28,7 @@ import 'package:fortuna_ui/core/storage/preferences_store.dart';
 import 'package:fortuna_ui/core/storage/token_store.dart';
 import 'package:fortuna_ui/core/time/clock.dart';
 import 'package:fortuna_ui/features/administration/data/health_repository.dart';
+import 'package:fortuna_ui/features/attachments/data/attachment_repository.dart';
 import 'package:fortuna_ui/features/audit/data/audit_repository.dart';
 import 'package:fortuna_ui/features/auth/data/credentials_repository.dart';
 import 'package:fortuna_ui/features/auth/data/registration_repository.dart';
@@ -169,6 +170,7 @@ List<Override> fixtureRepositories({
   statementRepositoryProvider.overrideWithValue(_Statements()),
   investmentRepositoryProvider.overrideWithValue(_Investments()),
   transactionRepositoryProvider.overrideWithValue(_Transactions()),
+  attachmentRepositoryProvider.overrideWithValue(_Attachments()),
   categoryRepositoryProvider.overrideWithValue(_Categories()),
   labelRepositoryProvider.overrideWith((ref, kind) => _Labels(kind)),
   budgetRepositoryProvider.overrideWithValue(_Budgets()),
@@ -728,6 +730,21 @@ class _Transactions with _Unanswered implements TransactionRepository {
   @override
   Future<Result<Transaction>> read(String id) async =>
       Success(_transactions.firstWhere((transaction) => transaction.id == id));
+}
+
+/// One receipt filed against the groceries.
+class _Attachments with _Unanswered implements AttachmentRepository {
+  @override
+  Future<Result<List<Attachment>>> list(String transactionId) async =>
+      Success(<Attachment>[
+        if (transactionId == 't1')
+          const Attachment(
+            id: 'at1',
+            fileName: 'pao-de-acucar-receipt-2026-12-14.pdf',
+            contentType: 'application/pdf',
+            sizeBytes: 182340,
+          ),
+      ]);
 }
 
 Budget _budget(

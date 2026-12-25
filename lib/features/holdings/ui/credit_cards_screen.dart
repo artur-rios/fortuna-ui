@@ -41,63 +41,42 @@ class CreditCardsScreen extends ConsumerWidget {
       ),
       body: cards.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('$error', textAlign: TextAlign.center),
-                const SizedBox(height: 24),
-                FilledButton(
-                  key: const Key('cards.retry'),
-                  onPressed: () => ref.invalidate(creditCardsProvider),
-                  child: const Text('Try again'),
-                ),
-              ],
-            ),
+        error: (error, _) => BifrostErrorState(
+          title: '$error',
+          action: FilledButton(
+            key: const Key('cards.retry'),
+            onPressed: () => ref.invalidate(creditCardsProvider),
+            child: const Text('Try again'),
           ),
         ),
         data: (list) {
           // AF-06.
           if (list.isEmpty) {
-            return Center(
+            return BifrostEmptyState(
               key: const Key('cards.empty'),
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.credit_card_outlined, size: 40),
-                    const SizedBox(height: 16),
-                    Text(
-                      'No cards yet',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Add a card to track its statements and what you owe.',
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 24),
-                    FilledButton(
-                      key: const Key('cards.emptyAdd'),
-                      onPressed: () =>
-                          unawaited(showCreditCardEditor(context, ref)),
-                      child: const Text('Add a card'),
-                    ),
-                  ],
-                ),
+              icon: Icons.credit_card_outlined,
+              title: 'No cards yet',
+              message: 'Add a card to track its statements and what you owe.',
+              action: FilledButton(
+                key: const Key('cards.emptyAdd'),
+                onPressed: () => unawaited(showCreditCardEditor(context, ref)),
+                child: const Text('Add a card'),
               ),
             );
           }
 
-          return ListView.builder(
-            padding: EdgeInsets.symmetric(
-              horizontal: context.bifrostPageInset,
-              vertical: BifrostSpace.s12,
+          // The keyline, as accounts': the list on the page's inset, the
+          // cards a token apart, and room at the end for the floating button.
+          return ListView.separated(
+            padding: EdgeInsets.fromLTRB(
+              context.bifrostPageInset,
+              BifrostSpace.s12,
+              context.bifrostPageInset,
+              BifrostSpace.s56 + BifrostSpace.s32,
             ),
             itemCount: list.length,
+            separatorBuilder: (context, index) =>
+                const SizedBox(height: BifrostSpace.s12),
             itemBuilder: (context, index) => _CardTile(card: list[index]),
           );
         },
@@ -123,7 +102,7 @@ class _CardTile extends ConsumerWidget {
       child: InkWell(
         onTap: () => unawaited(showCreditCardEditor(context, ref, card: card)),
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(BifrostSpace.s16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

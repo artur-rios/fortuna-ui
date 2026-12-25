@@ -56,26 +56,13 @@ class StatementScreen extends ConsumerWidget {
       body: statement.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         // AF-05: not found, and not yours, are the same answer.
-        error: (error, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '$error',
-                  key: const Key('statement.error'),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 24),
-                FilledButton(
-                  key: const Key('statement.retry'),
-                  onPressed: () =>
-                      ref.invalidate(statementProvider(statementId)),
-                  child: const Text('Try again'),
-                ),
-              ],
-            ),
+        error: (error, _) => BifrostErrorState(
+          key: const Key('statement.error'),
+          title: '$error',
+          action: FilledButton(
+            key: const Key('statement.retry'),
+            onPressed: () => ref.invalidate(statementProvider(statementId)),
+            child: const Text('Try again'),
           ),
         ),
         data: (value) =>
@@ -110,18 +97,18 @@ class _Statement extends ConsumerWidget {
           '${dates.format(statement.periodEnd)}',
           style: theme.textTheme.titleLarge,
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: BifrostSpace.s4),
         Text(
           'Closes ${dates.format(statement.closingDate)} · '
           'due ${dates.format(statement.dueDate)}',
           style: theme.textTheme.bodySmall,
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: BifrostSpace.s16),
 
         // The composition, as the API sent it. Six figures, no arithmetic.
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(BifrostSpace.s16),
             child: Column(
               children: [
                 _Line(
@@ -149,7 +136,7 @@ class _Statement extends ConsumerWidget {
                   amount: statement.otherEntries,
                   fieldKey: 'statement.otherEntries',
                 ),
-                const Divider(height: 24),
+                const Divider(height: BifrostSpace.s24),
                 _Line(
                   label: 'Amount due',
                   amount: statement.amountDue,
@@ -160,16 +147,16 @@ class _Statement extends ConsumerWidget {
             ),
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: BifrostSpace.s16),
 
         _Actions(statement: statement, creditCardId: creditCardId),
-        const SizedBox(height: 24),
+        const SizedBox(height: BifrostSpace.s24),
 
         Text('Charges', style: theme.textTheme.titleMedium),
-        const SizedBox(height: 8),
+        const SizedBox(height: BifrostSpace.s8),
         if (statement.charges.isEmpty)
           const Padding(
-            padding: EdgeInsets.symmetric(vertical: 24),
+            padding: EdgeInsets.symmetric(vertical: BifrostSpace.s24),
             child: Center(
               key: Key('statement.noCharges'),
               child: Text('No charges in this period.'),
@@ -418,10 +405,23 @@ class _SettlementSheetState extends ConsumerState<_SettlementSheet> {
               const SizedBox(height: 16),
               // AF-03 arrives here: a different currency is the API's refusal
               // to state, and nothing is converted on the way to showing it.
-              Text(
-                reason,
-                key: const Key('statement.settle.reason'),
-                style: TextStyle(color: theme.colorScheme.error),
+              // The error's icon in its colour, the words in the text colour.
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.error_outline,
+                    size: BifrostSpace.s20,
+                    color: BifrostColors.of(context).error,
+                  ),
+                  const SizedBox(width: BifrostSpace.s8),
+                  Expanded(
+                    child: Text(
+                      reason,
+                      key: const Key('statement.settle.reason'),
+                    ),
+                  ),
+                ],
               ),
             ],
 
@@ -511,7 +511,7 @@ class _Line extends StatelessWidget {
         : theme.textTheme.bodyMedium;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: BifrostSpace.s4),
       child: Row(
         children: [
           Text(label, style: style),
@@ -542,20 +542,12 @@ class _Charge extends StatelessWidget {
           // FR-HO-09: marked in the statement that received it, with a word
           // rather than a colour alone.
           if (charge.isLateArriving) ...[
-            const SizedBox(width: 8),
-            Container(
+            const SizedBox(width: BifrostSpace.s8),
+            BifrostStatusPill(
               key: Key('statement.charge.late.${charge.id}'),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.tertiaryContainer,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                'Late arrival',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.onTertiaryContainer,
-                ),
-              ),
+              label: 'Late arrival',
+              tone: BifrostTone.info,
+              icon: Icons.schedule_outlined,
             ),
           ],
         ],

@@ -47,7 +47,16 @@ class AccountsScreen extends ConsumerWidget {
             return const _Empty(key: Key('accounts.empty'));
           }
 
+          // The keyline: the list takes the page's inset and its rows none
+          // of their own, so each row starts under the title. The end leaves
+          // the floating button room to clear the last row.
           return ListView.builder(
+            padding: EdgeInsets.fromLTRB(
+              context.bifrostPageInset,
+              BifrostSpace.s12,
+              context.bifrostPageInset,
+              BifrostSpace.s56 + BifrostSpace.s32,
+            ),
             itemCount: list.length,
             itemBuilder: (context, index) => _AccountTile(account: list[index]),
           );
@@ -68,6 +77,7 @@ class _AccountTile extends ConsumerWidget {
 
     return ListTile(
       key: Key('accounts.item.${account.id}'),
+      contentPadding: EdgeInsets.zero,
       title: Text(account.name),
       subtitle: Text(
         [
@@ -80,8 +90,8 @@ class _AccountTile extends ConsumerWidget {
       ),
       trailing: balance.when(
         loading: () => const SizedBox(
-          width: 16,
-          height: 16,
+          width: BifrostSpace.s16,
+          height: BifrostSpace.s16,
           child: CircularProgressIndicator(strokeWidth: 2),
         ),
         // AF-07: the reason, where the number would be. Nothing is computed to
@@ -129,27 +139,12 @@ class _Failure extends StatelessWidget {
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.cloud_off_outlined,
-            size: 40,
-            color: Theme.of(context).colorScheme.error,
-          ),
-          const SizedBox(height: 16),
-          Text(message, textAlign: TextAlign.center),
-          const SizedBox(height: 24),
-          FilledButton(
-            key: const Key('accounts.retry'),
-            onPressed: onRetry,
-            child: const Text('Try again'),
-          ),
-        ],
-      ),
+  Widget build(BuildContext context) => BifrostErrorState(
+    title: message,
+    action: FilledButton(
+      key: const Key('accounts.retry'),
+      onPressed: onRetry,
+      child: const Text('Try again'),
     ),
   );
 }

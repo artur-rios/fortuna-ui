@@ -49,55 +49,37 @@ class CardStatementsScreen extends ConsumerWidget {
       body: statements.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         // AF-05 lands here too: a card that is not yours reads as not found.
-        error: (error, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('$error', textAlign: TextAlign.center),
-                const SizedBox(height: 24),
-                FilledButton(
-                  key: const Key('statements.retry'),
-                  onPressed: () =>
-                      ref.invalidate(cardStatementsProvider(creditCardId)),
-                  child: const Text('Try again'),
-                ),
-              ],
-            ),
+        error: (error, _) => BifrostErrorState(
+          title: '$error',
+          action: FilledButton(
+            key: const Key('statements.retry'),
+            onPressed: () =>
+                ref.invalidate(cardStatementsProvider(creditCardId)),
+            child: const Text('Try again'),
           ),
         ),
         data: (list) {
           // AF-06: no cycles yet is not a failure, and saying why is the
           // difference between an empty screen and an explained one.
           if (list.isEmpty) {
-            return const Center(
+            return const BifrostEmptyState(
               key: Key('statements.empty'),
-              child: Padding(
-                padding: EdgeInsets.all(32),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.receipt_long_outlined, size: 40),
-                    SizedBox(height: 16),
-                    Text('No statements yet'),
-                    SizedBox(height: 8),
-                    Text(
-                      'Billing cycles appear here once the card has charges.',
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
-                ),
-              ),
+              icon: Icons.receipt_long_outlined,
+              title: 'No statements yet',
+              message: 'Billing cycles appear here once the card has charges.',
             );
           }
 
-          return ListView.builder(
+          // The keyline, as the cards': the list on the page's inset and the
+          // cycles a token apart.
+          return ListView.separated(
             padding: EdgeInsets.symmetric(
               horizontal: context.bifrostPageInset,
               vertical: BifrostSpace.s12,
             ),
             itemCount: list.length,
+            separatorBuilder: (context, index) =>
+                const SizedBox(height: BifrostSpace.s12),
             itemBuilder: (context, index) => _StatementTile(
               statement: list[index],
               creditCardId: creditCardId,
@@ -126,7 +108,10 @@ class _StatementTile extends ConsumerWidget {
     return Card(
       key: Key('statements.item.${statement.id}'),
       child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: BifrostSpace.s16,
+          vertical: BifrostSpace.s8,
+        ),
         title: Text(
           '${dates.format(statement.periodStart)} – '
           '${dates.format(statement.periodEnd)}',
@@ -135,9 +120,9 @@ class _StatementTile extends ConsumerWidget {
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const SizedBox(height: 4),
+            const SizedBox(height: BifrostSpace.s4),
             Text('Due ${dates.format(statement.dueDate)}'),
-            const SizedBox(height: 6),
+            const SizedBox(height: BifrostSpace.s8),
             Row(
               children: [
                 _StatusChip(
@@ -145,13 +130,13 @@ class _StatementTile extends ConsumerWidget {
                   statementId: statement.id,
                 ),
                 if (statement.hasLateArrivals) ...[
-                  const SizedBox(width: 8),
+                  const SizedBox(width: BifrostSpace.s8),
                   Tooltip(
                     message: 'Contains a late-arriving charge',
                     child: Icon(
                       Icons.schedule_outlined,
                       key: Key('statements.late.${statement.id}'),
-                      size: 16,
+                      size: BifrostSpace.s16,
                       color: theme.colorScheme.tertiary,
                     ),
                   ),
@@ -186,11 +171,18 @@ class _StatusChip extends StatelessWidget {
   Widget build(BuildContext context) => BifrostStatusPill(
     key: Key('statements.status.$statementId'),
     label: status.label,
-    // Not colour alone (NFR-17): the pill names the state and carries its
-    // tone's icon. Only a settled cycle has a meaning of its own to show.
+    // Not colour alone (NFR-17): the pill names the state and carries an
+    // icon that means it. Only a settled cycle has a tone of its own; open
+    // and closed are neutral, an open lock and a closed one, rather than the
+    // neutral tone's empty circle, which reads as an unchosen option.
     tone: switch (status) {
       StatementStatus.open || StatementStatus.closed => BifrostTone.neutral,
       StatementStatus.settled => BifrostTone.success,
+    },
+    icon: switch (status) {
+      StatementStatus.open => Icons.lock_open_outlined,
+      StatementStatus.closed => Icons.lock_outlined,
+      StatementStatus.settled => null,
     },
   );
 }
