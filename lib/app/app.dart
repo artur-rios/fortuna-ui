@@ -1,6 +1,7 @@
 /// The application widget: theme, localization, and the router.
 library;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 // Only the widgets delegate: the Material and Cupertino ones come from
 // material_ui and cupertino_ui (Flutter 3.50 deprecates these copies).
@@ -16,6 +17,7 @@ import '../features/data_safety/ui/core_problem_notice.dart';
 import '../features/local_copy/ui/copy_sign_out_dialog.dart';
 import '../features/local_copy/ui/local_copy_host.dart';
 import '../features/preferences/state/preferences_controller.dart';
+import 'navigation_shell.dart';
 import 'router.dart';
 import 'routes.dart';
 import 'theme.dart';
@@ -60,14 +62,23 @@ class FortunaApp extends ConsumerWidget {
       // while the app runs (FR-SY-08); without a copy it does nothing. Beside
       // it, another account's sign-in held over the copy asks the copy's
       // account what happens to it, over every screen (UC-60 AF-04).
-      builder: (context, child) => CoreProblemNotice(
-        onUseServer: () => router.go(Routes.setup),
-        child: BackupReminderBanner(
-          onSaveArchive: () => router.go(Routes.privacy),
-          child: LocalCopyHost(
-            child: HeldSignInNotice(
-              child: DataMoveOutcomeNotice(
-                child: child ?? const SizedBox.shrink(),
+      //
+      // Outermost, drawing nothing, the window class every screen and overlay
+      // draws in: compact below the wide layout, expanded from it. The shell
+      // publishes the same class again around its own screens; this one is
+      // for what is drawn outside it — the signed-out screens, the not-found
+      // screen, the screens that stand in for the shell and these overlays.
+      builder: (context, child) => BifrostWindowClassScope(
+        windowClass: windowClassOf(MediaQuery.sizeOf(context).width),
+        child: CoreProblemNotice(
+          onUseServer: () => router.go(Routes.setup),
+          child: BackupReminderBanner(
+            onSaveArchive: () => router.go(Routes.privacy),
+            child: LocalCopyHost(
+              child: HeldSignInNotice(
+                child: DataMoveOutcomeNotice(
+                  child: child ?? const SizedBox.shrink(),
+                ),
               ),
             ),
           ),

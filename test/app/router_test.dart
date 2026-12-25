@@ -9,6 +9,7 @@ import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fortuna_ui/app/app.dart';
 import 'package:fortuna_ui/app/entry_location.dart';
 import 'package:fortuna_ui/app/navigation_shell.dart';
 import 'package:fortuna_ui/app/router.dart';
@@ -123,6 +124,7 @@ Future<(ProviderContainer, GoRouter)> pumpApp(
   PreferencesStore? preferences,
   CoreLibraryAvailability? core,
   List<Override> extra = const [],
+  bool wholeApp = false,
 }) async {
   final container = ProviderContainer(
     overrides: [
@@ -178,7 +180,11 @@ Future<(ProviderContainer, GoRouter)> pumpApp(
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: MaterialApp.router(routerConfig: router),
+      // The application itself, with its theme and what its builder puts
+      // above the router, where a test is about those.
+      child: wholeApp
+          ? const FortunaApp()
+          : MaterialApp.router(routerConfig: router),
     ),
   );
   await tester.pumpAndSettle();

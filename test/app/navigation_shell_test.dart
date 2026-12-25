@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/app/navigation_shell.dart';
 import 'package:fortuna_ui/app/routes.dart';
+import 'package:fortuna_ui/app/theme.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/core/session/session.dart';
 import 'package:fortuna_ui/features/billing/data/billing_repository.dart';
@@ -432,6 +433,94 @@ void main() {
       );
 
       expect(panel.right - glyph.right, title.left - panel.left);
+    });
+  });
+
+  group('The window class above the router', () {
+    /// A window [width] wide and tall enough that only its width matters.
+    Future<GoRouter> openApp(
+      WidgetTester tester,
+      String at,
+      double width, {
+      SessionState session = const SignedOut(),
+      List<Override> extra = const [],
+    }) async {
+      tester.view
+        ..physicalSize = Size(width, 1000)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final (_, router) = await pumpApp(
+        tester,
+        session: session,
+        at: at,
+        extra: extra,
+        wholeApp: true,
+      );
+      return router;
+    }
+
+    BifrostPanel frameOf(WidgetTester tester) =>
+        tester.widget<BifrostPanel>(find.byType(BifrostPanel));
+
+    final email = find.byKey(const Key('signIn.email'));
+
+    testWidgets('Given the application signed out in a window 800 wide '
+        'When the sign-in is shown '
+        'Then its frame is the compact one, as everywhere below the wide '
+        'layout: the card on the page rather than floating, its fields on '
+        "the compact page inset, the card no wider than a form's fields", (
+      tester,
+    ) async {
+      await openApp(tester, Routes.signIn, 800);
+
+      final field = tester.getRect(email);
+      final card = tester.getRect(
+        find.ancestor(of: email, matching: find.byType(BifrostPanel)),
+      );
+
+      expect(frameOf(tester).floating, isFalse);
+      expect(field.left - card.left, BifrostSizes.pageInsetCompact);
+      expect(card.right - field.right, BifrostSizes.pageInsetCompact);
+      expect(card.width, BifrostSizes.formMax);
+      expect(card.left, 800 - card.right);
+    });
+
+    testWidgets('Given the application signed out in a window as wide as '
+        'the wide layout '
+        'When the sign-in is shown '
+        'Then its card floats on the ground', (tester) async {
+      await openApp(tester, Routes.signIn, wideLayoutWidth);
+
+      expect(frameOf(tester).floating, isTrue);
+    });
+
+    testWidgets('Given the application signed out in a window 800 wide '
+        'When Plans is shown '
+        "Then its bar is the compact one, a phone's height", (tester) async {
+      await openApp(
+        tester,
+        Routes.plans,
+        800,
+        extra: [
+          offerProvider.overrideWith(
+            (ref) async => const ServerOffer(paymentsEnabled: true, plans: []),
+          ),
+        ],
+      );
+      // The theme's own bar, as a phone draws it.
+      final compactHeight =
+          FortunaTheme.light().appBarTheme.toolbarHeight ?? kToolbarHeight;
+
+      expect(tester.getSize(find.byType(AppBar)).height, compactHeight);
+    });
+
+    testWidgets('Given an owner in a window 800 wide '
+        'When an address that does not exist is opened '
+        'Then the not-found frame is the compact one', (tester) async {
+      await openApp(tester, '/no/such/screen', 800, session: _owner);
+
+      expect(find.textContaining('No screen at'), findsOneWidget);
+      expect(frameOf(tester).floating, isFalse);
     });
   });
 }

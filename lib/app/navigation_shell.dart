@@ -128,15 +128,13 @@ class NavigationShell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final windowClass = windowClassOf(MediaQuery.sizeOf(context).width);
     final session = ref.watch(sessionProvider);
     // The guard sends a signed-out request to sign-in before any shell is
     // built; this is only the moment between the two, and Plans, which is
-    // also open without a session. Nothing is drawn around it, but what it
-    // draws follows the same threshold.
-    if (session is! SignedIn) {
-      return BifrostWindowClassScope(windowClass: windowClass, child: child);
-    }
+    // also open without a session. Nothing is drawn around it: the window
+    // class it draws in is the one the application publishes above the
+    // router.
+    if (session is! SignedIn) return child;
 
     final destinations = destinationsFor(
       session.role,
@@ -144,7 +142,7 @@ class NavigationShell extends ConsumerWidget {
     );
 
     return BifrostScaffold(
-      windowClass: windowClass,
+      windowClass: windowClassOf(MediaQuery.sizeOf(context).width),
       destinations: [
         for (final destination in destinations)
           BifrostDestination(icon: destination.icon, label: destination.label),
