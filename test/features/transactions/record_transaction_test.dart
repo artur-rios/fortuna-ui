@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:decimal/decimal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -642,6 +643,53 @@ void main() {
       expect(find.byKey(const Key('recordTransaction.error')), findsOneWidget);
       expect(find.text(FormProblem.amountNotPositive.message), findsOneWidget);
       expect(fake.recorded, isEmpty);
+    });
+
+    testWidgets('Given a refusal '
+        'When it is shown '
+        'Then the error\'s icon is beside the words, and the words are in '
+        'the text colour rather than resting on the colour alone', (
+      tester,
+    ) async {
+      await pumpRecord(tester);
+      await fillValidForm(tester, amount: '0');
+      await tester.tap(find.byKey(const Key('recordTransaction.submit')));
+      await tester.pumpAndSettle();
+
+      final line = find.ancestor(
+        of: find.byKey(const Key('recordTransaction.error')),
+        matching: find.byType(Row),
+      );
+      final icon = tester.widget<Icon>(
+        find.descendant(of: line.first, matching: find.byType(Icon)),
+      );
+      final context = tester.element(
+        find.byKey(const Key('recordTransaction.error')),
+      );
+      expect(icon.icon, Icons.error_outline);
+      expect(icon.color, BifrostColors.of(context).error);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('recordTransaction.error')))
+            .style
+            ?.color,
+        isNot(BifrostColors.of(context).error),
+      );
+    });
+
+    testWidgets('Given a desktop window '
+        'When the form is shown '
+        'Then its fields are at most a form\'s width, on the page\'s '
+        'keyline', (tester) async {
+      await pumpRecord(tester);
+      tester.view.physicalSize = const Size(1440, 900);
+      await tester.pumpAndSettle();
+
+      final amount = tester.getRect(
+        find.byKey(const Key('recordTransaction.amount')),
+      );
+      expect(amount.width, BifrostSizes.formMax);
+      expect(amount.left, BifrostSizes.pageInsetExpanded);
     });
 
     testWidgets('Given an amount that is not a number '

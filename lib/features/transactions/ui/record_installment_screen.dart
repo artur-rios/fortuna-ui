@@ -8,6 +8,8 @@
 /// application for reasons nothing here explains (`AF-04`).
 library;
 
+import 'dart:math' as math;
+
 import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -177,12 +179,7 @@ class _RecordInstallmentScreenState
           ),
 
         (AsyncError(:final error), _) ||
-        (_, AsyncError(:final error)) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Text('$error', textAlign: TextAlign.center),
-          ),
-        ),
+        (_, AsyncError(:final error)) => BifrostErrorState(title: '$error'),
 
         _ => const Center(child: CircularProgressIndicator()),
       },
@@ -190,127 +187,147 @@ class _RecordInstallmentScreenState
   }
 
   Widget _buildForm(List<CreditCard> cards, List<Category> categories) {
-    final theme = Theme.of(context);
     final locale = SupportedLocales.tagOf(
       ref.watch(preferencesProvider).locale,
     );
 
-    return ListView(
-      padding: EdgeInsets.symmetric(
-        horizontal: context.bifrostPageInset,
-        vertical: BifrostSpace.s16,
-      ),
-      children: [
-        TextField(
-          key: const Key('recordInstallment.total'),
-          controller: _total,
-          autofocus: true,
-          enabled: !_busy,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: InputDecoration(
-            labelText: 'Total purchase',
-            suffixText: _currencyCode,
-            border: const OutlineInputBorder(),
+    // A form: one column at most `BifrostSizes.formMax` wide, on the
+    // keyline. The list itself keeps the panel's width, so its scroll bar
+    // stays at the panel's edge.
+    return LayoutBuilder(
+      builder: (context, constraints) => ListView(
+        padding: EdgeInsetsDirectional.fromSTEB(
+          context.bifrostPageInset,
+          BifrostSpace.s16,
+          math.max(
+            context.bifrostPageInset,
+            constraints.maxWidth -
+                context.bifrostPageInset -
+                BifrostSizes.formMax,
           ),
+          BifrostSpace.s16,
         ),
-        const SizedBox(height: 12),
-
-        TextField(
-          key: const Key('recordInstallment.count'),
-          controller: _count,
-          enabled: !_busy,
-          keyboardType: TextInputType.number,
-          decoration: const InputDecoration(
-            labelText: 'Number of installments',
-            helperText: 'At least $minimumInstallments',
-            border: OutlineInputBorder(),
+        children: [
+          TextField(
+            key: const Key('recordInstallment.total'),
+            controller: _total,
+            autofocus: true,
+            enabled: !_busy,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: 'Total purchase',
+              suffixText: _currencyCode,
+            ),
           ),
-        ),
-        const SizedBox(height: 12),
+          const SizedBox(height: BifrostSpace.s12),
 
-        DropdownButtonFormField<String>(
-          key: const Key('recordInstallment.card'),
-          initialValue: _cardId,
-          decoration: const InputDecoration(
-            labelText: 'Card',
-            border: OutlineInputBorder(),
+          TextField(
+            key: const Key('recordInstallment.count'),
+            controller: _count,
+            enabled: !_busy,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'Number of installments',
+              helperText: 'At least $minimumInstallments',
+            ),
           ),
-          items: [
-            for (final card in cards)
-              DropdownMenuItem(
-                value: card.id,
-                child: Text('${card.name} · ${card.currencyCode}'),
-              ),
+          const SizedBox(height: BifrostSpace.s12),
+
+          DropdownButtonFormField<String>(
+            key: const Key('recordInstallment.card'),
+            isExpanded: true,
+            initialValue: _cardId,
+            decoration: const InputDecoration(labelText: 'Card'),
+            items: [
+              for (final card in cards)
+                DropdownMenuItem(
+                  value: card.id,
+                  child: Text('${card.name} · ${card.currencyCode}'),
+                ),
+            ],
+            onChanged: _busy
+                ? null
+                : (value) {
+                    final chosen = cards.firstWhere((card) => card.id == value);
+                    setState(() {
+                      _cardId = value;
+                      _currencyCode = chosen.currencyCode;
+                    });
+                  },
+          ),
+          const SizedBox(height: BifrostSpace.s12),
+
+          DropdownButtonFormField<String>(
+            key: const Key('recordInstallment.category'),
+            isExpanded: true,
+            initialValue: _categoryId,
+            decoration: const InputDecoration(labelText: 'Category'),
+            items: [
+              for (final category in categories)
+                DropdownMenuItem(
+                  value: category.id,
+                  child: Text(category.name),
+                ),
+            ],
+            onChanged: _busy
+                ? null
+                : (value) => setState(() => _categoryId = value),
+          ),
+          const SizedBox(height: BifrostSpace.s12),
+
+          OutlinedButton.icon(
+            key: const Key('recordInstallment.date'),
+            icon: const Icon(Icons.event_outlined),
+            label: Text(DateFormat.yMMMd(locale).format(_date)),
+            onPressed: _busy ? null : _pickDate,
+          ),
+          const SizedBox(height: BifrostSpace.s12),
+
+          TextField(
+            key: const Key('recordInstallment.counterparty'),
+            controller: _counterparty,
+            enabled: !_busy,
+            decoration: const InputDecoration(
+              labelText: 'Counterparty (optional)',
+            ),
+          ),
+
+          if (_error case final message?) ...[
+            const SizedBox(height: BifrostSpace.s16),
+            // The error's icon in its colour, the words in the text colour.
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.error_outline,
+                  size: BifrostSpace.s20,
+                  color: BifrostColors.of(context).error,
+                ),
+                const SizedBox(width: BifrostSpace.s8),
+                Expanded(
+                  child: Text(
+                    message,
+                    key: const Key('recordInstallment.error'),
+                  ),
+                ),
+              ],
+            ),
           ],
-          onChanged: _busy
-              ? null
-              : (value) {
-                  final chosen = cards.firstWhere((card) => card.id == value);
-                  setState(() {
-                    _cardId = value;
-                    _currencyCode = chosen.currencyCode;
-                  });
-                },
-        ),
-        const SizedBox(height: 12),
 
-        DropdownButtonFormField<String>(
-          key: const Key('recordInstallment.category'),
-          initialValue: _categoryId,
-          decoration: const InputDecoration(
-            labelText: 'Category',
-            border: OutlineInputBorder(),
-          ),
-          items: [
-            for (final category in categories)
-              DropdownMenuItem(value: category.id, child: Text(category.name)),
-          ],
-          onChanged: _busy
-              ? null
-              : (value) => setState(() => _categoryId = value),
-        ),
-        const SizedBox(height: 12),
-
-        OutlinedButton.icon(
-          key: const Key('recordInstallment.date'),
-          icon: const Icon(Icons.event_outlined),
-          label: Text(DateFormat.yMMMd(locale).format(_date)),
-          onPressed: _busy ? null : _pickDate,
-        ),
-        const SizedBox(height: 12),
-
-        TextField(
-          key: const Key('recordInstallment.counterparty'),
-          controller: _counterparty,
-          enabled: !_busy,
-          decoration: const InputDecoration(
-            labelText: 'Counterparty (optional)',
-            border: OutlineInputBorder(),
-          ),
-        ),
-
-        if (_error case final message?) ...[
-          const SizedBox(height: 16),
-          Text(
-            message,
-            key: const Key('recordInstallment.error'),
-            style: TextStyle(color: theme.colorScheme.error),
+          const SizedBox(height: BifrostSpace.s20),
+          FilledButton(
+            key: const Key('recordInstallment.submit'),
+            onPressed: _busy ? null : _submit,
+            child: _busy
+                ? const SizedBox(
+                    height: 18,
+                    width: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text('Record'),
           ),
         ],
-
-        const SizedBox(height: 20),
-        FilledButton(
-          key: const Key('recordInstallment.submit'),
-          onPressed: _busy ? null : _submit,
-          child: _busy
-              ? const SizedBox(
-                  height: 18,
-                  width: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('Record'),
-        ),
-      ],
+      ),
     );
   }
 }
@@ -331,43 +348,31 @@ class _NothingToRecordAgainst extends StatelessWidget {
       if (!hasCategory) 'a category',
     ].join(' and ');
 
-    return Center(
+    return BifrostEmptyState(
       key: const Key('recordInstallment.nothingToRecordAgainst'),
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.credit_card_outlined, size: 40),
-            const SizedBox(height: 16),
-            Text(
-              'Set up $missing first',
-              style: Theme.of(context).textTheme.titleMedium,
-              textAlign: TextAlign.center,
+      icon: Icons.credit_card_outlined,
+      title: 'Set up $missing first',
+      message:
+          'An installment plan is charged to a card and needs a category. '
+          'Create $missing, then come back.',
+      action: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!hasCard)
+            FilledButton(
+              key: const Key('recordInstallment.createCard'),
+              onPressed: () => context.go(Routes.creditCards),
+              child: const Text('Go to cards'),
             ),
-            const SizedBox(height: 8),
-            Text(
-              'An installment plan is charged to a card and needs a category. '
-              'Create $missing, then come back.',
-              textAlign: TextAlign.center,
+          if (!hasCategory) ...[
+            const SizedBox(height: BifrostSpace.s8),
+            FilledButton(
+              key: const Key('recordInstallment.createCategory'),
+              onPressed: () => context.go(Routes.categories),
+              child: const Text('Go to categories'),
             ),
-            const SizedBox(height: 24),
-            if (!hasCard)
-              FilledButton(
-                key: const Key('recordInstallment.createCard'),
-                onPressed: () => context.go(Routes.creditCards),
-                child: const Text('Go to cards'),
-              ),
-            if (!hasCategory) ...[
-              const SizedBox(height: 8),
-              FilledButton(
-                key: const Key('recordInstallment.createCategory'),
-                onPressed: () => context.go(Routes.categories),
-                child: const Text('Go to categories'),
-              ),
-            ],
           ],
-        ),
+        ],
       ),
     );
   }
@@ -389,7 +394,10 @@ class _GeneratedPlan extends ConsumerWidget {
 
     return ListView(
       key: const Key('recordInstallment.plan'),
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.symmetric(
+        horizontal: context.bifrostPageInset,
+        vertical: BifrostSpace.s16,
+      ),
       children: [
         Text('Total purchase', style: theme.textTheme.labelMedium),
         const SizedBox(height: 4),
