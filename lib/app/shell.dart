@@ -29,7 +29,11 @@ class NotFoundScreen extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('No screen at $location', style: theme.textTheme.titleMedium),
+            Text(
+              'No screen at $location',
+              style: theme.textTheme.titleMedium,
+              textAlign: TextAlign.center,
+            ),
             const SizedBox(height: 8),
             Text(
               'The address may be out of date.',

@@ -260,4 +260,46 @@ void main() {
       );
     });
   });
+
+  testWidgets('Given a phone-wide window '
+      'When the not-found screen wraps its heading '
+      'Then each line of the heading is centred, as the rest of its column '
+      'is', (tester) async {
+    _useWindow(tester, const Size(360, 760));
+    await pumpApp(
+      tester,
+      session: const SignedIn(
+        role: Role.accountOwner,
+        mode: AppMode.connected,
+        subjectReference: 'owner',
+      ),
+      at: '/reports/2026/annual-summary',
+      wholeApp: true,
+    );
+
+    final heading = tester.renderObject<RenderParagraph>(
+      find.textContaining('No screen at'),
+    );
+    final text = heading.text.toPlainText();
+    final lines = <double, Rect>{};
+    for (final box in heading.getBoxesForSelection(
+      TextSelection(baseOffset: 0, extentOffset: text.length),
+    )) {
+      final rect = box.toRect();
+      lines.update(
+        rect.top,
+        (line) => line.expandToInclude(rect),
+        ifAbsent: () => rect,
+      );
+    }
+
+    expect(lines.length, greaterThan(1), reason: 'the heading wraps');
+    for (final line in lines.values) {
+      expect(
+        line.left,
+        moreOrLessEquals(heading.size.width - line.right, epsilon: 1),
+        reason: '$line in a heading ${heading.size.width} wide',
+      );
+    }
+  });
 }
