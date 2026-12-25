@@ -164,9 +164,18 @@ class _InvestmentRecordSheetState extends ConsumerState<InvestmentRecordSheet> {
       ref.watch(preferencesProvider).locale,
     );
 
+    // On the sheet's own inset, under the drag handle the theme gives it;
+    // clear of the system's bottom inset, and scrolled when taller than the
+    // window.
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(
+          BifrostSpace.s24,
+          0,
+          BifrostSpace.s24,
+          BifrostSpace.s24,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -175,23 +184,21 @@ class _InvestmentRecordSheetState extends ConsumerState<InvestmentRecordSheet> {
               _isMovement ? 'Record a movement' : 'Record a valuation',
               style: theme.textTheme.titleLarge,
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: BifrostSpace.s4),
             Text(
               _isMovement
                   ? 'Money going into or out of ${widget.investment.instrument}.'
                   : 'What ${widget.investment.instrument} was worth on a day.',
               style: theme.textTheme.bodySmall,
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: BifrostSpace.s20),
 
             if (_isMovement) ...[
               DropdownButtonFormField<MovementType>(
                 key: const Key('investmentRecord.type'),
+                isExpanded: true,
                 initialValue: _type,
-                decoration: const InputDecoration(
-                  labelText: 'Kind',
-                  border: OutlineInputBorder(),
-                ),
+                decoration: const InputDecoration(labelText: 'Kind'),
                 items: [
                   for (final type in MovementType.values)
                     DropdownMenuItem(value: type, child: Text(type.label)),
@@ -202,7 +209,7 @@ class _InvestmentRecordSheetState extends ConsumerState<InvestmentRecordSheet> {
                         () => _type = value ?? MovementType.contribution,
                       ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
             ],
 
             TextField(
@@ -219,10 +226,9 @@ class _InvestmentRecordSheetState extends ConsumerState<InvestmentRecordSheet> {
                 // a movement in another currency is AF-05, and offering a
                 // picker here would imply this client could convert it.
                 suffixText: widget.investment.currencyCode,
-                border: const OutlineInputBorder(),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
 
             OutlinedButton.icon(
               key: const Key('investmentRecord.date'),
@@ -232,19 +238,20 @@ class _InvestmentRecordSheetState extends ConsumerState<InvestmentRecordSheet> {
             ),
 
             if (_isMovement) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               accounts.when(
                 loading: () => const LinearProgressIndicator(),
                 error: (error, _) => Text('$error'),
                 data: (list) => DropdownButtonFormField<String>(
                   key: const Key('investmentRecord.account'),
+                  isExpanded: true,
                   initialValue: _accountId,
                   decoration: const InputDecoration(
                     labelText: 'From account (optional)',
-                    border: OutlineInputBorder(),
                     helperText:
                         'Links this movement to where the money came '
                         'from or went.',
+                    helperMaxLines: 2,
                   ),
                   items: [
                     for (final account in list)
@@ -263,7 +270,7 @@ class _InvestmentRecordSheetState extends ConsumerState<InvestmentRecordSheet> {
             ],
 
             if (_error case final message?) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: BifrostSpace.s16),
               // The error's icon in its colour, the words in the text colour.
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -284,7 +291,7 @@ class _InvestmentRecordSheetState extends ConsumerState<InvestmentRecordSheet> {
               ),
             ],
 
-            const SizedBox(height: 20),
+            const SizedBox(height: BifrostSpace.s20),
             FilledButton(
               key: const Key('investmentRecord.submit'),
               onPressed: _busy ? null : _submit,

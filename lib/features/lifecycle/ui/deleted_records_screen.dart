@@ -23,6 +23,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/format/supported_locales.dart';
 import '../../../core/result/result.dart';
+import '../../../shared/widgets/dialogs.dart';
 import '../../../shared/widgets/money_text.dart';
 import '../../preferences/state/preferences_controller.dart';
 import '../data/deleted_record_repository.dart';
@@ -121,11 +122,12 @@ class _RecordTileState extends ConsumerState<_RecordTile> {
   Future<void> _purge() async {
     final record = widget.record;
 
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialogRoute<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      size: BifrostDialogSize.confirmation,
+      builder: (context) => BifrostDialogLayout(
         key: const Key('deleted.purge.confirm'),
-        title: const Text('Remove permanently?'),
+        title: 'Remove permanently?',
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,

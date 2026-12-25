@@ -5,6 +5,7 @@ import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../shared/widgets/dialogs.dart';
 import '../data/category_repository.dart';
 import '../state/category_providers.dart';
 
@@ -13,7 +14,7 @@ Future<void> showCategoryEditor(
   BuildContext context,
   WidgetRef ref, {
   Category? editing,
-}) => showDialog<void>(
+}) => showAppDialogRoute<void>(
   context: context,
   builder: (context) => _CategoryEditor(editing: editing),
 );
@@ -58,12 +59,10 @@ class _CategoryEditorState extends ConsumerState<_CategoryEditor> {
     // were submitted anyway, the API's refusal would still be shown below.
     final candidates = tree?.validParentsFor(widget.editing) ?? const [];
 
-    return AlertDialog(
-      title: Text(
-        widget.editing == null
-            ? 'New category'
-            : 'Edit ${widget.editing!.name}',
-      ),
+    return BifrostDialogLayout(
+      title: widget.editing == null
+          ? 'New category'
+          : 'Edit ${widget.editing!.name}',
       content: Form(
         key: _formKey,
         child: Column(
@@ -80,8 +79,9 @@ class _CategoryEditorState extends ConsumerState<_CategoryEditor> {
                   : null,
               onFieldSubmitted: (_) => _submit(),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: BifrostSpace.s16),
             DropdownButtonFormField<String?>(
+              isExpanded: true,
               initialValue: _parentId,
               decoration: const InputDecoration(labelText: 'Parent'),
               items: [
@@ -97,7 +97,7 @@ class _CategoryEditorState extends ConsumerState<_CategoryEditor> {
               onChanged: (value) => setState(() => _parentId = value),
             ),
             if (_refusal case final String refusal) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: BifrostSpace.s16),
               // The error's icon in its colour, the words in the text colour.
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,

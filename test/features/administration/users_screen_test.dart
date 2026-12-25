@@ -394,6 +394,49 @@ void main() {
       );
     });
 
+    testWidgets('Given a refused grant '
+        'When its reason is shown '
+        'Then it is an error line: the icon in the error colour, the words '
+        'in another', (tester) async {
+      final repository = await _pump(tester);
+      repository.grantResult = const Failure<void>(
+        message: 'The user has a live paid subscription.',
+        kind: FailureKind.conflict,
+        code: 'paid-subscription-live',
+      );
+
+      await _tap(tester, 'billing.users.u3.grant');
+      await _tap(tester, 'billing.users.grant.confirm');
+
+      expectErrorLine(
+        tester,
+        find.byKey(const Key('billing.users.grant.error')),
+      );
+    });
+
+    testWidgets('Given a refused removal '
+        'When its reason is shown '
+        'Then it is an error line: the icon in the error colour, the words '
+        'in another', (tester) async {
+      final repository = await _pump(tester);
+      repository.removeResult = const Failure<DateTime?>(
+        message: 'The grant has already ended.',
+        kind: FailureKind.conflict,
+      );
+
+      await _tap(tester, 'billing.users.u2.remove');
+      await _tap(tester, 'billing.users.remove.confirm');
+
+      expect(
+        _text(tester, 'billing.users.remove.error'),
+        'The grant has already ended.',
+      );
+      expectErrorLine(
+        tester,
+        find.byKey(const Key('billing.users.remove.error')),
+      );
+    });
+
     testWidgets('Given a wide window '
         'When the users are listed '
         "Then each row's name starts on the page's keyline, as the title "

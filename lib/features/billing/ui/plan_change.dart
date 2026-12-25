@@ -2,11 +2,13 @@
 /// Plans alike: one confirmation, one call, one way of saying what it did.
 library;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/format/supported_locales.dart';
+import '../../../shared/widgets/dialogs.dart';
 import '../../preferences/state/preferences_controller.dart';
 import '../data/billing_repository.dart';
 import '../domain/plans.dart';
@@ -66,22 +68,23 @@ Future<bool?> _confirm(
       : 'The change applies at the end of the period you have paid, on '
             '${date(end)}.';
 
-  return showDialog<bool>(
+  return showAppDialogRoute<bool>(
     context: context,
-    builder: (context) => AlertDialog(
-      title: Text('Change to ${plan.label}?'),
+    size: BifrostDialogSize.confirmation,
+    builder: (context) => BifrostDialogLayout(
+      title: 'Change to ${plan.label}?',
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(when, key: const Key('billing.change.when')),
-          const SizedBox(height: 8),
+          const SizedBox(height: BifrostSpace.s8),
           Text(
             'New price: ${period == BillingPeriod.yearly ? 'Yearly' : 'Monthly'}, $price.',
             key: const Key('billing.change.price'),
           ),
           if (plan == PlanId.sync && current.plan != PlanId.sync) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: BifrostSpace.s8),
             const Text(
               'Your bank connections are removed when the change applies. '
               'What they imported stays.',

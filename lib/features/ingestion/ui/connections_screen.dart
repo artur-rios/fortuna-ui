@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/format/supported_locales.dart';
+import '../../../shared/widgets/dialogs.dart';
 import '../../billing/state/billing_refusals.dart';
 import '../../billing/ui/refusal_action.dart';
 import '../../preferences/state/preferences_controller.dart';
@@ -228,10 +229,11 @@ class _ConnectionCard extends ConsumerWidget {
   }
 
   Future<void> _reauthenticate(BuildContext context, WidgetRef ref) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialogRoute<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Reauthenticate this connection?'),
+      size: BifrostDialogSize.confirmation,
+      builder: (context) => BifrostDialogLayout(
+        title: 'Reauthenticate this connection?',
         content: const Text(
           'You will be asked to sign in with the institution again. Fortuna '
           'never sees those credentials — they stay with the provider.',
@@ -269,10 +271,11 @@ class _ConnectionCard extends ConsumerWidget {
   }
 
   Future<void> _revoke(BuildContext context, WidgetRef ref) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialogRoute<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Revoke this connection?'),
+      size: BifrostDialogSize.confirmation,
+      builder: (context) => BifrostDialogLayout(
+        title: 'Revoke this connection?',
         content: const Text(
           'It will stop synchronizing, and Fortuna will no longer reach the '
           'institution.\n\n'

@@ -20,6 +20,7 @@ import '../../../core/format/supported_locales.dart';
 import '../../../core/network/offline_capabilities.dart';
 import '../../../core/result/result.dart';
 import '../../../core/time/clock.dart';
+import '../../../shared/widgets/dialogs.dart';
 import '../../../shared/widgets/money_text.dart';
 import '../../../shared/widgets/offline_unavailable.dart';
 import '../../preferences/state/preferences_controller.dart';
@@ -249,10 +250,11 @@ class _Actions extends ConsumerWidget {
   Future<void> _confirmClose(BuildContext context, WidgetRef ref) async {
     final messenger = ScaffoldMessenger.of(context);
 
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialogRoute<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Close this statement?'),
+      size: BifrostDialogSize.confirmation,
+      builder: (context) => BifrostDialogLayout(
+        title: 'Close this statement?',
         content: const Text(
           'Closing fixes what this statement contains. Charges that arrive '
           'afterwards go to the next cycle, and this cannot be undone.',
@@ -327,15 +329,24 @@ class _SettlementSheetState extends ConsumerState<_SettlementSheet> {
       ref.watch(preferencesProvider).locale,
     );
 
+    // On the sheet's own inset, under the drag handle the theme gives it;
+    // clear of the system's bottom inset, and scrolled when taller than the
+    // window.
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(
+          BifrostSpace.s24,
+          0,
+          BifrostSpace.s24,
+          BifrostSpace.s24,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text('Settle this statement', style: theme.textTheme.titleLarge),
-            const SizedBox(height: 8),
+            const SizedBox(height: BifrostSpace.s8),
 
             // Step 5. Said in words, because the distinction is the point:
             // this money moves between the user's own things, and counting it
@@ -344,7 +355,7 @@ class _SettlementSheetState extends ConsumerState<_SettlementSheet> {
               key: const Key('statement.settle.transferNotice'),
               children: [
                 const Icon(Icons.swap_horiz, size: 18),
-                const SizedBox(width: 8),
+                const SizedBox(width: BifrostSpace.s8),
                 Expanded(
                   child: Text(
                     'Recorded as a transfer between your accounts, not as an '
@@ -355,7 +366,7 @@ class _SettlementSheetState extends ConsumerState<_SettlementSheet> {
                 ),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: BifrostSpace.s16),
 
             Row(
               children: [
@@ -368,18 +379,16 @@ class _SettlementSheetState extends ConsumerState<_SettlementSheet> {
                 ),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: BifrostSpace.s16),
 
             accounts.when(
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (error, _) => Text('$error'),
               data: (list) => DropdownButtonFormField<String>(
                 key: const Key('statement.settle.account'),
+                isExpanded: true,
                 initialValue: _accountId,
-                decoration: const InputDecoration(
-                  labelText: 'Pay from',
-                  border: OutlineInputBorder(),
-                ),
+                decoration: const InputDecoration(labelText: 'Pay from'),
                 items: [
                   for (final account in list)
                     DropdownMenuItem(
@@ -390,7 +399,7 @@ class _SettlementSheetState extends ConsumerState<_SettlementSheet> {
                 onChanged: (value) => setState(() => _accountId = value),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
 
             OutlinedButton.icon(
               key: const Key('statement.settle.date'),
@@ -402,7 +411,7 @@ class _SettlementSheetState extends ConsumerState<_SettlementSheet> {
             ),
 
             if (_reason case final reason?) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: BifrostSpace.s16),
               // AF-03 arrives here: a different currency is the API's refusal
               // to state, and nothing is converted on the way to showing it.
               // The error's icon in its colour, the words in the text colour.
@@ -425,7 +434,7 @@ class _SettlementSheetState extends ConsumerState<_SettlementSheet> {
               ),
             ],
 
-            const SizedBox(height: 20),
+            const SizedBox(height: BifrostSpace.s20),
             FilledButton(
               key: const Key('statement.settle.confirm'),
               onPressed: (_accountId == null || _submitting) ? null : _settle,

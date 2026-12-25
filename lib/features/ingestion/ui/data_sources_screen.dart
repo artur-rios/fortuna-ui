@@ -17,6 +17,7 @@ import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../shared/widgets/dialogs.dart';
 import '../../billing/ui/refusal_action.dart';
 import '../../privacy/data/consent_repository.dart';
 import '../../privacy/state/consent_controller.dart';
@@ -180,7 +181,7 @@ class _SourceTile extends ConsumerWidget {
 
     if (!context.mounted) return;
 
-    await showDialog<void>(
+    await showAppDialogRoute<void>(
       context: context,
       builder: (context) => _ConnectDialog(source: source),
     );
@@ -200,8 +201,9 @@ Future<bool?> showDisclosure(
   BuildContext context,
   WidgetRef ref, {
   required Consent? consent,
-}) => showDialog<bool>(
+}) => showAppDialogRoute<bool>(
   context: context,
+  size: BifrostDialogSize.confirmation,
   builder: (context) => _DisclosureDialog(consent: consent),
 );
 
@@ -263,11 +265,9 @@ class _DisclosureDialogState extends ConsumerState<_DisclosureDialog> {
     final consent = widget.consent;
     final isOutdated = consent?.isOutdated ?? false;
 
-    return AlertDialog(
+    return BifrostDialogLayout(
       key: const Key('sources.disclosure'),
-      title: Text(
-        isOutdated ? 'The disclosure has changed' : 'Before connecting',
-      ),
+      title: isOutdated ? 'The disclosure has changed' : 'Before connecting',
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -277,7 +277,7 @@ class _DisclosureDialogState extends ConsumerState<_DisclosureDialog> {
             // indistinguishable from being asked twice by mistake.
             if (isOutdated)
               Padding(
-                padding: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.only(bottom: BifrostSpace.s12),
                 child: Text(
                   'You agreed to an earlier version of this. It has changed, '
                   'so the decision is being asked again.',
@@ -290,7 +290,7 @@ class _DisclosureDialogState extends ConsumerState<_DisclosureDialog> {
               'Connecting an institution shares your financial data with an '
               'external service so it can be read on your behalf.',
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
             const Text('• What is shared: your account and transaction data.'),
             const Text(
               '• Who with: the aggregation service this instance is '
@@ -301,12 +301,12 @@ class _DisclosureDialogState extends ConsumerState<_DisclosureDialog> {
               '• Why: so movements can be imported without being entered by '
               'hand.',
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
             const Text('You can withdraw this at any time from Privacy.'),
 
             if (consent?.currentVersion case final version?
                 when version.isNotEmpty) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               Text(
                 'Version $version',
                 key: const Key('sources.disclosure.version'),
@@ -315,7 +315,7 @@ class _DisclosureDialogState extends ConsumerState<_DisclosureDialog> {
             ],
 
             if (_error case final message?) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: BifrostSpace.s16),
               // The error's icon in its colour, the words in the text colour.
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -416,11 +416,9 @@ class _ConnectDialogState extends ConsumerState<_ConnectDialog> {
           ? outcome.connection
           : (outcome! as AlreadyConnected).existing;
 
-      return AlertDialog(
+      return BifrostDialogLayout(
         key: const Key('sources.connected'),
-        title: Text(
-          outcome is AlreadyConnected ? 'Already connected' : 'Connected',
-        ),
+        title: outcome is AlreadyConnected ? 'Already connected' : 'Connected',
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -431,12 +429,12 @@ class _ConnectDialogState extends ConsumerState<_ConnectDialog> {
                 'created — here is the existing one.',
                 key: Key('sources.alreadyConnected'),
               ),
-            const SizedBox(height: 8),
+            const SizedBox(height: BifrostSpace.s8),
             Text(
               connection.externalReference ?? 'Connected',
               style: theme.textTheme.titleSmall,
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: BifrostSpace.s4),
             Text(
               'State: ${connection.state.name}',
               key: const Key('sources.connected.state'),
@@ -454,8 +452,8 @@ class _ConnectDialogState extends ConsumerState<_ConnectDialog> {
       );
     }
 
-    return AlertDialog(
-      title: Text('Connect ${widget.source.displayName}'),
+    return BifrostDialogLayout(
+      title: 'Connect ${widget.source.displayName}',
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -471,12 +469,11 @@ class _ConnectDialogState extends ConsumerState<_ConnectDialog> {
                 helperText: widget.source.requiredInputs.isEmpty
                     ? 'As the instance identifies it.'
                     : 'Required: ${widget.source.requiredInputs.join(', ')}',
-                border: const OutlineInputBorder(),
               ),
             ),
 
             if (outcome case final ConsentMissing missing) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: BifrostSpace.s16),
               // AF-03: the API named a consent, so the disclosure is offered
               // rather than a bare error the user cannot act on.
               // The error's icon in its colour, the words in the text colour.
@@ -497,7 +494,7 @@ class _ConnectDialogState extends ConsumerState<_ConnectDialog> {
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: BifrostSpace.s8),
               OutlinedButton(
                 key: const Key('sources.consentMissing.review'),
                 onPressed: () async {
@@ -518,7 +515,7 @@ class _ConnectDialogState extends ConsumerState<_ConnectDialog> {
             ],
 
             if (outcome case final ConnectFailed failed) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: BifrostSpace.s16),
               // The error's icon in its colour, the words in the text colour.
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -544,7 +541,7 @@ class _ConnectDialogState extends ConsumerState<_ConnectDialog> {
                   beforeSeePlans: () => Navigator.of(context).pop(),
                 ),
               if (failed.isRetryable) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: BifrostSpace.s8),
                 OutlinedButton(
                   key: const Key('sources.connectFailed.retry'),
                   onPressed: _busy ? null : () => unawaited(_connect()),

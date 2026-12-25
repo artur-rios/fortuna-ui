@@ -16,6 +16,7 @@ import '../../../core/format/supported_locales.dart';
 import '../../../core/result/result.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
+import '../../../shared/widgets/dialogs.dart';
 import '../../preferences/state/preferences_controller.dart';
 import '../data/billing_repository.dart';
 import '../domain/plans.dart';
@@ -369,10 +370,11 @@ class _Subscription extends ConsumerWidget {
     final endText = end == null
         ? 'the end of the period you have paid'
         : DateFormat.yMMMd(tag).format(end.toLocal());
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialogRoute<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Cancel your subscription?'),
+      size: BifrostDialogSize.confirmation,
+      builder: (context) => BifrostDialogLayout(
+        title: 'Cancel your subscription?',
         content: Text(
           'Your plan holds until $endText, the end of the period you have '
           'paid. The server then stops serving your data and deletes it 30 '

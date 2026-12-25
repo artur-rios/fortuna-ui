@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/web/storage_safety.dart';
+import '../../../shared/widgets/dialogs.dart';
 import '../../../shared/widgets/entry_page.dart';
 import '../../data_safety/ui/web_risk_statement.dart';
 import '../state/local_sign_in_controller.dart';
@@ -72,30 +73,29 @@ class _LocalSignInScreenState extends ConsumerState<LocalSignInScreen> {
     final where = ref.read(isWebProvider)
         ? 'in this browser'
         : 'on this device';
-    final recover = await showDialog<bool>(
+    final recover = await showAppDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('There is no password reset here'),
-        content: Text(
-          'Resetting a password means proving who you are through some other '
-          'channel — an email, usually. This account exists only $where '
-          'and there is no such channel, so there is nothing to reset '
-          'through.\n\n'
-          'Your recovery codes are that proof instead.',
-        ),
-        actions: [
-          TextButton(
-            key: const Key('localSignIn.resetClose'),
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Close'),
-          ),
-          FilledButton(
-            key: const Key('localSignIn.resetRecover'),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Use a recovery code'),
-          ),
-        ],
+      size: BifrostDialogSize.confirmation,
+      title: 'There is no password reset here',
+      content: (context) => Text(
+        'Resetting a password means proving who you are through some other '
+        'channel — an email, usually. This account exists only $where '
+        'and there is no such channel, so there is nothing to reset '
+        'through.\n\n'
+        'Your recovery codes are that proof instead.',
       ),
+      actions: (context) => [
+        TextButton(
+          key: const Key('localSignIn.resetClose'),
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Close'),
+        ),
+        FilledButton(
+          key: const Key('localSignIn.resetRecover'),
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Use a recovery code'),
+        ),
+      ],
     );
 
     if (recover ?? false) widget.onRecover?.call();

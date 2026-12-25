@@ -122,6 +122,46 @@ const List<_Route> _routes = <_Route>[
   _Route('/admin/users', keyline: ['billing.users.u1'], session: administrator),
 ];
 
+/// A dialog a screen opens: where, what opens it (a widget's key after `#`,
+/// else a tooltip), and what holds it on a phone.
+class _DialogAct {
+  const _DialogAct(
+    this.at,
+    this.opener,
+    this.container, {
+    this.session = owner,
+  });
+
+  final String at;
+  final String opener;
+  final Type container;
+  final SessionState session;
+}
+
+const List<_DialogAct> _dialogActs = <_DialogAct>[
+  _DialogAct('/categories', 'Edit Groceries', Dialog),
+  _DialogAct('/categories', 'Delete Housing', BottomSheet),
+  _DialogAct('/accounts', '#accounts.add', Dialog),
+  _DialogAct('/credit-cards', '#cards.add', Dialog),
+  _DialogAct('/investments', '#investments.add', Dialog),
+  _DialogAct('/goals', '#goals.add', Dialog),
+  _DialogAct('/budgets', '#budgets.add', Dialog),
+  _DialogAct('/recurring', '#recurring.add', BottomSheet),
+  _DialogAct('/transactions/t1', '#transaction.edit', Dialog),
+  _DialogAct(
+    '/credit-cards/c1/statements/s1',
+    '#statement.settle',
+    BottomSheet,
+  ),
+  _DialogAct('/investments/i1', '#investment.recordMovement', BottomSheet),
+  _DialogAct(
+    '/admin/users',
+    '#billing.users.u1.grant',
+    BottomSheet,
+    session: administrator,
+  ),
+];
+
 const Key _chartBars = Key('chart.bars');
 
 const List<Size> _windows = <Size>[Size(360, 760), Size(1440, 900)];
@@ -370,6 +410,59 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       container.dispose();
     });
+  }
+
+  // The dialogs on a phone: a form full screen, a confirmation (and a short
+  // pick with no keyboard) a bottom sheet, and the sheets the screens open
+  // themselves. None overflows or cuts its text, its full-screen title
+  // included, and each of its buttons is 48 high.
+  for (final act in _dialogActs) {
+    for (final brightness in Brightness.values) {
+      testWidgets('Given ${act.at} in the ${brightness.name} theme in a 360 '
+          'by 760 window '
+          'When ${act.opener} is opened '
+          'Then its ${act.container} draws without an exception or a cut '
+          'text, and its buttons are 48 high', (tester) async {
+        tester.platformDispatcher.platformBrightnessTestValue = brightness;
+        addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+        unansweredCalls.clear();
+        final fixtures = fixtureContainer(repositories: fixtureRepositories());
+        await pumpFixtureApp(
+          tester,
+          fixtures,
+          at: act.at,
+          session: act.session,
+          size: _windows.first,
+        );
+
+        final opener = act.opener.startsWith('#')
+            ? find.byKey(Key(act.opener.substring(1)))
+            : find.byTooltip(act.opener);
+        await tester.ensureVisible(opener.first);
+        await tester.pumpAndSettle();
+        await tester.tap(opener.first);
+        await tester.pumpAndSettle();
+
+        final thrown = tester.takeException();
+        expect(thrown, isNull, reason: '$thrown');
+        expect(unansweredCalls, isEmpty);
+        final dialog = find.byType(act.container);
+        expect(dialog, findsOneWidget);
+        expect(_cut(tester), isEmpty, reason: 'texts cut short');
+        final buttons = find.descendant(of: dialog, matching: _buttons);
+        expect(buttons, findsWidgets);
+        for (final element in buttons.evaluate()) {
+          expect(
+            tester.getSize(find.byElementPredicate((e) => e == element)).height,
+            greaterThanOrEqualTo(BifrostSizes.controlTouch),
+            reason: '${_describe(element)} is too short',
+          );
+        }
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        fixtures.dispose();
+      });
+    }
   }
 
   for (final route in _routes) {

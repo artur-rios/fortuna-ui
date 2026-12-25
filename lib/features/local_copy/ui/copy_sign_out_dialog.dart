@@ -206,7 +206,9 @@ class _HeldSignInNoticeState extends ConsumerState<HeldSignInNotice> {
                         child: Material(
                           key: const Key('localCopy.heldSignIn'),
                           color: dialogs.backgroundColor,
-                          elevation: dialogs.elevation ?? 6,
+                          // The theme's lift; Material needs a number,
+                          // and with no dialog theme there is none.
+                          elevation: dialogs.elevation ?? 0,
                           shape: dialogs.shape,
                           clipBehavior: Clip.antiAlias,
                           child: Padding(
@@ -282,7 +284,7 @@ class _Question extends StatelessWidget {
       children: [
         if (heldSignIn) ...[
           const Text(signInHeldByCopy),
-          const SizedBox(height: 12),
+          const SizedBox(height: BifrostSpace.s12),
         ],
         ...switch (current) {
           CopySignOutAsk(
@@ -300,7 +302,7 @@ class _Question extends StatelessWidget {
                     key: const Key('localCopy.signOut.reason'),
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: BifrostSpace.s12),
               ],
               if (unsent > 0)
                 Text(
@@ -311,7 +313,7 @@ class _Question extends StatelessWidget {
                   !tokenHeld &&
                   !canSend &&
                   reason != sendingNeedsConnection) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: BifrostSpace.s12),
                 const Text(
                   sendingNeedsConnection,
                   key: Key('localCopy.signOut.sendNeedsConnection'),
@@ -323,7 +325,7 @@ class _Question extends StatelessWidget {
           ],
           CopySignOutFailed(:final reason) => [
             const Text(notSignedOutText),
-            const SizedBox(height: 8),
+            const SizedBox(height: BifrostSpace.s8),
             Semantics(
               liveRegion: true,
               child: Text(reason, key: const Key('localCopy.signOut.failure')),
@@ -331,17 +333,17 @@ class _Question extends StatelessWidget {
           ],
           CopySignOutKeyLost() => const [
             Text(copyKeyLostText, key: Key('localCopy.signOut.keyLost')),
-            SizedBox(height: 12),
+            SizedBox(height: BifrostSpace.s12),
             Text(discardLostCopyWarning),
           ],
           CopySignOutWorking() || CopySignOutIdle() => [
             const Row(
               children: [
                 SizedBox.square(
-                  dimension: 24,
+                  dimension: BifrostSpace.s24,
                   child: CircularProgressIndicator(),
                 ),
-                SizedBox(width: 16),
+                SizedBox(width: BifrostSpace.s16),
                 Expanded(
                   child: Text(
                     signingOutText,

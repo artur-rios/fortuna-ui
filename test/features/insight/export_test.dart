@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
@@ -707,6 +708,24 @@ void main() {
       expect(find.byKey(const Key('export.produce')), findsNothing);
       expect(find.textContaining('nothing in this view'), findsOneWidget);
       expect(exports.requests, isEmpty);
+    });
+
+    testWidgets('Given a view with no data '
+        'When export is opened '
+        "Then the reason is Bifrost's empty state, its close the action", (
+      tester,
+    ) async {
+      await pumpSheet(tester, exports: FakeExports(), hasData: false);
+
+      final state = find.byKey(const Key('export.nothingToExport'));
+      expect(tester.widget(state), isA<BifrostEmptyState>());
+      expect(
+        find.descendant(
+          of: state,
+          matching: find.byKey(const Key('export.close')),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('Given an unfiltered view '

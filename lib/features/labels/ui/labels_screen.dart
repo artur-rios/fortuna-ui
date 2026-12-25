@@ -11,6 +11,7 @@ import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../shared/widgets/dialogs.dart';
 import '../../session/ui/sign_out_action.dart';
 import '../data/label_repository.dart';
 import '../state/label_providers.dart';
@@ -128,10 +129,11 @@ class _LabelTile extends ConsumerWidget {
   );
 
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialogRoute<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Delete ${label.name}?'),
+      size: BifrostDialogSize.confirmation,
+      builder: (context) => BifrostDialogLayout(
+        title: 'Delete ${label.name}?',
         content: const Text('It can be restored afterwards.'),
         actions: [
           TextButton(
@@ -194,7 +196,7 @@ Future<void> showLabelEditor(
   WidgetRef ref, {
   required LabelKind kind,
   Label? editing,
-}) => showDialog<void>(
+}) => showAppDialogRoute<void>(
   context: context,
   builder: (context) => _LabelEditor(kind: kind, editing: editing),
 );
@@ -225,12 +227,10 @@ class _LabelEditorState extends ConsumerState<_LabelEditor> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(
-      widget.editing == null
-          ? 'New ${widget.kind.singular}'
-          : 'Rename ${widget.editing!.name}',
-    ),
+  Widget build(BuildContext context) => BifrostDialogLayout(
+    title: widget.editing == null
+        ? 'New ${widget.kind.singular}'
+        : 'Rename ${widget.editing!.name}',
     content: Form(
       key: _formKey,
       child: Column(

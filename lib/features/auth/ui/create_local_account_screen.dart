@@ -18,6 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/web/storage_safety.dart';
+import '../../../shared/widgets/dialogs.dart';
 import '../../../shared/widgets/entry_page.dart';
 import '../../data_safety/ui/web_risk_statement.dart';
 import '../data/local_account_repository.dart';
@@ -69,27 +70,26 @@ class _CreateLocalAccountScreenState
 
   /// `AF-04`. Returns whether leaving is allowed.
   Future<bool> _confirmLeaving() async {
-    final leave = await showDialog<bool>(
+    final leave = await showAppDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Leave without keeping your codes?'),
-        content: const Text(
-          'Your recovery codes will not be shown again. Without them, a '
-          'forgotten secret means losing this account and everything in it.',
-        ),
-        actions: [
-          TextButton(
-            key: const Key('localAccount.stay'),
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Go back'),
-          ),
-          TextButton(
-            key: const Key('localAccount.leaveAnyway'),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Leave anyway'),
-          ),
-        ],
+      size: BifrostDialogSize.confirmation,
+      title: 'Leave without keeping your codes?',
+      content: (context) => const Text(
+        'Your recovery codes will not be shown again. Without them, a '
+        'forgotten secret means losing this account and everything in it.',
       ),
+      actions: (context) => [
+        TextButton(
+          key: const Key('localAccount.stay'),
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Go back'),
+        ),
+        TextButton(
+          key: const Key('localAccount.leaveAnyway'),
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Leave anyway'),
+        ),
+      ],
     );
 
     return leave ?? false;

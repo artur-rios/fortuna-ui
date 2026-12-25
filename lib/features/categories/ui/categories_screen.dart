@@ -5,6 +5,7 @@ import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../shared/widgets/dialogs.dart';
 import '../../session/ui/sign_out_action.dart';
 import '../data/category_repository.dart';
 import '../state/category_providers.dart';
@@ -124,10 +125,11 @@ class _CategoryNode extends ConsumerWidget {
   }
 
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialogRoute<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Delete ${category.name}?'),
+      size: BifrostDialogSize.confirmation,
+      builder: (context) => BifrostDialogLayout(
+        title: 'Delete ${category.name}?',
         content: Text(
           category.children.isEmpty
               ? 'It can be restored afterwards.'

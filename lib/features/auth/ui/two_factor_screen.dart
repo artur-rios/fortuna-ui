@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../../../shared/widgets/dialogs.dart';
 import '../data/two_factor_repository.dart';
 import '../state/two_factor_controller.dart';
 
@@ -54,27 +55,26 @@ class _TwoFactorScreenState extends ConsumerState<TwoFactorScreen> {
         if (didPop || !mounted) return;
 
         final navigator = Navigator.of(context);
-        final leave = await showDialog<bool>(
+        final leave = await showAppDialog<bool>(
           context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('Leave without keeping your codes?'),
-            content: const Text(
-              'These recovery codes will not be shown again. Without them, '
-              'losing your second factor means losing access to the account.',
-            ),
-            actions: [
-              TextButton(
-                key: const Key('twoFactor.stay'),
-                onPressed: () => Navigator.of(context).pop(false),
-                child: const Text('Go back'),
-              ),
-              TextButton(
-                key: const Key('twoFactor.leaveAnyway'),
-                onPressed: () => Navigator.of(context).pop(true),
-                child: const Text('Leave anyway'),
-              ),
-            ],
+          size: BifrostDialogSize.confirmation,
+          title: 'Leave without keeping your codes?',
+          content: (context) => const Text(
+            'These recovery codes will not be shown again. Without them, '
+            'losing your second factor means losing access to the account.',
           ),
+          actions: (context) => [
+            TextButton(
+              key: const Key('twoFactor.stay'),
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Go back'),
+            ),
+            TextButton(
+              key: const Key('twoFactor.leaveAnyway'),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Leave anyway'),
+            ),
+          ],
         );
 
         if (leave ?? false) navigator.pop();

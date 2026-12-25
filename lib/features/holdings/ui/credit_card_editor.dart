@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/format/money_parser.dart';
 import '../../../core/format/supported_locales.dart';
 import '../../../core/result/result.dart';
+import '../../../shared/widgets/dialogs.dart';
 import '../../preferences/state/currency_providers.dart';
 import '../../preferences/state/preferences_controller.dart';
 import '../data/credit_card_repository.dart';
@@ -19,7 +20,7 @@ Future<void> showCreditCardEditor(
   BuildContext context,
   WidgetRef ref, {
   CreditCard? card,
-}) => showDialog<void>(
+}) => showAppDialogRoute<void>(
   context: context,
   builder: (context) => CreditCardEditor(card: card),
 );
@@ -167,8 +168,8 @@ class _CreditCardEditorState extends ConsumerState<CreditCardEditor> {
   Widget build(BuildContext context) {
     final currencies = ref.watch(supportedCurrenciesProvider);
 
-    return AlertDialog(
-      title: Text(_isNew ? 'New card' : 'Edit card'),
+    return BifrostDialogLayout(
+      title: _isNew ? 'New card' : 'Edit card',
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -179,23 +180,17 @@ class _CreditCardEditorState extends ConsumerState<CreditCardEditor> {
               controller: _name,
               autofocus: true,
               enabled: !_busy,
-              decoration: const InputDecoration(
-                labelText: 'Name',
-                border: OutlineInputBorder(),
-              ),
+              decoration: const InputDecoration(labelText: 'Name'),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
             TextField(
               key: const Key('cardEditor.issuer'),
               controller: _issuer,
               enabled: !_busy,
-              decoration: const InputDecoration(
-                labelText: 'Issuer (optional)',
-                border: OutlineInputBorder(),
-              ),
+              decoration: const InputDecoration(labelText: 'Issuer (optional)'),
             ),
             if (_isNew) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               TextField(
                 key: const Key('cardEditor.digits'),
                 controller: _digits,
@@ -204,22 +199,19 @@ class _CreditCardEditorState extends ConsumerState<CreditCardEditor> {
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
                   labelText: 'Last four digits (optional)',
-                  border: OutlineInputBorder(),
                   counterText: '',
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               currencies.when(
                 loading: () => const LinearProgressIndicator(),
                 error: (error, _) =>
                     Text('The supported currencies could not be read: $error'),
                 data: (list) => DropdownButtonFormField<String>(
                   key: const Key('cardEditor.currency'),
+                  isExpanded: true,
                   initialValue: _currency,
-                  decoration: const InputDecoration(
-                    labelText: 'Currency',
-                    border: OutlineInputBorder(),
-                  ),
+                  decoration: const InputDecoration(labelText: 'Currency'),
                   items: [
                     for (final currency in list)
                       DropdownMenuItem(
@@ -233,7 +225,7 @@ class _CreditCardEditorState extends ConsumerState<CreditCardEditor> {
                 ),
               ),
             ],
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
             TextField(
               key: const Key('cardEditor.limit'),
               controller: _limit,
@@ -241,12 +233,9 @@ class _CreditCardEditorState extends ConsumerState<CreditCardEditor> {
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
-              decoration: const InputDecoration(
-                labelText: 'Credit limit',
-                border: OutlineInputBorder(),
-              ),
+              decoration: const InputDecoration(labelText: 'Credit limit'),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
             Row(
               children: [
                 Expanded(
@@ -255,30 +244,24 @@ class _CreditCardEditorState extends ConsumerState<CreditCardEditor> {
                     controller: _closingDay,
                     enabled: !_busy,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Closing day',
-                      border: OutlineInputBorder(),
-                    ),
+                    decoration: const InputDecoration(labelText: 'Closing day'),
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: BifrostSpace.s12),
                 Expanded(
                   child: TextField(
                     key: const Key('cardEditor.dueDay'),
                     controller: _dueDay,
                     enabled: !_busy,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Due day',
-                      border: OutlineInputBorder(),
-                    ),
+                    decoration: const InputDecoration(labelText: 'Due day'),
                   ),
                 ),
               ],
             ),
 
             if (_error case final message?) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: BifrostSpace.s16),
               // The error's icon in its colour, the words in the text colour.
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,

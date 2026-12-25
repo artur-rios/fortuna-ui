@@ -12,6 +12,7 @@ import '../../../core/format/money_parser.dart';
 import '../../../core/format/supported_locales.dart';
 import '../../../core/result/result.dart';
 import '../../../core/time/clock.dart';
+import '../../../shared/widgets/dialogs.dart';
 import '../../categories/data/category_repository.dart';
 import '../../categories/state/category_providers.dart';
 import '../../preferences/state/currency_providers.dart';
@@ -23,7 +24,7 @@ Future<void> showBudgetEditor(
   BuildContext context,
   WidgetRef ref, {
   Budget? budget,
-}) => showDialog<void>(
+}) => showAppDialogRoute<void>(
   context: context,
   builder: (context) => BudgetEditor(budget: budget),
 );
@@ -188,8 +189,8 @@ class _BudgetEditorState extends ConsumerState<BudgetEditor> {
       _seededCategories = true;
     }
 
-    return AlertDialog(
-      title: Text(_isNew ? 'New budget' : 'Edit budget'),
+    return BifrostDialogLayout(
+      title: _isNew ? 'New budget' : 'Edit budget',
       content: SizedBox(
         width: 420,
         child: SingleChildScrollView(
@@ -209,10 +210,9 @@ class _BudgetEditorState extends ConsumerState<BudgetEditor> {
                   labelText: 'Ceiling',
                   suffixText:
                       _currency ?? widget.budget?.amount.currencyCode ?? '',
-                  border: const OutlineInputBorder(),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
 
               if (_isNew)
                 currencies.when(
@@ -222,11 +222,9 @@ class _BudgetEditorState extends ConsumerState<BudgetEditor> {
                   ),
                   data: (list) => DropdownButtonFormField<String>(
                     key: const Key('budgetEditor.currency'),
+                    isExpanded: true,
                     initialValue: _currency,
-                    decoration: const InputDecoration(
-                      labelText: 'Currency',
-                      border: OutlineInputBorder(),
-                    ),
+                    decoration: const InputDecoration(labelText: 'Currency'),
                     items: [
                       for (final currency in list)
                         DropdownMenuItem(
@@ -239,15 +237,13 @@ class _BudgetEditorState extends ConsumerState<BudgetEditor> {
                         : (value) => setState(() => _currency = value),
                   ),
                 ),
-              if (_isNew) const SizedBox(height: 12),
+              if (_isNew) const SizedBox(height: BifrostSpace.s12),
 
               DropdownButtonFormField<BudgetPeriod>(
                 key: const Key('budgetEditor.period'),
+                isExpanded: true,
                 initialValue: _period,
-                decoration: const InputDecoration(
-                  labelText: 'Period',
-                  border: OutlineInputBorder(),
-                ),
+                decoration: const InputDecoration(labelText: 'Period'),
                 items: [
                   for (final period in BudgetPeriod.values)
                     DropdownMenuItem(value: period, child: Text(period.label)),
@@ -258,7 +254,7 @@ class _BudgetEditorState extends ConsumerState<BudgetEditor> {
                         () => _period = value ?? BudgetPeriod.monthly,
                       ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
 
               OutlinedButton.icon(
                 key: const Key('budgetEditor.periodStart'),
@@ -270,7 +266,7 @@ class _BudgetEditorState extends ConsumerState<BudgetEditor> {
                 ),
                 onPressed: _busy ? null : () => unawaited(_pickPeriodStart()),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
 
               Align(
                 alignment: Alignment.centerLeft,
@@ -306,7 +302,7 @@ class _BudgetEditorState extends ConsumerState<BudgetEditor> {
               ),
 
               if (_error case final message?) ...[
-                const SizedBox(height: 16),
+                const SizedBox(height: BifrostSpace.s16),
                 // The error's icon in its colour, the words in the text colour.
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,

@@ -17,6 +17,7 @@ import '../../../core/result/result.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
 import '../../../core/time/clock.dart';
+import '../../../shared/widgets/dialogs.dart';
 import '../../../shared/widgets/page_bar.dart';
 import '../../billing/data/billing_repository.dart';
 import '../../billing/domain/billing_users.dart';
@@ -137,8 +138,9 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
   }
 
   Future<void> _grant(UserSummary user) async {
-    final granted = await showDialog<bool>(
+    final granted = await showAppDialogRoute<bool>(
       context: context,
+      size: BifrostDialogSize.confirmation,
       builder: (_) => _GrantDialog(user: user),
     );
     if (granted != true || !mounted) return;
@@ -147,8 +149,9 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
   }
 
   Future<void> _remove(UserSummary user) async {
-    final deletes = await showDialog<_Removed>(
+    final deletes = await showAppDialogRoute<_Removed>(
       context: context,
+      size: BifrostDialogSize.confirmation,
       builder: (_) => _RemoveDialog(user: user),
     );
     if (deletes == null || !mounted) return;
@@ -346,8 +349,8 @@ class _GrantDialogState extends ConsumerState<_GrantDialog> {
   Widget build(BuildContext context) {
     final tag = SupportedLocales.tagOf(ref.watch(preferencesProvider).locale);
     final date = _date;
-    return AlertDialog(
-      title: Text('Grant a plan to ${_nameOf(widget.user)}'),
+    return BifrostDialogLayout(
+      title: 'Grant a plan to ${_nameOf(widget.user)}',
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -386,11 +389,24 @@ class _GrantDialogState extends ConsumerState<_GrantDialog> {
               ),
             if (_error != null)
               Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Text(
-                  _error!,
-                  key: const Key('billing.users.grant.error'),
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                padding: const EdgeInsets.only(top: BifrostSpace.s12),
+                // The error's icon in its colour, the words in the text colour.
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.error_outline,
+                      size: BifrostSpace.s20,
+                      color: BifrostColors.of(context).error,
+                    ),
+                    const SizedBox(width: BifrostSpace.s8),
+                    Expanded(
+                      child: Text(
+                        _error!,
+                        key: const Key('billing.users.grant.error'),
+                      ),
+                    ),
+                  ],
                 ),
               ),
           ],
@@ -463,8 +479,8 @@ class _RemoveDialogState extends ConsumerState<_RemoveDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text('Remove the grant of ${_nameOf(widget.user)}?'),
+  Widget build(BuildContext context) => BifrostDialogLayout(
+    title: 'Remove the grant of ${_nameOf(widget.user)}?',
     content: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -476,11 +492,24 @@ class _RemoveDialogState extends ConsumerState<_RemoveDialog> {
         ),
         if (_error != null)
           Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: Text(
-              _error!,
-              key: const Key('billing.users.remove.error'),
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            padding: const EdgeInsets.only(top: BifrostSpace.s12),
+            // The error's icon in its colour, the words in the text colour.
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.error_outline,
+                  size: BifrostSpace.s20,
+                  color: BifrostColors.of(context).error,
+                ),
+                const SizedBox(width: BifrostSpace.s8),
+                Expanded(
+                  child: Text(
+                    _error!,
+                    key: const Key('billing.users.remove.error'),
+                  ),
+                ),
+              ],
             ),
           ),
       ],

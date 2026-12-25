@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fortuna_ui/app/theme.dart';
 import 'package:fortuna_ui/core/bindings/core_library.dart';
 import 'package:fortuna_ui/core/config/instance_config.dart';
 import 'package:fortuna_ui/core/session/session.dart';
@@ -59,6 +60,7 @@ Future<ProviderContainer> _pump(
   bool holdsCopy = true,
   SessionState? session,
   PreferencesStore? preferences,
+  ThemeData? theme,
 }) async {
   final container = ProviderContainer(
     overrides: [
@@ -83,6 +85,7 @@ Future<ProviderContainer> _pump(
     UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
+        theme: theme,
         builder: (context, child) => HeldSignInNotice(child: child!),
         home: Scaffold(
           body: Consumer(
@@ -376,6 +379,76 @@ void main() {
         tester.getSize(notice).width,
         lessThanOrEqualTo(BifrostSizes.dialogMax),
       );
+    });
+
+    for (final theme in [FortunaTheme.light(), FortunaTheme.dark()]) {
+      testWidgets('Given another account\'s sign-in held over the copy '
+          'When its notice is drawn in the ${theme.brightness.name} theme '
+          "Then it takes the dialog theme's surface, shape and lift", (
+        tester,
+      ) async {
+        final signOut = FakeCopySignOut()
+          ..onBegin = (c) => c.become(
+            const CopySignOutAsk(
+              unsent: 2,
+              canSend: false,
+              forAnotherSubject: true,
+            ),
+          );
+        final container = await _pump(tester, signOut: signOut, theme: theme);
+        container
+            .read(heldSignInProvider.notifier)
+            .hold(HeldSignIn(token: _tokenFor('other'), subject: 'other'));
+        await tester.pumpAndSettle();
+
+        final notice = _key('localCopy.heldSignIn');
+        final material = tester.widget<Material>(notice);
+        expect(material.color, theme.dialogTheme.backgroundColor);
+        expect(material.shape, theme.dialogTheme.shape);
+        expect(material.elevation, theme.dialogTheme.elevation);
+        expect(material.elevation, greaterThan(0));
+      });
+    }
+
+    // Not a bottom sheet on a phone: the sign-out closes it itself once
+    // done, and nothing but its own buttons and Back (its Cancel) may.
+    testWidgets('Given a phone-sized window '
+        'When signing out asks about the copy '
+        'Then the question is a centred dialog that a tap outside does not '
+        'close', (tester) async {
+      tester.view.physicalSize = const Size(360, 760);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final signOut = FakeCopySignOut()
+        ..onBegin = (c) => c.become(
+          const CopySignOutAsk(
+            unsent: 3,
+            canSend: true,
+            forAnotherSubject: false,
+          ),
+        );
+      await _pump(tester, signOut: signOut, theme: FortunaTheme.light());
+
+      await tester.tap(_key('test.signOut'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(BottomSheet), findsNothing);
+      final dialog = find.byType(AlertDialog);
+      expect(dialog, findsOneWidget);
+      final surface = find
+          .descendant(of: dialog, matching: find.byType(Material))
+          .first;
+      expect(tester.getCenter(surface), const Offset(180, 380));
+      expect(tester.getSize(surface).width, lessThan(360));
+
+      await tester.tapAt(const Offset(4, 4));
+      await tester.pumpAndSettle();
+      await tester.dragFrom(const Offset(180, 200), const Offset(0, 500));
+      await tester.pumpAndSettle();
+
+      expect(_key('localCopy.signOut'), findsOneWidget);
+      expect(signOut.calls, ['begin']);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('GivenAnotherSubjectHeldNothingUnsent_WhenAsked_ThenSignOut'

@@ -7,6 +7,7 @@ import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../shared/widgets/dialogs.dart';
 import '../data/attachment_repository.dart';
 import '../state/attachment_providers.dart';
 
@@ -206,11 +207,12 @@ class AttachmentsSection extends ConsumerWidget {
     WidgetRef ref,
     Attachment attachment,
   ) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialogRoute<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      size: BifrostDialogSize.confirmation,
+      builder: (context) => BifrostDialogLayout(
         key: const Key('attachments.removeDialog'),
-        title: Text('Remove ${attachment.fileName}?'),
+        title: 'Remove ${attachment.fileName}?',
         content: const Text(
           'The file is taken off this transaction. The transaction itself is '
           'not changed.',

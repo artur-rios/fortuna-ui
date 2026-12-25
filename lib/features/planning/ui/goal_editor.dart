@@ -12,6 +12,7 @@ import '../../../core/format/money_parser.dart';
 import '../../../core/format/supported_locales.dart';
 import '../../../core/result/result.dart';
 import '../../../core/time/clock.dart';
+import '../../../shared/widgets/dialogs.dart';
 import '../../holdings/data/account_repository.dart';
 import '../../holdings/data/investment_repository.dart';
 import '../../holdings/state/account_providers.dart';
@@ -25,7 +26,7 @@ Future<void> showGoalEditor(
   BuildContext context,
   WidgetRef ref, {
   Goal? goal,
-}) => showDialog<void>(
+}) => showAppDialogRoute<void>(
   context: context,
   builder: (context) => GoalEditor(goal: goal),
 );
@@ -181,8 +182,8 @@ class _GoalEditorState extends ConsumerState<GoalEditor> {
     );
     final currencies = ref.watch(supportedCurrenciesProvider);
 
-    return AlertDialog(
-      title: Text(_isNew ? 'New goal' : 'Edit goal'),
+    return BifrostDialogLayout(
+      title: _isNew ? 'New goal' : 'Edit goal',
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -193,12 +194,9 @@ class _GoalEditorState extends ConsumerState<GoalEditor> {
               controller: _name,
               autofocus: true,
               enabled: !_busy,
-              decoration: const InputDecoration(
-                labelText: 'Name',
-                border: OutlineInputBorder(),
-              ),
+              decoration: const InputDecoration(labelText: 'Name'),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
 
             TextField(
               key: const Key('goalEditor.amount'),
@@ -211,10 +209,9 @@ class _GoalEditorState extends ConsumerState<GoalEditor> {
                 labelText: 'Target',
                 suffixText:
                     _currency ?? widget.goal?.targetAmount.currencyCode ?? '',
-                border: const OutlineInputBorder(),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
 
             if (_isNew) ...[
               currencies.when(
@@ -223,11 +220,9 @@ class _GoalEditorState extends ConsumerState<GoalEditor> {
                     Text('The supported currencies could not be read: $error'),
                 data: (list) => DropdownButtonFormField<String>(
                   key: const Key('goalEditor.currency'),
+                  isExpanded: true,
                   initialValue: _currency,
-                  decoration: const InputDecoration(
-                    labelText: 'Currency',
-                    border: OutlineInputBorder(),
-                  ),
+                  decoration: const InputDecoration(labelText: 'Currency'),
                   items: [
                     for (final currency in list)
                       DropdownMenuItem(
@@ -240,7 +235,7 @@ class _GoalEditorState extends ConsumerState<GoalEditor> {
                       : (value) => setState(() => _currency = value),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
             ],
 
             OutlinedButton.icon(
@@ -253,10 +248,10 @@ class _GoalEditorState extends ConsumerState<GoalEditor> {
               ),
               onPressed: _busy ? null : () => unawaited(_pickTargetDate()),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: BifrostSpace.s16),
 
             Text('Tracks', style: theme.textTheme.titleSmall),
-            const SizedBox(height: 8),
+            const SizedBox(height: BifrostSpace.s8),
             _Holdings(
               accounts: ref.watch(selectableAccountsProvider),
               investments: ref.watch(investmentsProvider),
@@ -269,7 +264,7 @@ class _GoalEditorState extends ConsumerState<GoalEditor> {
             ),
 
             if (_error case final message?) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: BifrostSpace.s16),
               // The error's icon in its colour, the words in the text colour.
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,

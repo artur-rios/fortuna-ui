@@ -18,6 +18,7 @@ import '../../../core/config/instance_config.dart';
 import '../../../core/format/supported_locales.dart';
 import '../../../core/session/session.dart';
 import '../../../core/web/storage_safety.dart';
+import '../../../shared/widgets/dialogs.dart';
 import '../../data_safety/ui/storage_status_section.dart';
 import '../../preferences/state/preferences_controller.dart';
 import '../data/consent_repository.dart';
@@ -45,29 +46,28 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
   Future<void> _askFor(Consent consent) async {
     final controller = ref.read(consentControllerProvider.notifier);
 
-    final agreed = await showDialog<bool>(
+    final agreed = await showAppDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(consent.label),
-        content: Text(
-          'Giving this consent lets Fortuna send the data this feature needs '
-          'to an external service on your behalf. Nothing is sent until you '
-          'agree, and you can withdraw it at any time.\n\n'
-          'Version ${consent.currentVersion ?? 'unknown'}.',
-        ),
-        actions: [
-          TextButton(
-            key: const Key('privacy.decline'),
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Not now'),
-          ),
-          FilledButton(
-            key: const Key('privacy.agree'),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('I agree'),
-          ),
-        ],
+      size: BifrostDialogSize.confirmation,
+      title: consent.label,
+      content: (context) => Text(
+        'Giving this consent lets Fortuna send the data this feature needs '
+        'to an external service on your behalf. Nothing is sent until you '
+        'agree, and you can withdraw it at any time.\n\n'
+        'Version ${consent.currentVersion ?? 'unknown'}.',
       ),
+      actions: (context) => [
+        TextButton(
+          key: const Key('privacy.decline'),
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Not now'),
+        ),
+        FilledButton(
+          key: const Key('privacy.agree'),
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('I agree'),
+        ),
+      ],
     );
 
     if (agreed ?? false) {
@@ -91,49 +91,48 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
 
     if (!mounted) return;
 
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Withdraw this consent?'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // AF-02: named, not counted. "2 connections" tells the user
-            // nothing about which two.
-            if (consequences.revokesConnections) ...[
-              const Text('These connections will be revoked:'),
-              const SizedBox(height: BifrostSpace.s8),
-              for (final connection in consequences.connections)
-                Text(
-                  '• ${connection.externalReference ?? connection.id}',
-                  key: Key('privacy.revoked.${connection.id}'),
-                ),
-              const SizedBox(height: BifrostSpace.s12),
-            ] else
-              const Text(
-                'Any connections that depend on this consent will be revoked.',
+      size: BifrostDialogSize.confirmation,
+      title: 'Withdraw this consent?',
+      content: (context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // AF-02: named, not counted. "2 connections" tells the user
+          // nothing about which two.
+          if (consequences.revokesConnections) ...[
+            const Text('These connections will be revoked:'),
+            const SizedBox(height: BifrostSpace.s8),
+            for (final connection in consequences.connections)
+              Text(
+                '• ${connection.externalReference ?? connection.id}',
+                key: Key('privacy.revoked.${connection.id}'),
               ),
+            const SizedBox(height: BifrostSpace.s12),
+          ] else
             const Text(
-              'Data already imported stays where it is. Withdrawing stops '
-              'anything further being sent; it does not delete what you '
-              'already have.',
+              'Any connections that depend on this consent will be revoked.',
             ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            key: const Key('privacy.cancelWithdraw'),
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Keep it'),
-          ),
-          FilledButton(
-            key: const Key('privacy.confirmWithdraw'),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Withdraw'),
+          const Text(
+            'Data already imported stays where it is. Withdrawing stops '
+            'anything further being sent; it does not delete what you '
+            'already have.',
           ),
         ],
       ),
+      actions: (context) => [
+        TextButton(
+          key: const Key('privacy.cancelWithdraw'),
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Keep it'),
+        ),
+        FilledButton(
+          key: const Key('privacy.confirmWithdraw'),
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Withdraw'),
+        ),
+      ],
     );
 
     if (confirmed ?? false) await controller.withdraw(consent.purpose);

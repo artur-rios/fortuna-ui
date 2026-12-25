@@ -17,6 +17,7 @@ import '../../../core/format/money_parser.dart';
 import '../../../core/format/supported_locales.dart';
 import '../../../core/result/result.dart';
 import '../../../core/time/clock.dart';
+import '../../../shared/widgets/dialogs.dart';
 import '../../categories/data/category_repository.dart';
 import '../../categories/state/category_providers.dart';
 import '../../preferences/state/preferences_controller.dart';
@@ -28,7 +29,7 @@ Future<void> showTransactionEditor(
   BuildContext context,
   WidgetRef ref,
   Transaction transaction,
-) => showDialog<void>(
+) => showAppDialogRoute<void>(
   context: context,
   builder: (context) => TransactionEditor(transaction: transaction),
 );
@@ -140,10 +141,11 @@ class _TransactionEditorState extends ConsumerState<TransactionEditor> {
 
   /// Step 4: deletion, confirmed first.
   Future<void> _delete() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialogRoute<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete this transaction?'),
+      size: BifrostDialogSize.confirmation,
+      builder: (context) => BifrostDialogLayout(
+        title: 'Delete this transaction?',
         content: const Text(
           'It will disappear from every view except deleted records, where it '
           'can be restored.',
@@ -210,8 +212,8 @@ class _TransactionEditorState extends ConsumerState<TransactionEditor> {
       _ => const <Category>[],
     };
 
-    return AlertDialog(
-      title: const Text('Edit transaction'),
+    return BifrostDialogLayout(
+      title: 'Edit transaction',
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -227,7 +229,7 @@ class _TransactionEditorState extends ConsumerState<TransactionEditor> {
               onSelectionChanged: (selection) =>
                   setState(() => _direction = selection.first),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
 
             TextField(
               key: const Key('transactionEditor.amount'),
@@ -239,10 +241,9 @@ class _TransactionEditorState extends ConsumerState<TransactionEditor> {
               decoration: InputDecoration(
                 labelText: 'Amount',
                 suffixText: _currencyCode,
-                border: const OutlineInputBorder(),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
 
             OutlinedButton.icon(
               key: const Key('transactionEditor.date'),
@@ -250,7 +251,7 @@ class _TransactionEditorState extends ConsumerState<TransactionEditor> {
               label: Text(DateFormat.yMMMd(locale).format(_date)),
               onPressed: _busy ? null : () => unawaited(_pickDate()),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
 
             InputDecorator(
               key: const Key('transactionEditor.holding'),
@@ -260,25 +261,22 @@ class _TransactionEditorState extends ConsumerState<TransactionEditor> {
                     'A transaction stays on the account or card it was '
                     'recorded on.',
                 helperMaxLines: 2,
-                border: OutlineInputBorder(),
                 enabled: false,
               ),
               child: Text(
                 '${widget.transaction.holdingName ?? ''} · $_currencyCode',
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
 
             if (categories.isNotEmpty)
               DropdownButtonFormField<String>(
                 key: const Key('transactionEditor.category'),
+                isExpanded: true,
                 initialValue: categories.any((c) => c.id == _categoryId)
                     ? _categoryId
                     : null,
-                decoration: const InputDecoration(
-                  labelText: 'Category',
-                  border: OutlineInputBorder(),
-                ),
+                decoration: const InputDecoration(labelText: 'Category'),
                 items: [
                   for (final category in categories)
                     DropdownMenuItem(
@@ -290,7 +288,7 @@ class _TransactionEditorState extends ConsumerState<TransactionEditor> {
                     ? null
                     : (value) => setState(() => _categoryId = value),
               ),
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
 
             TextField(
               key: const Key('transactionEditor.description'),
@@ -298,10 +296,9 @@ class _TransactionEditorState extends ConsumerState<TransactionEditor> {
               enabled: !_busy,
               decoration: const InputDecoration(
                 labelText: 'Description (optional)',
-                border: OutlineInputBorder(),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
 
             TextField(
               key: const Key('transactionEditor.counterparty'),
@@ -309,10 +306,9 @@ class _TransactionEditorState extends ConsumerState<TransactionEditor> {
               enabled: !_busy,
               decoration: const InputDecoration(
                 labelText: 'Counterparty (optional)',
-                border: OutlineInputBorder(),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
 
             TextField(
               key: const Key('transactionEditor.tags'),
@@ -321,12 +317,11 @@ class _TransactionEditorState extends ConsumerState<TransactionEditor> {
               decoration: const InputDecoration(
                 labelText: 'Tags (optional)',
                 helperText: 'Separated by commas',
-                border: OutlineInputBorder(),
               ),
             ),
 
             if (_error case final message?) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: BifrostSpace.s16),
               // The error's icon in its colour, the words in the text colour.
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
