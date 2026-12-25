@@ -267,6 +267,16 @@ void main() {
         }
       }
     });
+
+    test('Given the Android manifest and build '
+        'When they are read '
+        'Then the label is Fortuna and the identity stays', () {
+      final gradle = File('android/app/build.gradle.kts').readAsStringSync();
+
+      expect(manifest, contains('android:label="Fortuna"'));
+      expect(gradle, contains('namespace = "com.arturrios.fortuna_ui"'));
+      expect(gradle, contains('applicationId = "com.arturrios.fortuna_ui"'));
+    });
   });
 
   group('The desktop shells', () {
@@ -288,6 +298,21 @@ void main() {
       );
     });
 
+    test('Given the Linux runner '
+        'When it is read '
+        'Then the window is named Fortuna and the identity stays', () {
+      final cmake = File('linux/CMakeLists.txt').readAsStringSync();
+      final runner = File('linux/runner/my_application.cc').readAsStringSync();
+
+      expect(
+        runner,
+        contains('gtk_header_bar_set_title(header_bar, "Fortuna")'),
+      );
+      expect(runner, contains('gtk_window_set_title(window, "Fortuna")'));
+      expect(cmake, contains('set(BINARY_NAME "fortuna_ui")'));
+      expect(cmake, contains('set(APPLICATION_ID "com.arturrios.fortuna_ui")'));
+    });
+
     test('Given the Windows runner '
         'When its resources are read '
         'Then the application icon is the file Bifrost rendered', () {
@@ -306,6 +331,25 @@ void main() {
         ),
         iconFingerprints['windows/runner/resources/app_icon.ico']!.sha256,
       );
+    });
+
+    test('Given the Windows runner '
+        'When it is read '
+        'Then the window and its visible strings say Fortuna, and the '
+        "executable's names stay", () {
+      final main = File('windows/runner/main.cpp').readAsStringSync();
+      final resources = File('windows/runner/Runner.rc').readAsStringSync();
+      final cmake = File('windows/CMakeLists.txt').readAsStringSync();
+
+      expect(main, contains('window.Create(L"Fortuna", origin, size)'));
+      expect(resources, contains('VALUE "FileDescription", "Fortuna" "\\0"'));
+      expect(resources, contains('VALUE "ProductName", "Fortuna" "\\0"'));
+      expect(resources, contains('VALUE "InternalName", "fortuna_ui" "\\0"'));
+      expect(
+        resources,
+        contains('VALUE "OriginalFilename", "fortuna_ui.exe" "\\0"'),
+      );
+      expect(cmake, contains('set(BINARY_NAME "fortuna_ui")'));
     });
   });
 }

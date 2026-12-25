@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.arturrios" "\0"
-            VALUE "FileDescription", "fortuna_ui" "\0"
+            VALUE "FileDescription", "Fortuna" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "fortuna_ui" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.arturrios. All rights reserved." "\0"
             VALUE "OriginalFilename", "fortuna_ui.exe" "\0"
-            VALUE "ProductName", "fortuna_ui" "\0"
+            VALUE "ProductName", "Fortuna" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END
