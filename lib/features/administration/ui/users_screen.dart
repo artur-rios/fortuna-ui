@@ -61,7 +61,10 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
           context,
           AppBar(title: const Text('Administration')),
         ),
-        body: const Center(child: Text('Nothing to show here.')),
+        body: const BifrostEmptyState(
+          icon: Icons.group_outlined,
+          title: 'Nothing to show here.',
+        ),
       );
     }
 
@@ -95,39 +98,30 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
       },
       body: users.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                error is UsersUnavailable
-                    ? error.message
-                    : 'The users could not be read.',
-              ),
-              const SizedBox(height: 12),
-              FilledButton(
-                key: const Key('billing.users.retry'),
-                onPressed: () => ref.invalidate(usersProvider),
-                child: const Text('Try again'),
-              ),
-            ],
+        error: (error, _) => BifrostErrorState(
+          title: error is UsersUnavailable
+              ? error.message
+              : 'The users could not be read.',
+          action: FilledButton(
+            key: const Key('billing.users.retry'),
+            onPressed: () => ref.invalidate(usersProvider),
+            child: const Text('Try again'),
           ),
         ),
+        // The rows on the page's keyline, where the title starts.
         data: (page) => ListView(
+          padding: EdgeInsets.symmetric(horizontal: context.bifrostPageInset),
           children: [
             // Kept when the page it was given on is left empty.
             if (_notice != null)
               Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: context.bifrostPageInset,
-                  vertical: BifrostSpace.s16,
-                ),
+                padding: const EdgeInsets.symmetric(vertical: BifrostSpace.s16),
                 child: Text(_notice!, key: const Key('billing.users.notice')),
               ),
             if (page.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(child: Text('There are no users.')),
+              const BifrostEmptyState(
+                icon: Icons.group_outlined,
+                title: 'There are no users.',
               ),
             for (final user in page.items)
               _UserRow(
@@ -223,6 +217,7 @@ class _UserRow extends StatelessWidget {
     final created = user.createdAt;
     return ListTile(
       key: Key('billing.users.$id'),
+      contentPadding: EdgeInsets.zero,
       isThreeLine: true,
       title: Text(_nameOf(user), key: Key('billing.users.$id.name')),
       subtitle: Column(
@@ -241,7 +236,7 @@ class _UserRow extends StatelessWidget {
         ],
       ),
       trailing: Wrap(
-        spacing: 8,
+        spacing: BifrostSpace.s8,
         children: [
           OutlinedButton(
             key: Key('billing.users.$id.grant'),

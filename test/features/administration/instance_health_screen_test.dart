@@ -1,3 +1,4 @@
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/result/result.dart';
@@ -6,6 +7,8 @@ import 'package:fortuna_ui/core/storage/token_store.dart';
 import 'package:fortuna_ui/features/administration/data/health_repository.dart';
 import 'package:fortuna_ui/features/administration/ui/instance_health_screen.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../support/look_expectations.dart';
 
 class FakeHealthRepository implements HealthRepository {
   FakeHealthRepository(this.next);
@@ -80,6 +83,27 @@ void main() {
       expect(find.text('Aggregator'), findsOneWidget);
       // AF-05: which dependency caused it.
       expect(find.textContaining('Caused by Aggregator'), findsOneWidget);
+    });
+
+    testWidgets('Given a report '
+        'When the dependencies are listed '
+        "Then each one's pill starts on the page's keyline, under the "
+        "aggregate's card", (tester) async {
+      await pumpHealth(tester, () => const Success(_degraded));
+
+      final database = find.ancestor(
+        of: find.text('Database'),
+        matching: find.byType(ListTile),
+      );
+      final pill = find.descendant(
+        of: database,
+        matching: find.byType(BifrostStatusPill),
+      );
+      expect(tester.getTopLeft(pill).dx, pageInsetAt(tester, pill));
+      expect(
+        tester.getTopLeft(find.byType(Card)).dx,
+        pageInsetAt(tester, pill),
+      );
     });
 
     testWidgets('Given a dependency that is not configured '

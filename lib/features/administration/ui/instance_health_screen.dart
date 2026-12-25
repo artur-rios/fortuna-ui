@@ -61,9 +61,11 @@ class _Report extends StatelessWidget {
     ),
     children: [
       _AggregateCard(health: health),
-      const SizedBox(height: 16),
+      const SizedBox(height: BifrostSpace.s16),
+      // The rows on the page's keyline, under the card.
       if (health.services.isEmpty)
         const ListTile(
+          contentPadding: EdgeInsets.zero,
           leading: Icon(Icons.help_outline),
           title: Text('The instance reported no dependencies.'),
         )
@@ -85,20 +87,20 @@ class _AggregateCard extends StatelessWidget {
 
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(BifrostSpace.s16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
                 _StatusChip(status: health.status, raw: health.rawStatus),
-                const SizedBox(width: 12),
+                const SizedBox(width: BifrostSpace.s12),
                 Text('Instance', style: theme.textTheme.titleMedium),
               ],
             ),
             // AF-05: a degraded instance says which dependency caused it.
             if (troubled.isNotEmpty) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               Text(
                 troubled.length == 1
                     ? 'Caused by ${troubled.single.name}.'
@@ -127,6 +129,7 @@ class _ServiceTile extends StatelessWidget {
     ];
 
     return ListTile(
+      contentPadding: EdgeInsets.zero,
       leading: _StatusChip(status: service.status, raw: service.rawStatus),
       title: Text(service.name),
       subtitle: details.isEmpty ? null : Text(details.join(' · ')),
