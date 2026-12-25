@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -36,7 +37,7 @@ class AttachmentsSection extends ConsumerWidget {
     return Card(
       key: const Key('attachments'),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(BifrostSpace.s16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -57,7 +58,7 @@ class AttachmentsSection extends ConsumerWidget {
                   ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: BifrostSpace.s8),
             switch (attachments) {
               AsyncData(:final value) when value.isEmpty => Column(
                 key: const Key('attachments.empty'),
@@ -65,7 +66,7 @@ class AttachmentsSection extends ConsumerWidget {
                 children: [
                   const Text('No receipts or documents are attached.'),
                   if (canAdd) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: BifrostSpace.s8),
                     OutlinedButton(
                       key: const Key('attachments.emptyAdd'),
                       onPressed: add,
@@ -90,7 +91,25 @@ class AttachmentsSection extends ConsumerWidget {
               AsyncError(:final error) => Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('$error', key: const Key('attachments.error')),
+                  // The error's icon in its colour, the words in the text
+                  // colour.
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.error_outline,
+                        size: BifrostSpace.s20,
+                        color: BifrostColors.of(context).error,
+                      ),
+                      const SizedBox(width: BifrostSpace.s8),
+                      Expanded(
+                        child: Text(
+                          '$error',
+                          key: const Key('attachments.error'),
+                        ),
+                      ),
+                    ],
+                  ),
                   TextButton(
                     key: const Key('attachments.retry'),
                     onPressed: () =>
@@ -115,36 +134,49 @@ class AttachmentsSection extends ConsumerWidget {
     AttachmentActivity activity,
     AttachmentController controller,
   ) {
-    final error = TextStyle(color: Theme.of(context).colorScheme.error);
+    // A problem: the error's icon in its colour, the words in the text
+    // colour.
+    Widget problem(String reason) => Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(
+          Icons.error_outline,
+          size: BifrostSpace.s20,
+          color: BifrostColors.of(context).error,
+        ),
+        const SizedBox(width: BifrostSpace.s8),
+        Expanded(child: Text(reason, key: const Key('attachments.problem'))),
+      ],
+    );
 
     return switch (activity) {
       AttachmentIdle(notice: null) => const [],
       AttachmentIdle(:final notice?) => [
-        const SizedBox(height: 8),
+        const SizedBox(height: BifrostSpace.s8),
         Text(notice, key: const Key('attachments.notice')),
       ],
       AttachmentBusy(:final label) => [
-        const SizedBox(height: 8),
+        const SizedBox(height: BifrostSpace.s8),
         Row(
           key: const Key('attachments.busy'),
           children: [
             const SizedBox(
-              width: 16,
-              height: 16,
+              width: BifrostSpace.s16,
+              height: BifrostSpace.s16,
               child: CircularProgressIndicator(strokeWidth: 2),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: BifrostSpace.s12),
             Expanded(child: Text(label)),
           ],
         ),
       ],
       AttachmentRejected(:final reason) || AttachmentProblem(:final reason) => [
-        const SizedBox(height: 8),
-        Text(reason, key: const Key('attachments.problem'), style: error),
+        const SizedBox(height: BifrostSpace.s8),
+        problem(reason),
       ],
       AttachmentUploadFailed(:final reason) => [
-        const SizedBox(height: 8),
-        Text(reason, key: const Key('attachments.problem'), style: error),
+        const SizedBox(height: BifrostSpace.s8),
+        problem(reason),
         Align(
           alignment: Alignment.centerLeft,
           child: TextButton(
@@ -155,8 +187,8 @@ class AttachmentsSection extends ConsumerWidget {
         ),
       ],
       AttachmentSaveRefused(:final reason) => [
-        const SizedBox(height: 8),
-        Text(reason, key: const Key('attachments.problem'), style: error),
+        const SizedBox(height: BifrostSpace.s8),
+        problem(reason),
         Align(
           alignment: Alignment.centerLeft,
           child: TextButton(
@@ -226,7 +258,8 @@ class _AttachmentTile extends StatelessWidget {
           ? Icons.image_outlined
           : Icons.picture_as_pdf_outlined,
     ),
-    title: Text(attachment.fileName),
+    // The file's name is data, in the mono style.
+    title: Text(attachment.fileName, style: BifrostTextStyles.mono),
     subtitle: Text(sizeLabel(attachment.sizeBytes)),
     trailing: Row(
       mainAxisSize: MainAxisSize.min,
