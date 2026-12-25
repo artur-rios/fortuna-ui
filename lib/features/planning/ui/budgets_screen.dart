@@ -58,63 +58,45 @@ class BudgetsScreen extends ConsumerWidget {
           ? const _NoCategories()
           : budgets.when(
               loading: () => const Center(child: CircularProgressIndicator()),
-              error: (error, _) => Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(32),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text('$error', textAlign: TextAlign.center),
-                      const SizedBox(height: 24),
-                      FilledButton(
-                        key: const Key('budgets.retry'),
-                        onPressed: () => ref.invalidate(budgetsProvider),
-                        child: const Text('Try again'),
-                      ),
-                    ],
-                  ),
+              error: (error, _) => BifrostErrorState(
+                title: '$error',
+                action: FilledButton(
+                  key: const Key('budgets.retry'),
+                  onPressed: () => ref.invalidate(budgetsProvider),
+                  child: const Text('Try again'),
                 ),
               ),
               data: (list) {
                 if (list.isEmpty) {
-                  return Center(
+                  return BifrostEmptyState(
                     key: const Key('budgets.empty'),
-                    child: Padding(
-                      padding: const EdgeInsets.all(32),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.pie_chart_outline, size: 40),
-                          const SizedBox(height: 16),
-                          Text(
-                            'No budgets yet',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          const SizedBox(height: 8),
-                          const Text(
-                            'Set a ceiling for a category and see what is '
-                            'spent against it.',
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: 24),
-                          FilledButton(
-                            key: const Key('budgets.emptyAdd'),
-                            onPressed: () =>
-                                unawaited(showBudgetEditor(context, ref)),
-                            child: const Text('Add a budget'),
-                          ),
-                        ],
-                      ),
+                    icon: Icons.pie_chart_outline,
+                    title: 'No budgets yet',
+                    message:
+                        'Set a ceiling for a category and see what is '
+                        'spent against it.',
+                    action: FilledButton(
+                      key: const Key('budgets.emptyAdd'),
+                      onPressed: () =>
+                          unawaited(showBudgetEditor(context, ref)),
+                      child: const Text('Add a budget'),
                     ),
                   );
                 }
 
-                return ListView.builder(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: context.bifrostPageInset,
-                    vertical: BifrostSpace.s12,
+                // The keyline, as the cards' lists: on the page's inset, the
+                // cards a token apart, and room at the end for the floating
+                // button.
+                return ListView.separated(
+                  padding: EdgeInsets.fromLTRB(
+                    context.bifrostPageInset,
+                    BifrostSpace.s12,
+                    context.bifrostPageInset,
+                    BifrostSpace.s56 + BifrostSpace.s32,
                   ),
                   itemCount: list.length,
+                  separatorBuilder: (context, index) =>
+                      const SizedBox(height: BifrostSpace.s12),
                   itemBuilder: (context, index) =>
                       _BudgetTile(budget: list[index]),
                 );
@@ -129,34 +111,17 @@ class _NoCategories extends StatelessWidget {
   const _NoCategories();
 
   @override
-  Widget build(BuildContext context) => Center(
+  Widget build(BuildContext context) => BifrostEmptyState(
     key: const Key('budgets.noCategories'),
-    child: Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.category_outlined, size: 40),
-          const SizedBox(height: 16),
-          Text(
-            'Create a category first',
-            style: Theme.of(context).textTheme.titleMedium,
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'A budget is a ceiling for a category, so there needs to be one '
-            'to budget for.',
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 24),
-          FilledButton(
-            key: const Key('budgets.createCategory'),
-            onPressed: () => context.go(Routes.categories),
-            child: const Text('Go to categories'),
-          ),
-        ],
-      ),
+    icon: Icons.category_outlined,
+    title: 'Create a category first',
+    message:
+        'A budget is a ceiling for a category, so there needs to be one '
+        'to budget for.',
+    action: FilledButton(
+      key: const Key('budgets.createCategory'),
+      onPressed: () => context.go(Routes.categories),
+      child: const Text('Go to categories'),
     ),
   );
 }
@@ -185,7 +150,7 @@ class _BudgetTile extends ConsumerWidget {
       child: InkWell(
         onTap: () => unawaited(showBudgetEditor(context, ref, budget: budget)),
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(BifrostSpace.s16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -238,7 +203,13 @@ class _BudgetTile extends ConsumerWidget {
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    Text('Ceiling', style: theme.textTheme.labelSmall),
+                    // A caption, muted as the figures' are.
+                    Text(
+                      'Ceiling',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: BifrostColors.of(context).muted,
+                      ),
+                    ),
                     const Spacer(),
                     MoneyText(
                       budget.amount,

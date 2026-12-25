@@ -43,63 +43,44 @@ class GoalsScreen extends ConsumerWidget {
       ),
       body: goals.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('$error', textAlign: TextAlign.center),
-                const SizedBox(height: 24),
-                FilledButton(
-                  key: const Key('goals.retry'),
-                  onPressed: () => ref.invalidate(goalsProvider),
-                  child: const Text('Try again'),
-                ),
-              ],
-            ),
+        error: (error, _) => BifrostErrorState(
+          title: '$error',
+          action: FilledButton(
+            key: const Key('goals.retry'),
+            onPressed: () => ref.invalidate(goalsProvider),
+            child: const Text('Try again'),
           ),
         ),
         data: (list) {
           // AF-06.
           if (list.isEmpty) {
-            return Center(
+            return BifrostEmptyState(
               key: const Key('goals.empty'),
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.flag_outlined, size: 40),
-                    const SizedBox(height: 16),
-                    Text(
-                      'No goals yet',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Set a target and a date, and track what you have put '
-                      'aside toward it.',
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 24),
-                    FilledButton(
-                      key: const Key('goals.emptyAdd'),
-                      onPressed: () => unawaited(showGoalEditor(context, ref)),
-                      child: const Text('Add a goal'),
-                    ),
-                  ],
-                ),
+              icon: Icons.flag_outlined,
+              title: 'No goals yet',
+              message:
+                  'Set a target and a date, and track what you have put '
+                  'aside toward it.',
+              action: FilledButton(
+                key: const Key('goals.emptyAdd'),
+                onPressed: () => unawaited(showGoalEditor(context, ref)),
+                child: const Text('Add a goal'),
               ),
             );
           }
 
-          return ListView.builder(
-            padding: EdgeInsets.symmetric(
-              horizontal: context.bifrostPageInset,
-              vertical: BifrostSpace.s12,
+          // The keyline, as the cards' lists: on the page's inset, the cards
+          // a token apart, and room at the end for the floating button.
+          return ListView.separated(
+            padding: EdgeInsets.fromLTRB(
+              context.bifrostPageInset,
+              BifrostSpace.s12,
+              context.bifrostPageInset,
+              BifrostSpace.s56 + BifrostSpace.s32,
             ),
             itemCount: list.length,
+            separatorBuilder: (context, index) =>
+                const SizedBox(height: BifrostSpace.s12),
             itemBuilder: (context, index) => _GoalTile(goal: list[index]),
           );
         },
@@ -134,7 +115,7 @@ class _GoalTile extends ConsumerWidget {
       child: InkWell(
         onTap: () => unawaited(showGoalEditor(context, ref, goal: goal)),
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(BifrostSpace.s16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -218,7 +199,13 @@ class _GoalTile extends ConsumerWidget {
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    Text('Target', style: theme.textTheme.labelSmall),
+                    // A caption, muted as the figures' are.
+                    Text(
+                      'Target',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: BifrostColors.of(context).muted,
+                      ),
+                    ),
                     const Spacer(),
                     MoneyText(
                       goal.targetAmount,
