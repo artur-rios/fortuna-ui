@@ -117,7 +117,6 @@ AppBar entryPageBar(
     actions: actions,
     automaticallyImplyLeading: automaticallyImplyLeading,
     backgroundColor: ground,
-    surfaceTintColor: ground,
     elevation: 0,
     scrolledUnderElevation: 0,
   );
