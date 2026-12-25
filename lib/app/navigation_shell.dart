@@ -1,15 +1,16 @@
 /// The signed-in application's navigation (#111): every screen the signed-in
 /// role may open, reachable on every platform without typing an address.
 ///
-/// A wide window keeps the whole list in a drawer beside the screen. A compact
-/// one shows the most used screens in a bottom bar, and the rest under
-/// **More**. The destinations follow the guard's role split
+/// A wide window keeps the whole list in Bifrost's sidebar beside the screen.
+/// A compact one shows the most used screens in a bottom bar, and the rest
+/// under **More**. The destinations follow the guard's role split
 /// (`route_guard.dart`): an account owner sees the financial application, an
 /// instance administrator the administrative area, and both see settings and
 /// privacy. Hiding a destination is never the protection (`FR-AD-07`): the
 /// guard still refuses a route the role may not open.
 library;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -17,6 +18,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/session/session.dart';
 import '../core/session/session_controller.dart';
 import '../features/billing/data/billing_repository.dart';
+import '../shared/widgets/brand.dart';
 import 'routes.dart';
 
 /// One place the navigation leads to.
@@ -96,15 +98,19 @@ int? selectedIndexOf(List<Destination> destinations, String location) {
   return best;
 }
 
-/// From this width the whole list stays open beside the screen.
+/// From this width the whole list stays open beside the screen, in Bifrost's
+/// sidebar; below it the screen has Bifrost's bottom bar. Fortuna's one
+/// layout threshold: the shell is Bifrost's compact class below it and its
+/// expanded class from it, with no rail in between.
 const wideLayoutWidth = 840.0;
-
-/// The width of that list: a drawer destination needs 288 for its indicator
-/// and padding, and the longest label fits in what is left.
-const drawerWidth = 304.0;
 
 /// How many destinations the compact bottom bar shows before **More**.
 const compactBarDestinations = 4;
+
+/// The window class Fortuna draws a window of [width] in.
+BifrostWindowClass windowClassOf(double width) => width < wideLayoutWidth
+    ? BifrostWindowClass.compact
+    : BifrostWindowClass.expanded;
 
 /// Wraps every signed-in screen in the navigation for the signed-in role.
 class NavigationShell extends ConsumerWidget {
@@ -122,96 +128,37 @@ class NavigationShell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final windowClass = windowClassOf(MediaQuery.sizeOf(context).width);
     final session = ref.watch(sessionProvider);
     // The guard sends a signed-out request to sign-in before any shell is
-    // built; this is only the moment between the two.
-    if (session is! SignedIn) return child;
+    // built; this is only the moment between the two, and Plans, which is
+    // also open without a session. Nothing is drawn around it, but what it
+    // draws follows the same threshold.
+    if (session is! SignedIn) {
+      return BifrostWindowClassScope(windowClass: windowClass, child: child);
+    }
 
     final destinations = destinationsFor(
       session.role,
       paymentsEnabled: ref.watch(offerProvider).value?.paymentsEnabled ?? false,
     );
-    final selected = selectedIndexOf(destinations, location);
-    void open(int index) => context.go(destinations[index].route);
 
-    if (MediaQuery.sizeOf(context).width >= wideLayoutWidth) {
-      return Scaffold(
-        body: Row(
-          children: [
-            SizedBox(
-              width: drawerWidth,
-              child: NavigationDrawer(
-                selectedIndex: selected,
-                onDestinationSelected: open,
-                children: [
-                  const SizedBox(height: 16),
-                  for (final destination in destinations)
-                    NavigationDrawerDestination(
-                      icon: Icon(destination.icon),
-                      label: Text(destination.label),
-                    ),
-                ],
-              ),
-            ),
-            const VerticalDivider(width: 1),
-            Expanded(child: child),
-          ],
-        ),
-      );
-    }
-
-    final inBar = destinations.length <= compactBarDestinations + 1
-        ? destinations
-        : destinations.take(compactBarDestinations).toList();
-    final hasMore = inBar.length < destinations.length;
-    final barIndex = selected != null && selected < inBar.length
-        ? selected
-        : (hasMore ? inBar.length : 0);
-
-    return Scaffold(
+    return BifrostScaffold(
+      windowClass: windowClass,
+      destinations: [
+        for (final destination in destinations)
+          BifrostDestination(icon: destination.icon, label: destination.label),
+      ],
+      // Null under no destination: the sidebar marks none, and the bar marks
+      // More.
+      selectedIndex: selectedIndexOf(destinations, location),
+      onDestinationSelected: (index) => context.go(destinations[index].route),
+      brand: const FortunaBrand(),
+      moreIcon: Icons.menu,
+      // The first destinations, then More for the rest.
+      maxBarItems: compactBarDestinations + 1,
+      // The screens own their app bars.
       body: child,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: barIndex,
-        onDestinationSelected: (index) => index < inBar.length
-            ? open(index)
-            : _showMore(context, destinations, selected),
-        destinations: [
-          for (final destination in inBar)
-            NavigationDestination(
-              icon: Icon(destination.icon),
-              label: destination.label,
-            ),
-          if (hasMore)
-            const NavigationDestination(icon: Icon(Icons.menu), label: 'More'),
-        ],
-      ),
     );
   }
-
-  Future<void> _showMore(
-    BuildContext context,
-    List<Destination> destinations,
-    int? selected,
-  ) => showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
-    builder: (sheetContext) => SafeArea(
-      child: ListView(
-        shrinkWrap: true,
-        children: [
-          for (var i = 0; i < destinations.length; i++)
-            ListTile(
-              leading: Icon(destinations[i].icon),
-              title: Text(destinations[i].label),
-              selected: i == selected,
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                context.go(destinations[i].route);
-              },
-            ),
-        ],
-      ),
-    ),
-  );
 }

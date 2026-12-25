@@ -526,7 +526,7 @@ void main() {
         at: Routes.accounts,
       );
 
-      expect(find.byType(NavigationDrawer), findsOneWidget);
+      expect(find.byType(NavigationRail), findsOneWidget);
       // The list scrolls: the last destinations are built below the fold.
       for (final destination in ownerDestinations) {
         expect(find.text(destination.label, skipOffstage: false), findsWidgets);
