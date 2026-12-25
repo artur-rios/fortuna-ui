@@ -7,6 +7,8 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../shared/widgets/entry_page.dart';
+
 /// Which of the three return pages.
 enum BillingReturnKind { subscribed, checkoutClosed, done }
 
@@ -25,15 +27,12 @@ class BillingReturnPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    body: Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Text(
-          _text,
-          key: const Key('billing.return.text'),
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
+    body: EntryPage(
+      child: Text(
+        _text,
+        key: const Key('billing.return.text'),
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.titleMedium,
       ),
     ),
   );

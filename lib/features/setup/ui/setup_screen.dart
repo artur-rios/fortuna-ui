@@ -21,6 +21,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/routes.dart';
 import '../../../core/config/instance_config.dart';
 import '../../../core/web/storage_safety.dart';
+import '../../../shared/widgets/entry_page.dart';
 import '../../billing/data/billing_repository.dart';
 import '../../data_safety/ui/web_risk_statement.dart';
 import '../state/setup_controller.dart';
@@ -77,147 +78,136 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
     final theme = Theme.of(context);
 
     return Scaffold(
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Where to keep your data',
-                  style: theme.textTheme.headlineSmall,
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Fortuna keeps your data on this device, or on an instance '
-                  'you name.',
-                  style: theme.textTheme.bodyMedium,
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 24),
-
-                // AF-03: offered only where it can work, and first, because
-                // local mode is the default (FR-CF-11). Not on a browser that
-                // cannot run the core, nor on a desktop or Android
-                // installation without it. Nor while this device holds a
-                // copy of a server's data (A73): the copy is ended first.
-                if (instance.offlineAvailable && !instance.holdsLocalCopy) ...[
-                  OutlinedButton.icon(
-                    key: const Key('setup.offline'),
-                    onPressed: state.isBusy
-                        ? null
-                        : () => unawaited(
-                            ref
-                                .read(setupControllerProvider.notifier)
-                                .useLocalMode(),
-                          ),
-                    icon: const Icon(Icons.cloud_off_outlined),
-                    label: const Text('Use this device only'),
-                  ),
-                  const SizedBox(height: 8),
-                  // FR-CF-16: a browser's storage is not the device's, and
-                  // the browser may clear it, which is said where the choice
-                  // is made.
-                  if (isWeb)
-                    const WebRiskStatement(key: Key('setup.webRisk'))
-                  else
-                    Text(
-                      'Your data stays on this device. No server, no network.',
-                      style: theme.textTheme.bodySmall,
-                      textAlign: TextAlign.center,
-                    ),
-                  const SizedBox(height: 24),
-                  const _OrDivider(),
-                  const SizedBox(height: 16),
-                ],
-
-                Text(
-                  'Connect to an instance',
-                  style: theme.textTheme.titleMedium,
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  key: const Key('setup.address'),
-                  controller: _address,
-                  enabled: !state.isBusy,
-                  keyboardType: TextInputType.url,
-                  autocorrect: false,
-                  decoration: InputDecoration(
-                    labelText: 'Instance address',
-                    hintText: 'https://fortuna.example',
-                    border: const OutlineInputBorder(),
-                    // AF-01 shows here rather than in a banner: the address is
-                    // what is wrong, so the message belongs against the field.
-                    errorText: state is SetupRejected ? state.reason : null,
-                  ),
-                  onChanged: (_) =>
-                      ref.read(setupControllerProvider.notifier).reset(),
-                  onSubmitted: (_) => state.isBusy ? null : _submit(),
-                ),
-                const SizedBox(height: 16),
-
-                FilledButton(
-                  key: const Key('setup.connect'),
-                  onPressed: state.isBusy ? null : _submit,
-                  child: state.isBusy
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text('Connect'),
-                ),
-
-                if (offersPlans)
-                  TextButton(
-                    key: const Key('setup.plans'),
-                    onPressed: () => context.push<void>(Routes.plans),
-                    child: const Text('See plans'),
-                  ),
-
-                if (state is SetupIncompatible) ...[
-                  const SizedBox(height: 16),
-                  _IncompatibleNotice(state: state),
-                ],
-
-                if (state is SetupUnreachable ||
-                    state is SetupOfflineUnavailable) ...[
-                  const SizedBox(height: 16),
-                  _ProblemNotice(message: state.message ?? ''),
-                ],
-
-                // The web core could not be reached in time: a connection
-                // problem, not a broken installation, so it says what to try.
-                if (instance.offlineUnreachable) ...[
-                  const SizedBox(height: 24),
-                  const _ProblemNotice(
-                    message:
-                        'Local mode could not start: Fortuna could not reach '
-                        'its local core in time. Check your connection, then '
-                        'reload the page.',
-                  ),
-                ]
-                // AF-04: the installation meant to work offline and cannot (a
-                // core that will not load, or a remembered local mode that
-                // could not start), so it says so — and the connected paths
-                // above remain on offer.
-                else if (instance.offlineFailed) ...[
-                  const SizedBox(height: 24),
-                  const _ProblemNotice(
-                    message:
-                        'Local mode could not start: this installation\'s '
-                        'Fortuna core could not be loaded. Connect to an '
-                        'instance instead.',
-                  ),
-                ],
-              ],
+      body: EntryPage(
+        title: const Text('Where to keep your data'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Fortuna keeps your data on this device, or on an instance '
+              'you name.',
+              style: theme.textTheme.bodyMedium,
+              textAlign: TextAlign.center,
             ),
-          ),
+            const SizedBox(height: 24),
+
+            // AF-03: offered only where it can work, and first, because
+            // local mode is the default (FR-CF-11). Not on a browser that
+            // cannot run the core, nor on a desktop or Android
+            // installation without it. Nor while this device holds a
+            // copy of a server's data (A73): the copy is ended first.
+            if (instance.offlineAvailable && !instance.holdsLocalCopy) ...[
+              OutlinedButton.icon(
+                key: const Key('setup.offline'),
+                onPressed: state.isBusy
+                    ? null
+                    : () => unawaited(
+                        ref
+                            .read(setupControllerProvider.notifier)
+                            .useLocalMode(),
+                      ),
+                icon: const Icon(Icons.cloud_off_outlined),
+                label: const Text('Use this device only'),
+              ),
+              const SizedBox(height: 8),
+              // FR-CF-16: a browser's storage is not the device's, and
+              // the browser may clear it, which is said where the choice
+              // is made.
+              if (isWeb)
+                const WebRiskStatement(key: Key('setup.webRisk'))
+              else
+                Text(
+                  'Your data stays on this device. No server, no network.',
+                  style: theme.textTheme.bodySmall,
+                  textAlign: TextAlign.center,
+                ),
+              const SizedBox(height: 24),
+              const _OrDivider(),
+              const SizedBox(height: 16),
+            ],
+
+            Text(
+              'Connect to an instance',
+              style: theme.textTheme.titleMedium,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              key: const Key('setup.address'),
+              controller: _address,
+              enabled: !state.isBusy,
+              keyboardType: TextInputType.url,
+              autocorrect: false,
+              decoration: InputDecoration(
+                labelText: 'Instance address',
+                hintText: 'https://fortuna.example',
+                border: const OutlineInputBorder(),
+                // AF-01 shows here rather than in a banner: the address is
+                // what is wrong, so the message belongs against the field.
+                errorText: state is SetupRejected ? state.reason : null,
+              ),
+              onChanged: (_) =>
+                  ref.read(setupControllerProvider.notifier).reset(),
+              onSubmitted: (_) => state.isBusy ? null : _submit(),
+            ),
+            const SizedBox(height: 16),
+
+            FilledButton(
+              key: const Key('setup.connect'),
+              onPressed: state.isBusy ? null : _submit,
+              child: state.isBusy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Connect'),
+            ),
+
+            if (offersPlans)
+              TextButton(
+                key: const Key('setup.plans'),
+                onPressed: () => context.push<void>(Routes.plans),
+                child: const Text('See plans'),
+              ),
+
+            if (state is SetupIncompatible) ...[
+              const SizedBox(height: 16),
+              _IncompatibleNotice(state: state),
+            ],
+
+            if (state is SetupUnreachable ||
+                state is SetupOfflineUnavailable) ...[
+              const SizedBox(height: 16),
+              _ProblemNotice(message: state.message ?? ''),
+            ],
+
+            // The web core could not be reached in time: a connection
+            // problem, not a broken installation, so it says what to try.
+            if (instance.offlineUnreachable) ...[
+              const SizedBox(height: 24),
+              const _ProblemNotice(
+                message:
+                    'Local mode could not start: Fortuna could not reach '
+                    'its local core in time. Check your connection, then '
+                    'reload the page.',
+              ),
+            ]
+            // AF-04: the installation meant to work offline and cannot (a
+            // core that will not load, or a remembered local mode that
+            // could not start), so it says so — and the connected paths
+            // above remain on offer.
+            else if (instance.offlineFailed) ...[
+              const SizedBox(height: 24),
+              const _ProblemNotice(
+                message:
+                    'Local mode could not start: this installation\'s '
+                    'Fortuna core could not be loaded. Connect to an '
+                    'instance instead.',
+              ),
+            ],
+          ],
         ),
       ),
     );

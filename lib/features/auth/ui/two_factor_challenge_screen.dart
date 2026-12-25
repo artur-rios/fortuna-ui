@@ -9,12 +9,14 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
 import '../../../core/time/clock.dart';
+import '../../../shared/widgets/entry_page.dart';
 import '../state/two_factor_challenge_controller.dart';
 
 class TwoFactorChallengeScreen extends ConsumerStatefulWidget {
@@ -69,46 +71,35 @@ class _TwoFactorChallengeScreenState
   Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider);
     final state = ref.watch(twoFactorChallengeControllerProvider);
-    final theme = Theme.of(context);
 
     return Scaffold(
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Confirm it is you',
-                  style: theme.textTheme.headlineSmall,
+      body: EntryPage(
+        title: const Text('Confirm it is you'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: BifrostSpace.s8),
+            ...switch (session) {
+              ChallengePending(:final methods) => _form(
+                context,
+                state,
+                methods,
+              ),
+              _ => [
+                const Text(
+                  'There is no sign-in waiting to be confirmed.',
                   textAlign: TextAlign.center,
                 ),
-                const SizedBox(height: 16),
-                ...switch (session) {
-                  ChallengePending(:final methods) => _form(
-                    context,
-                    state,
-                    methods,
-                  ),
-                  _ => [
-                    const Text(
-                      'There is no sign-in waiting to be confirmed.',
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
-                },
-                const SizedBox(height: 8),
-                TextButton(
-                  key: const Key('twoFactorChallenge.startOver'),
-                  onPressed: state.isBusy ? null : _controller.startOver,
-                  child: const Text('Sign in again'),
-                ),
               ],
+            },
+            const SizedBox(height: 8),
+            TextButton(
+              key: const Key('twoFactorChallenge.startOver'),
+              onPressed: state.isBusy ? null : _controller.startOver,
+              child: const Text('Sign in again'),
             ),
-          ),
+          ],
         ),
       ),
     );

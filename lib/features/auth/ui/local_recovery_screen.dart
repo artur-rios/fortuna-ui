@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../shared/widgets/entry_page.dart';
 import '../state/local_recovery_controller.dart';
 
 class LocalRecoveryScreen extends ConsumerStatefulWidget {
@@ -77,43 +78,34 @@ class _LocalRecoveryScreenState extends ConsumerState<LocalRecoveryScreen> {
           _ => null,
         },
       ),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
-            child: switch (state) {
-              LocalRecoveryRecovered(:final remaining) => _SpentAndOffer(
-                remaining: remaining,
-                onRegenerate: () => unawaited(controller.regenerateCodes()),
-                onDecline: controller.declineRegeneration,
-              ),
-              LocalRecoveryRegenerationFailed(
-                :final reason,
-                :final remaining,
-              ) =>
-                _RegenerationFailed(
-                  reason: reason,
-                  remaining: remaining,
-                  onRetry: () => unawaited(controller.regenerateCodes()),
-                  onDone: controller.declineRegeneration,
-                ),
-              LocalRecoveryCodesIssued(:final account) => _NewCodes(
-                codes: account.recoveryCodes,
-                warning: account.warning,
-                onConfirmed: controller.confirmCodesKept,
-              ),
-              _ => _Form(
-                name: _name,
-                code: _code,
-                secret: _secret,
-                state: state,
-                onSubmit: _recover,
-                onChanged: controller.reset,
-              ),
-            },
+      body: EntryPage(
+        child: switch (state) {
+          LocalRecoveryRecovered(:final remaining) => _SpentAndOffer(
+            remaining: remaining,
+            onRegenerate: () => unawaited(controller.regenerateCodes()),
+            onDecline: controller.declineRegeneration,
           ),
-        ),
+          LocalRecoveryRegenerationFailed(:final reason, :final remaining) =>
+            _RegenerationFailed(
+              reason: reason,
+              remaining: remaining,
+              onRetry: () => unawaited(controller.regenerateCodes()),
+              onDone: controller.declineRegeneration,
+            ),
+          LocalRecoveryCodesIssued(:final account) => _NewCodes(
+            codes: account.recoveryCodes,
+            warning: account.warning,
+            onConfirmed: controller.confirmCodesKept,
+          ),
+          _ => _Form(
+            name: _name,
+            code: _code,
+            secret: _secret,
+            state: state,
+            onSubmit: _recover,
+            onChanged: controller.reset,
+          ),
+        },
       ),
     );
   }

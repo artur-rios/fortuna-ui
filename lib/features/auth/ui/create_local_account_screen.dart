@@ -18,6 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/web/storage_safety.dart';
+import '../../../shared/widgets/entry_page.dart';
 import '../../data_safety/ui/web_risk_statement.dart';
 import '../data/local_account_repository.dart';
 import '../state/local_account_controller.dart';
@@ -115,32 +116,26 @@ class _CreateLocalAccountScreenState
       },
       child: Scaffold(
         appBar: AppBar(title: const Text('Create a local account')),
-        body: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: switch (state) {
-                LocalAccountCodesShown(:final account) => LocalRecoveryCodes(
-                  account: account,
-                  onConfirmed: ref
-                      .read(localAccountControllerProvider.notifier)
-                      .confirmCodesKept,
-                ),
-                _ => _Form(
-                  isWeb: ref.watch(isWebProvider),
-                  name: _name,
-                  secret: _secret,
-                  state: state,
-                  onSubmit: _create,
-                  onUseServer: widget.onUseServer,
-                  onChanged: ref
-                      .read(localAccountControllerProvider.notifier)
-                      .reset,
-                ),
-              },
+        body: EntryPage(
+          child: switch (state) {
+            LocalAccountCodesShown(:final account) => LocalRecoveryCodes(
+              account: account,
+              onConfirmed: ref
+                  .read(localAccountControllerProvider.notifier)
+                  .confirmCodesKept,
             ),
-          ),
+            _ => _Form(
+              isWeb: ref.watch(isWebProvider),
+              name: _name,
+              secret: _secret,
+              state: state,
+              onSubmit: _create,
+              onUseServer: widget.onUseServer,
+              onChanged: ref
+                  .read(localAccountControllerProvider.notifier)
+                  .reset,
+            ),
+          },
         ),
       ),
     );

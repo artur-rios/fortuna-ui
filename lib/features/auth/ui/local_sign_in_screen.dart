@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/web/storage_safety.dart';
+import '../../../shared/widgets/entry_page.dart';
 import '../../data_safety/ui/web_risk_statement.dart';
 import '../state/local_sign_in_controller.dart';
 
@@ -106,125 +107,112 @@ class _LocalSignInScreenState extends ConsumerState<LocalSignInScreen> {
     final theme = Theme.of(context);
 
     return Scaffold(
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Sign in',
-                  style: theme.textTheme.headlineSmall,
-                  textAlign: TextAlign.center,
+      body: EntryPage(
+        title: const Text('Sign in'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // FR-CF-16: a web build without an address lands here in
+            // local mode without having passed setup's statement. The web
+            // app is loaded from its server, so it never says it works
+            // offline.
+            if (isWeb)
+              const WebRiskStatement(key: Key('auth.webRisk'))
+            else
+              Text(
+                'This installation works offline. Your data never leaves '
+                'this device.',
+                style: theme.textTheme.bodySmall,
+                textAlign: TextAlign.center,
+              ),
+            const SizedBox(height: 24),
+
+            // AF-04: nothing to sign in to, so creation is what is offered.
+            if (!widget.accountExists) ...[
+              const _Notice(
+                message:
+                    'This installation has no local account yet. Create '
+                    'one to begin.',
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                key: const Key('localSignIn.create'),
+                onPressed: widget.onCreateAccount,
+                child: const Text('Create a local account'),
+              ),
+            ] else ...[
+              TextField(
+                key: const Key('localSignIn.name'),
+                controller: _name,
+                autofocus: true,
+                enabled: !state.isBusy,
+                decoration: const InputDecoration(
+                  labelText: 'Account name',
+                  border: OutlineInputBorder(),
                 ),
-                const SizedBox(height: 8),
-                // FR-CF-16: a web build without an address lands here in
-                // local mode without having passed setup's statement. The web
-                // app is loaded from its server, so it never says it works
-                // offline.
-                if (isWeb)
-                  const WebRiskStatement(key: Key('auth.webRisk'))
-                else
-                  Text(
-                    'This installation works offline. Your data never leaves '
-                    'this device.',
-                    style: theme.textTheme.bodySmall,
-                    textAlign: TextAlign.center,
-                  ),
-                const SizedBox(height: 24),
+                onChanged: (_) =>
+                    ref.read(localSignInControllerProvider.notifier).reset(),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('localSignIn.secret'),
+                controller: _secret,
+                enabled: !state.isBusy,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Secret',
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (_) =>
+                    ref.read(localSignInControllerProvider.notifier).reset(),
+                onSubmitted: (_) => state.isBusy ? null : _submit(),
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                key: const Key('localSignIn.submit'),
+                onPressed: state.isBusy ? null : _submit,
+                child: state.isBusy
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Sign in'),
+              ),
 
-                // AF-04: nothing to sign in to, so creation is what is offered.
-                if (!widget.accountExists) ...[
-                  const _Notice(
-                    message:
-                        'This installation has no local account yet. Create '
-                        'one to begin.',
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    key: const Key('localSignIn.create'),
-                    onPressed: widget.onCreateAccount,
-                    child: const Text('Create a local account'),
-                  ),
-                ] else ...[
-                  TextField(
-                    key: const Key('localSignIn.name'),
-                    controller: _name,
-                    autofocus: true,
-                    enabled: !state.isBusy,
-                    decoration: const InputDecoration(
-                      labelText: 'Account name',
-                      border: OutlineInputBorder(),
-                    ),
-                    onChanged: (_) => ref
-                        .read(localSignInControllerProvider.notifier)
-                        .reset(),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    key: const Key('localSignIn.secret'),
-                    controller: _secret,
-                    enabled: !state.isBusy,
-                    obscureText: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Secret',
-                      border: OutlineInputBorder(),
-                    ),
-                    onChanged: (_) => ref
-                        .read(localSignInControllerProvider.notifier)
-                        .reset(),
-                    onSubmitted: (_) => state.isBusy ? null : _submit(),
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    key: const Key('localSignIn.submit'),
-                    onPressed: state.isBusy ? null : _submit,
-                    child: state.isBusy
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Text('Sign in'),
-                  ),
-
-                  if (state.message case final message?) ...[
-                    const SizedBox(height: 16),
-                    _Notice(message: message),
-                  ],
-
-                  const SizedBox(height: 8),
-                  TextButton(
-                    key: const Key('localSignIn.forgot'),
-                    onPressed: () => unawaited(_explainNoReset()),
-                    child: const Text('Forgotten your secret?'),
-                  ),
-
-                  // Offered beside the form only when the core could not say
-                  // whether this installation has an account (#110, #308);
-                  // it refuses a second one with its own message.
-                  if (widget.onCreateAccount case final create?)
-                    TextButton(
-                      key: const Key('localSignIn.createAccount'),
-                      onPressed: create,
-                      child: const Text('No local account yet? Create one'),
-                    ),
-                ],
-
-                if (widget.onUseServer case final useServer?) ...[
-                  const SizedBox(height: 8),
-                  TextButton(
-                    key: const Key('localSignIn.useServer'),
-                    onPressed: useServer,
-                    child: const Text('Use a server instead'),
-                  ),
-                ],
+              if (state.message case final message?) ...[
+                const SizedBox(height: 16),
+                _Notice(message: message),
               ],
-            ),
-          ),
+
+              const SizedBox(height: 8),
+              TextButton(
+                key: const Key('localSignIn.forgot'),
+                onPressed: () => unawaited(_explainNoReset()),
+                child: const Text('Forgotten your secret?'),
+              ),
+
+              // Offered beside the form only when the core could not say
+              // whether this installation has an account (#110, #308);
+              // it refuses a second one with its own message.
+              if (widget.onCreateAccount case final create?)
+                TextButton(
+                  key: const Key('localSignIn.createAccount'),
+                  onPressed: create,
+                  child: const Text('No local account yet? Create one'),
+                ),
+            ],
+
+            if (widget.onUseServer case final useServer?) ...[
+              const SizedBox(height: 8),
+              TextButton(
+                key: const Key('localSignIn.useServer'),
+                onPressed: useServer,
+                child: const Text('Use a server instead'),
+              ),
+            ],
+          ],
         ),
       ),
     );

@@ -20,10 +20,12 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/format/supported_locales.dart';
+import '../../../shared/widgets/entry_page.dart';
 import '../../preferences/state/preferences_controller.dart';
 import '../data/google_identity.dart';
 import '../data/registration_repository.dart'
@@ -282,7 +284,6 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     final googleAvailable = ref.watch(googleIdentityServiceProvider) != null;
     final busy = state.isBusy || google.isBusy;
     final googleMessage = googleAvailable ? google.message : null;
-    final theme = Theme.of(context);
     final codeOffered = state.mode.takesInvitationCode;
     final underCode = _underCode(
       state,
@@ -290,198 +291,184 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     );
 
     return Scaffold(
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Create an account',
-                  style: theme.textTheme.headlineSmall,
-                  textAlign: TextAlign.center,
+      body: EntryPage(
+        title: const Text('Create an account'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: BifrostSpace.s16),
+
+            if (state case SignUpAccepted(:final message)) ...[
+              _Panel(message: message, isError: false),
+              const SizedBox(height: 16),
+              FilledButton(
+                key: const Key('signUp.done'),
+                onPressed: _goToSignIn,
+                child: const Text('Back to sign in'),
+              ),
+            ] else if (state case SignUpAccountReady(:final message)) ...[
+              // UC-48 step 8: the account exists; there is no inbox to
+              // check, so the way on is to sign in (UC-03).
+              _Panel(
+                message: message,
+                isError: false,
+                icon: Icons.check_circle_outline,
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                key: const Key('signUp.signInNow'),
+                onPressed: _goToSignIn,
+                child: const Text('Sign in'),
+              ),
+            ] else ...[
+              TextField(
+                key: const Key('signUp.name'),
+                controller: _name,
+                autofocus: true,
+                enabled: !busy,
+                textCapitalization: TextCapitalization.words,
+                decoration: InputDecoration(
+                  labelText: 'Name',
+                  border: const OutlineInputBorder(),
+                  errorText: _errorFor(state, SignUpField.name),
                 ),
-                const SizedBox(height: 24),
-
-                if (state case SignUpAccepted(:final message)) ...[
-                  _Panel(message: message, isError: false),
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    key: const Key('signUp.done'),
-                    onPressed: _goToSignIn,
-                    child: const Text('Back to sign in'),
-                  ),
-                ] else if (state case SignUpAccountReady(:final message)) ...[
-                  // UC-48 step 8: the account exists; there is no inbox to
-                  // check, so the way on is to sign in (UC-03).
-                  _Panel(
-                    message: message,
-                    isError: false,
-                    icon: Icons.check_circle_outline,
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    key: const Key('signUp.signInNow'),
-                    onPressed: _goToSignIn,
-                    child: const Text('Sign in'),
-                  ),
-                ] else ...[
-                  TextField(
-                    key: const Key('signUp.name'),
-                    controller: _name,
-                    autofocus: true,
-                    enabled: !busy,
-                    textCapitalization: TextCapitalization.words,
-                    decoration: InputDecoration(
-                      labelText: 'Name',
-                      border: const OutlineInputBorder(),
-                      errorText: _errorFor(state, SignUpField.name),
+                onChanged: _reset,
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('signUp.email'),
+                controller: _email,
+                enabled: !busy,
+                keyboardType: TextInputType.emailAddress,
+                autocorrect: false,
+                decoration: InputDecoration(
+                  labelText: 'Email address',
+                  border: const OutlineInputBorder(),
+                  errorText: _errorFor(state, SignUpField.email),
+                ),
+                onChanged: _reset,
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('signUp.password'),
+                controller: _password,
+                enabled: !busy,
+                obscureText: _obscured,
+                decoration: InputDecoration(
+                  labelText: 'Password',
+                  helperText: 'At least 8 characters.',
+                  border: const OutlineInputBorder(),
+                  errorText: _errorFor(state, SignUpField.password),
+                  suffixIcon: IconButton(
+                    key: const Key('signUp.reveal'),
+                    onPressed: () => setState(() => _obscured = !_obscured),
+                    icon: Icon(
+                      _obscured
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
                     ),
-                    onChanged: _reset,
+                    tooltip: _obscured ? 'Show password' : 'Hide password',
                   ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    key: const Key('signUp.email'),
-                    controller: _email,
-                    enabled: !busy,
-                    keyboardType: TextInputType.emailAddress,
-                    autocorrect: false,
-                    decoration: InputDecoration(
-                      labelText: 'Email address',
-                      border: const OutlineInputBorder(),
-                      errorText: _errorFor(state, SignUpField.email),
-                    ),
-                    onChanged: _reset,
+                ),
+                onChanged: _reset,
+                onSubmitted: (_) => busy ? null : _submit(),
+              ),
+              if (codeOffered) ...[
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('signUp.invitationCode'),
+                  controller: _code,
+                  focusNode: _codeFocus,
+                  enabled: !busy,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: InputDecoration(
+                    labelText: state.mode == SignUpMode.inviteOnly
+                        ? 'Invitation code'
+                        : 'Invitation code (optional)',
+                    border: const OutlineInputBorder(),
+                    helperText: underCode.helper,
+                    helperMaxLines: 2,
+                    errorText: underCode.error,
+                    errorMaxLines: 2,
                   ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    key: const Key('signUp.password'),
-                    controller: _password,
-                    enabled: !busy,
-                    obscureText: _obscured,
-                    decoration: InputDecoration(
-                      labelText: 'Password',
-                      helperText: 'At least 8 characters.',
-                      border: const OutlineInputBorder(),
-                      errorText: _errorFor(state, SignUpField.password),
-                      suffixIcon: IconButton(
-                        key: const Key('signUp.reveal'),
-                        onPressed: () => setState(() => _obscured = !_obscured),
-                        icon: Icon(
-                          _obscured
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined,
-                        ),
-                        tooltip: _obscured ? 'Show password' : 'Hide password',
-                      ),
-                    ),
-                    onChanged: _reset,
-                    onSubmitted: (_) => busy ? null : _submit(),
-                  ),
-                  if (codeOffered) ...[
-                    const SizedBox(height: 12),
-                    TextField(
-                      key: const Key('signUp.invitationCode'),
-                      controller: _code,
-                      focusNode: _codeFocus,
-                      enabled: !busy,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      decoration: InputDecoration(
-                        labelText: state.mode == SignUpMode.inviteOnly
-                            ? 'Invitation code'
-                            : 'Invitation code (optional)',
-                        border: const OutlineInputBorder(),
-                        helperText: underCode.helper,
-                        helperMaxLines: 2,
-                        errorText: underCode.error,
-                        errorMaxLines: 2,
-                      ),
-                      onChanged: _codeChanged,
-                      onSubmitted: (_) => busy ? null : _submit(),
-                    ),
-                  ],
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    key: const Key('signUp.submit'),
-                    onPressed: busy ? null : _submit,
-                    child: state.isBusy
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Text('Create account'),
-                  ),
-
-                  if (googleAvailable) ...[
-                    const SizedBox(height: 16),
-                    const _OrDivider(),
-                    const SizedBox(height: 16),
-                    OutlinedButton.icon(
-                      key: const Key('signUp.google'),
-                      onPressed: busy
-                          ? null
-                          : () => _continueWithGoogle(codeOffered: codeOffered),
-                      icon: const Icon(Icons.account_circle_outlined),
-                      label: const Text('Continue with Google'),
-                    ),
-                  ],
-
-                  // A refusal of the code is said under the code field.
-                  if (state case SignUpRefused(:final reason, field: null)) ...[
-                    const SizedBox(height: 16),
-                    _Panel(message: reason, isError: true),
-                  ],
-                  if (state case SignUpUnreachable(:final reason)) ...[
-                    const SizedBox(height: 16),
-                    _Panel(
-                      message: reason,
-                      isError: true,
-                      onRetry: busy ? null : _submit,
-                    ),
-                  ],
-                  // Only Google's own failures are this screen's to show; a
-                  // refused password on the sign-in screen is not. An
-                  // unreachable instance is offered a retry of Google, with
-                  // the field's code as the Google button sends it (#159).
-                  // Neither retry is offered while either path is in flight,
-                  // as the buttons are disabled then: neither path clears the
-                  // other's failure, and a retry beside a running request
-                  // would send a second one.
-                  if (googleMessage case final message?) ...[
-                    const SizedBox(height: 16),
-                    _Panel(
-                      message: message,
-                      isError: true,
-                      onRetry: busy
-                          ? null
-                          : switch (google) {
-                              SignInUnreachable(
-                                attempt: SignInAttempt.google,
-                              ) =>
-                                () => _continueWithGoogle(
-                                  codeOffered: codeOffered,
-                                ),
-                              _ => null,
-                            },
-                      retryKey: const Key('signUp.googleRetry'),
-                    ),
-                  ],
-
-                  const SizedBox(height: 8),
-                  TextButton(
-                    key: const Key('signUp.signIn'),
-                    onPressed: _goToSignIn,
-                    child: const Text('Already have an account? Sign in'),
-                  ),
-                ],
+                  onChanged: _codeChanged,
+                  onSubmitted: (_) => busy ? null : _submit(),
+                ),
               ],
-            ),
-          ),
+              const SizedBox(height: 16),
+              FilledButton(
+                key: const Key('signUp.submit'),
+                onPressed: busy ? null : _submit,
+                child: state.isBusy
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Create account'),
+              ),
+
+              if (googleAvailable) ...[
+                const SizedBox(height: 16),
+                const _OrDivider(),
+                const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  key: const Key('signUp.google'),
+                  onPressed: busy
+                      ? null
+                      : () => _continueWithGoogle(codeOffered: codeOffered),
+                  icon: const Icon(Icons.account_circle_outlined),
+                  label: const Text('Continue with Google'),
+                ),
+              ],
+
+              // A refusal of the code is said under the code field.
+              if (state case SignUpRefused(:final reason, field: null)) ...[
+                const SizedBox(height: 16),
+                _Panel(message: reason, isError: true),
+              ],
+              if (state case SignUpUnreachable(:final reason)) ...[
+                const SizedBox(height: 16),
+                _Panel(
+                  message: reason,
+                  isError: true,
+                  onRetry: busy ? null : _submit,
+                ),
+              ],
+              // Only Google's own failures are this screen's to show; a
+              // refused password on the sign-in screen is not. An
+              // unreachable instance is offered a retry of Google, with
+              // the field's code as the Google button sends it (#159).
+              // Neither retry is offered while either path is in flight,
+              // as the buttons are disabled then: neither path clears the
+              // other's failure, and a retry beside a running request
+              // would send a second one.
+              if (googleMessage case final message?) ...[
+                const SizedBox(height: 16),
+                _Panel(
+                  message: message,
+                  isError: true,
+                  onRetry: busy
+                      ? null
+                      : switch (google) {
+                          SignInUnreachable(attempt: SignInAttempt.google) =>
+                            () => _continueWithGoogle(codeOffered: codeOffered),
+                          _ => null,
+                        },
+                  retryKey: const Key('signUp.googleRetry'),
+                ),
+              ],
+
+              const SizedBox(height: 8),
+              TextButton(
+                key: const Key('signUp.signIn'),
+                onPressed: _goToSignIn,
+                child: const Text('Already have an account? Sign in'),
+              ),
+            ],
+          ],
         ),
       ),
     );
