@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:decimal/decimal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -441,6 +442,23 @@ void main() {
       expect(find.textContaining('forecasts, not records'), findsWidgets);
     });
 
+    testWidgets('Given a projection '
+        'When it is shown '
+        'Then its badge is a pill in the info tone, with the projection\'s '
+        'own symbol', (tester) async {
+      await pumpProjections(tester, FakeProjections());
+
+      final badges = tester.widgetList<BifrostStatusPill>(
+        find.byKey(const Key('projected.label')),
+      );
+      expect(badges, isNotEmpty);
+      for (final badge in badges) {
+        expect(badge.label, 'Projected');
+        expect(badge.tone, BifrostTone.info);
+        expect(badge.icon, Icons.trending_up);
+      }
+    });
+
     testWidgets('Given too little history to project '
         'When the projection returns '
         'Then that is said rather than a forecast built on nothing (AF-01)', (
@@ -512,6 +530,28 @@ void main() {
 
       expect(find.byKey(const Key('obligations.overdue.o1')), findsOneWidget);
       expect(find.textContaining('Overdue by 3 days'), findsWidgets);
+    });
+
+    testWidgets('Given an overdue obligation '
+        'When it is shown '
+        'Then an icon in the error colour sits beside the words, which are '
+        'in the text colour', (tester) async {
+      await pumpProjections(
+        tester,
+        FakeProjections(
+          onObligations: () => Success(obligations_(overdue: true)),
+        ),
+      );
+
+      final words = find.byKey(const Key('obligations.overdue.o1'));
+      final colors = BifrostColors.of(tester.element(words));
+      final line = find.ancestor(of: words, matching: find.byType(Row)).first;
+      final icon = tester.widget<Icon>(
+        find.descendant(of: line, matching: find.byType(Icon)),
+      );
+      expect(icon.icon, Icons.error_outline);
+      expect(icon.color, colors.error);
+      expect(tester.widget<Text>(words).style?.color, isNot(colors.error));
     });
 
     testWidgets('Given nothing committed '

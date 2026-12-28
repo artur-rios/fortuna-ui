@@ -9,6 +9,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -54,11 +55,12 @@ class _ConflictsScreenState extends ConsumerState<ConflictsScreen> {
   );
 
   Future<void> _discard(ReplicaConflict conflict) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showBifrostDialogRoute<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      size: BifrostDialogSize.confirmation,
+      builder: (context) => BifrostDialogLayout(
         key: const Key('localCopy.discardDialog'),
-        title: const Text(discardQuestionTitle),
+        title: discardQuestionTitle,
         content: const Text(discardQuestionText),
         actions: [
           TextButton(
@@ -95,28 +97,48 @@ class _ConflictsScreenState extends ConsumerState<ConflictsScreen> {
       final list = conflicts.requireValue;
       final listed = {for (final c in list) c.entry.sequence};
       body = ListView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.symmetric(
+          horizontal: context.bifrostPageInset,
+          vertical: BifrostSpace.s16,
+        ),
         children: [
           if (message != null) ...[
+            // The error's icon beside the words, in the text colour.
             Semantics(
               liveRegion: true,
-              child: Text(
-                message,
-                key: const Key('localCopy.conflictsMessage'),
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.error_outline,
+                    size: BifrostSpace.s20,
+                    color: BifrostColors.of(context).error,
+                  ),
+                  const SizedBox(width: BifrostSpace.s8),
+                  Expanded(
+                    child: Text(
+                      message,
+                      key: const Key('localCopy.conflictsMessage'),
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: BifrostSpace.s16),
           ],
           if (list.isEmpty)
-            const Text(noConflictsText, key: Key('localCopy.noConflicts'))
+            const BifrostEmptyState(
+              key: Key('localCopy.noConflicts'),
+              icon: Icons.check_circle_outline,
+              title: noConflictsText,
+            )
           else ...[
             if (!online) ...[
               const Text(
                 redoNeedsConnection,
                 key: Key('localCopy.redoNeedsConnection'),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: BifrostSpace.s16),
             ],
             for (final conflict in list)
               _ConflictCard(
@@ -138,30 +160,24 @@ class _ConflictsScreenState extends ConsumerState<ConflictsScreen> {
         ],
       );
     } else if (conflicts.hasError) {
-      body = ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Text(
-            '${conflicts.error}',
-            key: const Key('localCopy.conflictsUnavailable'),
-          ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton(
-              key: const Key('localCopy.conflictsRetry'),
-              onPressed: () => ref.invalidate(conflictsProvider),
-              child: const Text(tryAgainLabel),
-            ),
-          ),
-        ],
+      body = BifrostErrorState(
+        key: const Key('localCopy.conflictsUnavailable'),
+        title: '${conflicts.error}',
+        action: FilledButton(
+          key: const Key('localCopy.conflictsRetry'),
+          onPressed: () => ref.invalidate(conflictsProvider),
+          child: const Text(tryAgainLabel),
+        ),
       );
     } else {
       body = const Center(child: CircularProgressIndicator());
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text(conflictsTitle)),
+      appBar: bifrostPageBar(
+        context,
+        AppBar(title: const Text(conflictsTitle)),
+      ),
       body: body,
     );
   }
@@ -197,9 +213,9 @@ class _ConflictCard extends StatelessWidget {
     final entry = conflict.entry;
     return Card(
       key: Key('localCopy.conflict.${conflict.id}'),
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: BifrostSpace.s12),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(BifrostSpace.s16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -207,13 +223,13 @@ class _ConflictCard extends StatelessWidget {
               describeChange(entry.method, entry.route),
               style: theme.textTheme.titleMedium,
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: BifrostSpace.s4),
             Text(made, style: theme.textTheme.bodySmall),
-            const SizedBox(height: 8),
+            const SizedBox(height: BifrostSpace.s8),
             Text(reason, key: Key('localCopy.conflict.${conflict.id}.reason')),
-            const SizedBox(height: 8),
+            const SizedBox(height: BifrostSpace.s8),
             Wrap(
-              spacing: 8,
+              spacing: BifrostSpace.s8,
               children: [
                 FilledButton(
                   key: Key('localCopy.redo.${conflict.id}'),

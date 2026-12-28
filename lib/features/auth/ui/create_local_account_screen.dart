@@ -12,11 +12,13 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/web/storage_safety.dart';
+import '../../../shared/widgets/entry_page.dart';
 import '../../data_safety/ui/web_risk_statement.dart';
 import '../data/local_account_repository.dart';
 import '../state/local_account_controller.dart';
@@ -67,27 +69,26 @@ class _CreateLocalAccountScreenState
 
   /// `AF-04`. Returns whether leaving is allowed.
   Future<bool> _confirmLeaving() async {
-    final leave = await showDialog<bool>(
+    final leave = await showBifrostDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Leave without keeping your codes?'),
-        content: const Text(
-          'Your recovery codes will not be shown again. Without them, a '
-          'forgotten secret means losing this account and everything in it.',
-        ),
-        actions: [
-          TextButton(
-            key: const Key('localAccount.stay'),
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Go back'),
-          ),
-          TextButton(
-            key: const Key('localAccount.leaveAnyway'),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Leave anyway'),
-          ),
-        ],
+      size: BifrostDialogSize.confirmation,
+      title: 'Leave without keeping your codes?',
+      content: (context) => const Text(
+        'Your recovery codes will not be shown again. Without them, a '
+        'forgotten secret means losing this account and everything in it.',
       ),
+      actions: (context) => [
+        TextButton(
+          key: const Key('localAccount.stay'),
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Go back'),
+        ),
+        TextButton(
+          key: const Key('localAccount.leaveAnyway'),
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Leave anyway'),
+        ),
+      ],
     );
 
     return leave ?? false;
@@ -113,33 +114,30 @@ class _CreateLocalAccountScreenState
         if (await _confirmLeaving()) navigator.pop();
       },
       child: Scaffold(
-        appBar: AppBar(title: const Text('Create a local account')),
-        body: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: switch (state) {
-                LocalAccountCodesShown(:final account) => LocalRecoveryCodes(
-                  account: account,
-                  onConfirmed: ref
-                      .read(localAccountControllerProvider.notifier)
-                      .confirmCodesKept,
-                ),
-                _ => _Form(
-                  isWeb: ref.watch(isWebProvider),
-                  name: _name,
-                  secret: _secret,
-                  state: state,
-                  onSubmit: _create,
-                  onUseServer: widget.onUseServer,
-                  onChanged: ref
-                      .read(localAccountControllerProvider.notifier)
-                      .reset,
-                ),
-              },
+        appBar: entryPageBar(
+          context,
+          title: const Text('Create a local account'),
+        ),
+        body: EntryPage(
+          child: switch (state) {
+            LocalAccountCodesShown(:final account) => LocalRecoveryCodes(
+              account: account,
+              onConfirmed: ref
+                  .read(localAccountControllerProvider.notifier)
+                  .confirmCodesKept,
             ),
-          ),
+            _ => _Form(
+              isWeb: ref.watch(isWebProvider),
+              name: _name,
+              secret: _secret,
+              state: state,
+              onSubmit: _create,
+              onUseServer: widget.onUseServer,
+              onChanged: ref
+                  .read(localAccountControllerProvider.notifier)
+                  .reset,
+            ),
+          },
         ),
       ),
     );
@@ -298,7 +296,7 @@ class _LocalRecoveryCodesState extends State<LocalRecoveryCodes> {
           ),
           child: SelectableText(
             codes.join('\n'),
-            style: const TextStyle(fontFamily: 'monospace', height: 1.6),
+            style: BifrostTextStyles.mono.copyWith(height: 1.6),
           ),
         ),
         const SizedBox(height: 12),
@@ -345,26 +343,34 @@ class _Notice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final colors = BifrostColors.of(context);
 
-    return Container(
-      padding: const EdgeInsets.all(12),
+    // The error's icon in its colour and the words in the text colour, on
+    // the error's tint: never colour alone.
+    return DecoratedBox(
       decoration: BoxDecoration(
-        color: scheme.errorContainer,
-        borderRadius: BorderRadius.circular(8),
+        color: colors.tint(colors.error),
+        borderRadius: BorderRadius.circular(BifrostRadius.card),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.error_outline, size: 20, color: scheme.onErrorContainer),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              message,
-              style: TextStyle(color: scheme.onErrorContainer),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: BifrostSpace.s16,
+          vertical: BifrostSpace.s12,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              Icons.error_outline,
+              size: BifrostSpace.s20,
+              color: colors.error,
             ),
-          ),
-        ],
+            const SizedBox(width: BifrostSpace.s12),
+            Expanded(
+              child: Text(message, style: TextStyle(color: colors.text)),
+            ),
+          ],
+        ),
       ),
     );
   }

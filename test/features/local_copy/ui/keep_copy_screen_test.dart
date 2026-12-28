@@ -5,8 +5,10 @@ import 'package:fortuna_ui/features/auth/data/local_account_repository.dart';
 import 'package:fortuna_ui/features/local_copy/state/keep_copy_controller.dart';
 import 'package:fortuna_ui/features/local_copy/ui/keep_copy_screen.dart';
 import 'package:fortuna_ui/features/local_copy/ui/local_copy_texts.dart';
+import 'package:fortuna_ui/shared/widgets/entry_page.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../support/look_expectations.dart';
 import '../support/fake_controllers.dart';
 
 Finder _key(String key) => find.byKey(Key(key));
@@ -38,6 +40,37 @@ Future<FakeKeepCopy> _pump(
 
 void main() {
   group("Keep this device's copy (UC-61)", () {
+    testWidgets('Given the copy is being kept '
+        'When its screen stands in for the screens '
+        'Then it is framed as the entry screens are, with no way back in '
+        'its bar', (tester) async {
+      await _pump(tester, const KeepCopyTold(0));
+
+      expect(
+        find.ancestor(
+          of: _key('localCopy.keep.name'),
+          matching: find.byType(EntryPage),
+        ),
+        findsOneWidget,
+      );
+      final bar = tester.widget<AppBar>(
+        find.descendant(
+          of: _key('localCopy.keepCopy'),
+          matching: find.byType(AppBar),
+        ),
+      );
+      expect(bar.automaticallyImplyLeading, isFalse);
+    });
+
+    testWidgets('Given a refused secret '
+        'When the form says why '
+        "Then it is an error line: the error's icon beside words in another "
+        'colour', (tester) async {
+      await _pump(tester, const KeepCopyTold(0, reason: 'Too short.'));
+
+      expectErrorLine(tester, _key('localCopy.keep.reason'));
+    });
+
     testWidgets('GivenIdle_WhenShown_ThenScreensOnly (UC-61)', (tester) async {
       await _pump(tester, const KeepCopyIdle());
 
@@ -229,6 +262,10 @@ void main() {
       await tester.enterText(_key('localCopy.keep.code'), 'bbbb-2222');
       await tester.enterText(_key('localCopy.keep.secret'), 'n3w');
       await tester.tap(_key('localCopy.keep.confirm'));
+      await tester.pump();
+      // The entry screens' frame draws the brand above the form: on the
+      // test's 600 px high window its last button is below the fold.
+      await tester.ensureVisible(_key('localCopy.keep.withoutCodes'));
       await tester.pump();
       await tester.tap(_key('localCopy.keep.useSecret'));
       await tester.tap(_key('localCopy.keep.withoutCodes'));

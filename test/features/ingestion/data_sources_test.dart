@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +15,8 @@ import 'package:fortuna_ui/features/ingestion/state/data_source_providers.dart';
 import 'package:fortuna_ui/features/ingestion/ui/data_sources_screen.dart';
 import 'package:fortuna_ui/features/privacy/data/consent_repository.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../support/look_expectations.dart';
 
 class FakeDataSources implements DataSourceRepository {
   FakeDataSources({this.onList});
@@ -407,6 +410,103 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(attempts, 2);
+    });
+
+    testWidgets('Given the sources cannot be read '
+        'When the screen settles '
+        'Then the failure is Bifrost\'s error state, holding the keyed '
+        'retry', (tester) async {
+      await pumpSources(
+        tester,
+        sources: FakeDataSources(
+          onList: () => const Failure(
+            message: 'Data sources could not be read.',
+            kind: FailureKind.serverError,
+          ),
+        ),
+      );
+
+      final failed = find.ancestor(
+        of: find.text('Data sources could not be read.'),
+        matching: find.byType(BifrostErrorState),
+      );
+      expect(failed, findsOneWidget);
+      expect(
+        find.descendant(
+          of: failed,
+          matching: find.byKey(const Key('sources.retry')),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Given no sources '
+        'When the screen settles '
+        'Then its keyed empty state is Bifrost\'s', (tester) async {
+      await pumpSources(
+        tester,
+        sources: FakeDataSources(onList: () => const Success([])),
+      );
+
+      expect(
+        tester.widget(find.byKey(const Key('sources.empty'))),
+        isA<BifrostEmptyState>(),
+      );
+      expect(
+        find.text('This instance supports no data sources.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Given two sources '
+        'When they are listed '
+        'Then their cards are a token apart', (tester) async {
+      await pumpSources(
+        tester,
+        sources: FakeDataSources(
+          onList: () =>
+              Success([source(), source(name: 'excel', kind: SourceKind.file)]),
+        ),
+      );
+
+      final first = tester.getRect(
+        find.byKey(const Key('sources.item.pluggy')),
+      );
+      final second = tester.getRect(
+        find.byKey(const Key('sources.item.excel')),
+      );
+      expect(second.top - first.bottom, BifrostSpace.s12);
+    });
+
+    testWidgets('Given the aggregator is unavailable '
+        'When the failure is shown '
+        'Then the error\'s icon is beside the words, in the text colour', (
+      tester,
+    ) async {
+      await pumpSources(
+        tester,
+        connections: ConnectableConnections(
+          onConnect: () => const Failure(
+            message: 'The aggregator could not be reached.',
+            kind: FailureKind.unreachable,
+          ),
+        ),
+        consents: FakeConsents(
+          consents: [
+            consent(version: 'v2', grantedVersion: 'v2', isCurrent: true),
+          ],
+        ),
+      );
+      await tester.tap(find.byKey(const Key('sources.connect.pluggy')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('sources.connect.reference')),
+        'A Bank',
+      );
+      await tester.tap(find.byKey(const Key('sources.connect.submit')));
+      await tester.pumpAndSettle();
+
+      expectErrorLine(tester, find.byKey(const Key('sources.connectFailed')));
     });
 
     testWidgets('Given a source unavailable in this mode '

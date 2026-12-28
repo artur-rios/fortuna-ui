@@ -1,11 +1,16 @@
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fortuna_ui/app/theme.dart';
 import 'package:fortuna_ui/core/result/result.dart';
 import 'package:fortuna_ui/features/auth/data/two_factor_repository.dart';
 import 'package:fortuna_ui/features/auth/state/two_factor_controller.dart';
 import 'package:fortuna_ui/features/auth/ui/two_factor_screen.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+
+import '../../support/look_expectations.dart';
 
 const _otpUri =
     'otpauth://totp/Fortuna:someone@example.com'
@@ -694,6 +699,41 @@ void main() {
       expect(find.textContaining('will not be shown again'), findsOneWidget);
     });
 
+    testWidgets('Given the recovery codes are showing '
+        'When they are drawn '
+        'Then they sit in a box of the container tone, with the radius of a '
+        'card', (tester) async {
+      await pumpScreen(tester, FakeTwoFactor());
+      await reachRecoveryCodes(tester);
+
+      final codes = find.byKey(const Key('twoFactor.codes'));
+      final colors = BifrostColors.of(tester.element(codes));
+      final decoration =
+          tester.widget<Container>(codes).decoration! as BoxDecoration;
+      expect(decoration.color, colors.container);
+      expect(
+        decoration.borderRadius,
+        BorderRadius.circular(BifrostRadius.card),
+      );
+    });
+
+    testWidgets('Given a desktop window '
+        'When two-factor is off '
+        "Then its status and its form start on the page's keyline, at most "
+        "a form's width", (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pumpScreen(tester, FakeTwoFactor());
+
+      final status = find.byKey(const Key('twoFactor.status'));
+      final inset = pageInsetAt(tester, status);
+      expect(tester.getTopLeft(status).dx, inset);
+      final enable = tester.getRect(find.byKey(const Key('twoFactor.enable')));
+      expect(enable.left, inset);
+      expect(enable.width, BifrostSizes.formMax);
+    });
+
     testWidgets('Given the account cannot hold a second factor '
         'When the screen settles '
         'Then no setup is offered at all (UC-10 AF-05)', (tester) async {
@@ -758,6 +798,60 @@ void main() {
       expect(find.byKey(const Key('twoFactor.status')), findsOneWidget);
     });
 
+    testWidgets('Given an authenticator setup and the recovery codes after it '
+        'When each is shown '
+        "Then the secret and the codes are set in the design system's "
+        'monospace face', (tester) async {
+      await pumpScreen(tester, FakeTwoFactor());
+      await tester.tap(find.byKey(const Key('twoFactor.enable')));
+      await tester.pumpAndSettle();
+
+      final secret = tester.widget<SelectableText>(
+        find.byKey(const Key('twoFactor.secret')),
+      );
+      expect(secret.style?.fontFamily, BifrostTextStyles.mono.fontFamily);
+
+      await tester.enterText(
+        find.byKey(const Key('twoFactor.appCode')),
+        '123456',
+      );
+      await tester.tap(find.byKey(const Key('twoFactor.confirm')));
+      await tester.pumpAndSettle();
+
+      final codes = tester.widget<SelectableText>(
+        find.descendant(
+          of: find.byKey(const Key('twoFactor.codes')),
+          matching: find.byType(SelectableText),
+        ),
+      );
+      expect(codes.style?.fontFamily, BifrostTextStyles.mono.fontFamily);
+    });
+
+    testWidgets('Given the dark theme '
+        'When an authenticator setup is presented '
+        'Then the scannable code is still drawn on a light ground, as '
+        'authenticators read it', (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            twoFactorRepositoryProvider.overrideWithValue(FakeTwoFactor()),
+          ],
+          child: MaterialApp(
+            theme: FortunaTheme.dark(),
+            home: const TwoFactorScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('twoFactor.enable')));
+      await tester.pumpAndSettle();
+
+      final qr = tester.widget<QrImageView>(
+        find.byKey(const Key('twoFactor.qr')),
+      );
+      expect(qr.backgroundColor.computeLuminance(), greaterThan(0.9));
+    });
+
     testWidgets('Given a pending setup '
         'When it is cancelled '
         'Then the configuration says two-factor is off (UC-10 AF-02)', (
@@ -767,6 +861,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('twoFactor.enable')));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('twoFactor.abandon')));
       await tester.tap(find.byKey(const Key('twoFactor.abandon')));
       await tester.pumpAndSettle();
 

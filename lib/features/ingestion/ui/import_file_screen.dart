@@ -2,7 +2,9 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -21,9 +23,12 @@ class ImportFileScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final appBar = AppBar(
-      title: const Text('Import a file'),
-      actions: const [SignOutAction()],
+    final appBar = bifrostPageBar(
+      context,
+      AppBar(
+        title: const Text('Import a file'),
+        actions: const [SignOutAction()],
+      ),
     );
 
     // Offline, the core has no parser: no file is offered for a refusal.
@@ -40,35 +45,44 @@ class ImportFileScreen extends ConsumerWidget {
     final state = ref.watch(importUploadProvider);
     final controller = ref.read(importUploadProvider.notifier);
 
+    // A form: one column at most `BifrostSizes.formMax` wide, on the
+    // keyline. The list itself keeps the panel's width, so its scroll bar
+    // stays at the panel's edge.
     return Scaffold(
       appBar: appBar,
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: ListView(
-            padding: const EdgeInsets.all(24),
-            shrinkWrap: true,
-            children: [
-              Text(
-                'The file is uploaded exactly as it is. Fortuna reads it; '
-                'nothing here changes it.',
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
-              const SizedBox(height: 24),
-
-              for (final source in ImportSource.values) ...[
-                _SourceCard(
-                  source: source,
-                  enabled: state is! ImportUploading,
-                  onChoose: () => unawaited(controller.choose(source)),
-                ),
-                const SizedBox(height: 12),
-              ],
-
-              const SizedBox(height: 12),
-              _StateView(state: state),
-            ],
+      body: LayoutBuilder(
+        builder: (context, constraints) => ListView(
+          padding: EdgeInsetsDirectional.fromSTEB(
+            context.bifrostPageInset,
+            BifrostSpace.s16,
+            math.max(
+              context.bifrostPageInset,
+              constraints.maxWidth -
+                  context.bifrostPageInset -
+                  BifrostSizes.formMax,
+            ),
+            BifrostSpace.s24,
           ),
+          children: [
+            Text(
+              'The file is uploaded exactly as it is. Fortuna reads it; '
+              'nothing here changes it.',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: BifrostSpace.s24),
+
+            for (final source in ImportSource.values) ...[
+              _SourceCard(
+                source: source,
+                enabled: state is! ImportUploading,
+                onChoose: () => unawaited(controller.choose(source)),
+              ),
+              const SizedBox(height: BifrostSpace.s12),
+            ],
+
+            const SizedBox(height: BifrostSpace.s12),
+            _StateView(state: state),
+          ],
         ),
       ),
     );
@@ -87,8 +101,19 @@ class _SourceCard extends StatelessWidget {
   final VoidCallback onChoose;
 
   @override
-  Widget build(BuildContext context) => Card(
-    child: ListTile(
+  Widget build(BuildContext context) {
+    final choose = FilledButton.tonal(
+      // The button changes parent when the window crosses the layout
+      // threshold: the key moves its state (and focus) with it.
+      key: GlobalObjectKey(source),
+      onPressed: enabled ? onChoose : null,
+      child: const Text('Choose file'),
+    );
+    // On a phone the button goes under the words rather than beside them,
+    // so the description keeps the card's width.
+    final stacked = context.bifrostWindowClass == BifrostWindowClass.compact;
+
+    final tile = ListTile(
       leading: Icon(
         source == ImportSource.excel
             ? Icons.table_chart_outlined
@@ -99,12 +124,32 @@ class _SourceCard extends StatelessWidget {
         '${source.description}\nAccepts ${source.acceptedTypesLabel}.',
       ),
       isThreeLine: true,
-      trailing: FilledButton.tonal(
-        onPressed: enabled ? onChoose : null,
-        child: const Text('Choose file'),
-      ),
-    ),
-  );
+      trailing: stacked ? null : choose,
+    );
+
+    return Card(
+      child: stacked
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                tile,
+                Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(
+                    BifrostSpace.s16,
+                    0,
+                    BifrostSpace.s16,
+                    BifrostSpace.s12,
+                  ),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: choose,
+                  ),
+                ),
+              ],
+            )
+          : tile,
+    );
+  }
 }
 
 class _StateView extends ConsumerWidget {
@@ -115,7 +160,7 @@ class _StateView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final controller = ref.read(importUploadProvider.notifier);
-    final theme = Theme.of(context);
+    final colors = BifrostColors.of(context);
 
     return switch (state) {
       ImportIdle() => const SizedBox.shrink(),
@@ -123,15 +168,16 @@ class _StateView extends ConsumerWidget {
       // AF-01, AF-02: refused before anything was sent, naming why.
       ImportRejected(:final reason) => _Notice(
         icon: Icons.block_outlined,
-        colour: theme.colorScheme.error,
+        colour: colors.error,
         title: 'That file was not sent',
         body: reason,
       ),
 
       ImportReady(:final upload) => _Notice(
         icon: Icons.description_outlined,
-        colour: theme.colorScheme.primary,
+        colour: colors.info,
         title: upload.fileName,
+        titleIsData: true,
         body: '${(upload.sizeBytes / 1024).round()} KB, ready to send.',
         child: _RequestForm(
           key: ValueKey(upload),
@@ -142,7 +188,7 @@ class _StateView extends ConsumerWidget {
 
       ImportUploading(:final upload) => _Notice(
         icon: Icons.upload_outlined,
-        colour: theme.colorScheme.primary,
+        colour: colors.info,
         title: 'Sending ${upload.fileName}…',
         body: 'The file is being uploaded exactly as it is.',
         progress: true,
@@ -151,7 +197,7 @@ class _StateView extends ConsumerWidget {
       // AF-04, AF-05: the reason, and the same file offered again.
       ImportFailed(:final upload, :final reason, :final canRetry) => _Notice(
         icon: Icons.error_outline,
-        colour: theme.colorScheme.error,
+        colour: colors.error,
         title: 'The import did not start',
         body: reason,
         action: canRetry
@@ -164,7 +210,7 @@ class _StateView extends ConsumerWidget {
 
       ImportStarted() => _Notice(
         icon: Icons.check_circle_outline,
-        colour: theme.colorScheme.primary,
+        colour: colors.success,
         title: 'The import has started',
         body:
             'It runs on the instance. You can follow it under Imports, and '
@@ -187,11 +233,15 @@ class _Notice extends StatelessWidget {
     this.action,
     this.child,
     this.progress = false,
+    this.titleIsData = false,
   });
 
   final IconData icon;
   final Color colour;
   final String title;
+
+  /// Whether the title is data (a file's name), drawn in the mono style.
+  final bool titleIsData;
   final String body;
   final Widget? action;
 
@@ -202,34 +252,36 @@ class _Notice extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Card(
     child: Padding(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(BifrostSpace.s16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               Icon(icon, color: colour),
-              const SizedBox(width: 12),
+              const SizedBox(width: BifrostSpace.s12),
               Expanded(
                 child: Text(
                   title,
-                  style: Theme.of(context).textTheme.titleSmall,
+                  style: titleIsData
+                      ? BifrostTextStyles.mono
+                      : Theme.of(context).textTheme.titleSmall,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: BifrostSpace.s8),
           Text(body),
           if (child case final Widget child) ...[
-            const SizedBox(height: 16),
+            const SizedBox(height: BifrostSpace.s16),
             child,
           ],
           if (progress) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
             const LinearProgressIndicator(),
           ],
           if (action case final Widget action) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
             Align(alignment: Alignment.centerRight, child: action),
           ],
         ],
@@ -333,14 +385,11 @@ class _RequestFormState extends ConsumerState<_RequestForm> {
 
   Widget _column(String key, String label, TextEditingController controller) =>
       Padding(
-        padding: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.only(bottom: BifrostSpace.s12),
         child: TextField(
           key: Key(key),
           controller: controller,
-          decoration: InputDecoration(
-            labelText: label,
-            border: const OutlineInputBorder(),
-          ),
+          decoration: InputDecoration(labelText: label),
         ),
       );
 
@@ -372,7 +421,6 @@ class _RequestFormState extends ConsumerState<_RequestForm> {
           isExpanded: true,
           decoration: InputDecoration(
             labelText: _workbook ? 'Account or card' : 'Credit card',
-            border: const OutlineInputBorder(),
           ),
           items: [
             for (final option in targets)
@@ -384,12 +432,12 @@ class _RequestFormState extends ConsumerState<_RequestForm> {
           onChanged: (value) => setState(() => _targetId = value),
         ),
         if (_workbook) ...[
-          const SizedBox(height: 16),
+          const SizedBox(height: BifrostSpace.s16),
           Text(
             'Name each column as its header reads in the workbook.',
             style: theme.textTheme.bodySmall,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: BifrostSpace.s12),
           _column('import.dateColumn', 'Date column', _date),
           _column('import.amountColumn', 'Amount column', _amount),
           _column(
@@ -424,21 +472,29 @@ class _RequestFormState extends ConsumerState<_RequestForm> {
           ),
         ],
         if (_error case final message?) ...[
-          const SizedBox(height: 8),
-          Text(
-            message,
-            key: const Key('import.requestError'),
-            style: TextStyle(color: theme.colorScheme.error),
+          const SizedBox(height: BifrostSpace.s8),
+          // The error's icon in its colour, the words in the text colour.
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.error_outline,
+                size: BifrostSpace.s20,
+                color: BifrostColors.of(context).error,
+              ),
+              const SizedBox(width: BifrostSpace.s8),
+              Expanded(
+                child: Text(message, key: const Key('import.requestError')),
+              ),
+            ],
           ),
         ],
-        const SizedBox(height: 12),
-        Align(
-          alignment: Alignment.centerRight,
-          child: FilledButton(
-            key: const Key('import.submit'),
-            onPressed: () => _submit(targets),
-            child: const Text('Import this file'),
-          ),
+        const SizedBox(height: BifrostSpace.s12),
+        // The form's primary action, the column's full width.
+        FilledButton(
+          key: const Key('import.submit'),
+          onPressed: () => _submit(targets),
+          child: const Text('Import this file'),
         ),
       ],
     );

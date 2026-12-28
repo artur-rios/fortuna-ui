@@ -1,3 +1,4 @@
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/navigation/external_page_opener.dart';
@@ -16,6 +17,7 @@ import 'package:fortuna_ui/features/preferences/state/preferences_controller.dar
 import 'package:material_ui/material_ui.dart';
 
 import '../../../support/fake_external_page_opener.dart';
+import '../../../support/look_expectations.dart';
 
 const _gib = 1024 * 1024 * 1024;
 
@@ -258,6 +260,65 @@ void main() {
       await _pump(tester, hasInstance: false);
 
       expect(find.byKey(const Key('billing.plans.none')), findsOneWidget);
+    });
+
+    testWidgets('Given the plans cannot be read '
+        'When the screen says so '
+        "Then it is Bifrost's error state, holding the reason and the "
+        'keyed retry', (tester) async {
+      await _pump(
+        tester,
+        offer: const Failure(
+          message: 'The instance did not answer.',
+          kind: FailureKind.unreachable,
+        ),
+      );
+
+      final state = find.byType(BifrostErrorState);
+      expect(
+        find.descendant(
+          of: state,
+          matching: find.text('The instance did not answer.'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: state,
+          matching: find.byKey(const Key('billing.plans.retry')),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Given a desktop window '
+        'When the plans are shown '
+        "Then their cards start on the page's keyline, at most a form's "
+        'width', (tester) async {
+      await _pump(tester);
+
+      final card = find
+          .ancestor(of: find.text('Sync').first, matching: find.byType(Card))
+          .first;
+      final inset = pageInsetAt(tester, card);
+      expect(tester.getRect(card).left, inset);
+      expect(tester.getRect(card).width, BifrostSizes.formMax);
+    });
+
+    testWidgets('Given a desktop window '
+        'When the legal links are shown under the plans '
+        "Then they are links whose first label starts on the page's keyline", (
+      tester,
+    ) async {
+      await _pump(tester);
+
+      final features = find.byKey(const Key('billing.plans.link.features'));
+      expect(tester.widget(features), isA<BifrostLinkButton>());
+      final label = find.descendant(
+        of: features,
+        matching: find.text('Features'),
+      );
+      expect(tester.getTopLeft(label).dx, pageInsetAt(tester, label));
     });
 
     testWidgets('GivenUnreachable_WhenShown_ThenReasonAndTryAgain (AF-03)', (

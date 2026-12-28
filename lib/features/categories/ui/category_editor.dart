@@ -1,6 +1,7 @@
 /// Creating and editing a category (UC-26 steps 2–5, AF-01, AF-02).
 library;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,7 +13,7 @@ Future<void> showCategoryEditor(
   BuildContext context,
   WidgetRef ref, {
   Category? editing,
-}) => showDialog<void>(
+}) => showBifrostDialogRoute<void>(
   context: context,
   builder: (context) => _CategoryEditor(editing: editing),
 );
@@ -57,12 +58,10 @@ class _CategoryEditorState extends ConsumerState<_CategoryEditor> {
     // were submitted anyway, the API's refusal would still be shown below.
     final candidates = tree?.validParentsFor(widget.editing) ?? const [];
 
-    return AlertDialog(
-      title: Text(
-        widget.editing == null
-            ? 'New category'
-            : 'Edit ${widget.editing!.name}',
-      ),
+    return BifrostDialogLayout(
+      title: widget.editing == null
+          ? 'New category'
+          : 'Edit ${widget.editing!.name}',
       content: Form(
         key: _formKey,
         child: Column(
@@ -79,8 +78,9 @@ class _CategoryEditorState extends ConsumerState<_CategoryEditor> {
                   : null,
               onFieldSubmitted: (_) => _submit(),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: BifrostSpace.s16),
             DropdownButtonFormField<String?>(
+              isExpanded: true,
               initialValue: _parentId,
               decoration: const InputDecoration(labelText: 'Parent'),
               items: [
@@ -96,10 +96,19 @@ class _CategoryEditorState extends ConsumerState<_CategoryEditor> {
               onChanged: (value) => setState(() => _parentId = value),
             ),
             if (_refusal case final String refusal) ...[
-              const SizedBox(height: 16),
-              Text(
-                refusal,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              const SizedBox(height: BifrostSpace.s16),
+              // The error's icon in its colour, the words in the text colour.
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.error_outline,
+                    size: BifrostSpace.s20,
+                    color: BifrostColors.of(context).error,
+                  ),
+                  const SizedBox(width: BifrostSpace.s8),
+                  Expanded(child: Text(refusal)),
+                ],
               ),
             ],
           ],

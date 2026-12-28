@@ -10,6 +10,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -77,45 +78,52 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
     final theme = Theme.of(context);
     final progress = ref.watch(exportControllerProvider);
 
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.only(
-          left: 24,
-          right: 24,
-          top: 24,
-          bottom: 24 + MediaQuery.of(context).viewInsets.bottom,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Export', style: theme.textTheme.titleLarge),
-            const SizedBox(height: 16),
+    // On the sheet's own inset, under the drag handle the theme gives it;
+    // clear of the keyboard and the system's bottom inset, and scrolled when
+    // taller than the window.
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(
+            BifrostSpace.s24,
+            0,
+            BifrostSpace.s24,
+            BifrostSpace.s24,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Export', style: theme.textTheme.titleLarge),
+              const SizedBox(height: BifrostSpace.s16),
 
-            // AF-01: not offered, and the reason said rather than left to be
-            // inferred from a disabled button.
-            if (!widget.hasData)
-              const _NothingToExport()
-            else
-              switch (progress) {
-                ExportIdle() => _Chooser(
-                  format: _format,
-                  filters: widget.filters,
-                  onFormat: (value) => setState(() => _format = value),
-                  onProduce: _produce,
-                ),
-                ExportRunning(:final export) => _Running(export: export),
-                ExportReady(:final saveRefusal) => _Ready(
-                  saveRefusal: saveRefusal,
-                ),
-                ExportSaved(:final path) => _Saved(path: path),
-                ExportFailed(:final reason) => _Failed(
-                  reason: reason,
-                  onRetry: _produce,
-                ),
-                ExportExpired() => _Expired(onProduceAnother: _produce),
-              },
-          ],
+              // AF-01: not offered, and the reason said rather than left to be
+              // inferred from a disabled button.
+              if (!widget.hasData)
+                const _NothingToExport()
+              else
+                switch (progress) {
+                  ExportIdle() => _Chooser(
+                    format: _format,
+                    filters: widget.filters,
+                    onFormat: (value) => setState(() => _format = value),
+                    onProduce: _produce,
+                  ),
+                  ExportRunning(:final export) => _Running(export: export),
+                  ExportReady(:final saveRefusal) => _Ready(
+                    saveRefusal: saveRefusal,
+                  ),
+                  ExportSaved(:final path) => _Saved(path: path),
+                  ExportFailed(:final reason) => _Failed(
+                    reason: reason,
+                    onRetry: _produce,
+                  ),
+                  ExportExpired() => _Expired(onProduceAnother: _produce),
+                },
+            ],
+          ),
         ),
       ),
     );
@@ -138,30 +146,17 @@ class _NothingToExport extends StatelessWidget {
   const _NothingToExport();
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) => BifrostEmptyState(
     key: const Key('export.nothingToExport'),
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      const Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.info_outline),
-          SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              'There is nothing in this view to export. Widen the filters, '
-              'or record something first.',
-            ),
-          ),
-        ],
-      ),
-      const SizedBox(height: 20),
-      FilledButton(
-        key: const Key('export.close'),
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Close'),
-      ),
-    ],
+    icon: Icons.info_outline,
+    title:
+        'There is nothing in this view to export. Widen the filters, '
+        'or record something first.',
+    action: FilledButton(
+      key: const Key('export.close'),
+      onPressed: () => Navigator.of(context).pop(),
+      child: const Text('Close'),
+    ),
   );
 }
 
@@ -191,12 +186,12 @@ class _Chooser extends StatelessWidget {
         Card(
           key: const Key('export.scope'),
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(BifrostSpace.s16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text('What this will cover', style: theme.textTheme.titleSmall),
-                const SizedBox(height: 8),
+                const SizedBox(height: BifrostSpace.s8),
                 if (filters.isEmpty)
                   const Text(
                     'Everything in this view. No filters are applied.',
@@ -215,10 +210,10 @@ class _Chooser extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: BifrostSpace.s16),
 
         Text('Format', style: theme.textTheme.titleSmall),
-        const SizedBox(height: 8),
+        const SizedBox(height: BifrostSpace.s8),
         SegmentedButton<ExportFormat>(
           key: const Key('export.format'),
           segments: [
@@ -231,7 +226,7 @@ class _Chooser extends StatelessWidget {
           selected: {format},
           onSelectionChanged: (selection) => onFormat(selection.first),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: BifrostSpace.s12),
 
         Text(
           'The instance produces the file. Nothing is rendered here, so what '
@@ -239,7 +234,7 @@ class _Chooser extends StatelessWidget {
           style: theme.textTheme.bodySmall,
         ),
 
-        const SizedBox(height: 20),
+        const SizedBox(height: BifrostSpace.s20),
         FilledButton(
           key: const Key('export.produce'),
           onPressed: () => unawaited(onProduce()),
@@ -266,13 +261,13 @@ class _Running extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const LinearProgressIndicator(),
-        const SizedBox(height: 16),
+        const SizedBox(height: BifrostSpace.s16),
         Text(
           export == null
               ? 'Asking the instance to produce it…'
               : 'The instance is producing it.',
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: BifrostSpace.s8),
         Text(
           // AF-05, said rather than implied: closing this does not cancel it.
           'You can close this and carry on — the export keeps going, and you '
@@ -280,7 +275,7 @@ class _Running extends StatelessWidget {
           key: const Key('export.running.keepsGoing'),
           style: theme.textTheme.bodySmall,
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: BifrostSpace.s20),
         TextButton(
           key: const Key('export.running.close'),
           onPressed: () => Navigator.of(context).pop(),
@@ -311,20 +306,30 @@ class _Ready extends ConsumerWidget {
         // AF-03: the refusal is reported and the save offered again. The file
         // has not gone anywhere.
         if (saveRefusal case final refusal?) ...[
-          const SizedBox(height: 12),
-          Text(
-            refusal,
-            key: const Key('export.saveRefused'),
-            style: TextStyle(color: theme.colorScheme.error),
+          const SizedBox(height: BifrostSpace.s12),
+          // The error's icon in its colour, the words in the text colour.
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.error_outline,
+                size: BifrostSpace.s20,
+                color: BifrostColors.of(context).error,
+              ),
+              const SizedBox(width: BifrostSpace.s8),
+              Expanded(
+                child: Text(refusal, key: const Key('export.saveRefused')),
+              ),
+            ],
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: BifrostSpace.s4),
           Text(
             'The file is still here. Choose another place for it.',
             style: theme.textTheme.bodySmall,
           ),
         ],
 
-        const SizedBox(height: 20),
+        const SizedBox(height: BifrostSpace.s20),
         FilledButton(
           key: const Key('export.save'),
           onPressed: () =>
@@ -353,13 +358,13 @@ class _Saved extends StatelessWidget {
             Icons.check_circle_outline,
             color: Theme.of(context).colorScheme.primary,
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: BifrostSpace.s12),
           const Expanded(child: Text('Saved.')),
         ],
       ),
-      const SizedBox(height: 8),
+      const SizedBox(height: BifrostSpace.s8),
       Text(path, style: Theme.of(context).textTheme.bodySmall),
-      const SizedBox(height: 20),
+      const SizedBox(height: BifrostSpace.s20),
       FilledButton(
         key: const Key('export.done'),
         onPressed: () => Navigator.of(context).pop(),
@@ -377,22 +382,14 @@ class _Failed extends StatelessWidget {
   final Future<void> Function() onRetry;
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) => BifrostErrorState(
     key: const Key('export.failed'),
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Text(
-        reason,
-        style: TextStyle(color: Theme.of(context).colorScheme.error),
-      ),
-      const SizedBox(height: 20),
-      FilledButton(
-        key: const Key('export.retry'),
-        onPressed: () => unawaited(onRetry()),
-        child: const Text('Try again'),
-      ),
-    ],
+    title: reason,
+    action: FilledButton(
+      key: const Key('export.retry'),
+      onPressed: () => unawaited(onRetry()),
+      child: const Text('Try again'),
+    ),
   );
 }
 
@@ -412,7 +409,7 @@ class _Expired extends StatelessWidget {
         'That export is no longer available — the instance keeps one only '
         'for a while. Producing another takes a moment.',
       ),
-      const SizedBox(height: 20),
+      const SizedBox(height: BifrostSpace.s20),
       FilledButton(
         key: const Key('export.produceAnother'),
         onPressed: () => unawaited(onProduceAnother()),

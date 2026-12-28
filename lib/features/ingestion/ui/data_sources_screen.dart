@@ -13,6 +13,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -43,43 +44,38 @@ class _DataSourcesScreenState extends ConsumerState<DataSourcesScreen> {
     final sources = ref.watch(dataSourcesProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Data sources')),
+      appBar: bifrostPageBar(
+        context,
+        AppBar(title: const Text('Data sources')),
+      ),
       body: sources.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('$error', textAlign: TextAlign.center),
-                const SizedBox(height: 24),
-                FilledButton(
-                  key: const Key('sources.retry'),
-                  onPressed: () => ref.invalidate(dataSourcesProvider),
-                  child: const Text('Try again'),
-                ),
-              ],
-            ),
+        error: (error, _) => BifrostErrorState(
+          title: '$error',
+          action: FilledButton(
+            key: const Key('sources.retry'),
+            onPressed: () => ref.invalidate(dataSourcesProvider),
+            child: const Text('Try again'),
           ),
         ),
         data: (list) {
           if (list.isEmpty) {
-            return const Center(
+            return const BifrostEmptyState(
               key: Key('sources.empty'),
-              child: Padding(
-                padding: EdgeInsets.all(32),
-                child: Text(
-                  'This instance supports no data sources.',
-                  textAlign: TextAlign.center,
-                ),
-              ),
+              icon: Icons.input_outlined,
+              title: 'This instance supports no data sources.',
             );
           }
 
-          return ListView.builder(
-            padding: const EdgeInsets.all(12),
+          // The keyline: the cards on the page's inset, a token apart.
+          return ListView.separated(
+            padding: EdgeInsets.symmetric(
+              horizontal: context.bifrostPageInset,
+              vertical: BifrostSpace.s12,
+            ),
             itemCount: list.length,
+            separatorBuilder: (context, index) =>
+                const SizedBox(height: BifrostSpace.s12),
             itemBuilder: (context, index) => _SourceTile(source: list[index]),
           );
         },
@@ -100,7 +96,7 @@ class _SourceTile extends ConsumerWidget {
     return Card(
       key: Key('sources.item.${source.name}'),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(BifrostSpace.s16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -111,7 +107,7 @@ class _SourceTile extends ConsumerWidget {
                       ? Icons.description_outlined
                       : Icons.account_balance_outlined,
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: BifrostSpace.s12),
                 Expanded(
                   child: Text(
                     source.displayName,
@@ -124,16 +120,16 @@ class _SourceTile extends ConsumerWidget {
             // AF-06: listed, marked unavailable, and explained in the
             // instance's own words rather than this client's guess.
             if (!source.isAvailable) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: BifrostSpace.s8),
               Row(
                 key: Key('sources.unavailable.${source.name}'),
                 children: [
                   Icon(
                     Icons.block_outlined,
-                    size: 16,
-                    color: theme.colorScheme.onSurfaceVariant,
+                    size: BifrostSpace.s16,
+                    color: BifrostColors.of(context).muted,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: BifrostSpace.s8),
                   Expanded(
                     child: Text(
                       source.unavailableReason ?? 'Not available in this mode.',
@@ -143,7 +139,7 @@ class _SourceTile extends ConsumerWidget {
                 ],
               ),
             ] else if (source.kind == SourceKind.network) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               FilledButton.icon(
                 key: Key('sources.connect.${source.name}'),
                 icon: const Icon(Icons.link),
@@ -184,7 +180,7 @@ class _SourceTile extends ConsumerWidget {
 
     if (!context.mounted) return;
 
-    await showDialog<void>(
+    await showBifrostDialogRoute<void>(
       context: context,
       builder: (context) => _ConnectDialog(source: source),
     );
@@ -204,8 +200,9 @@ Future<bool?> showDisclosure(
   BuildContext context,
   WidgetRef ref, {
   required Consent? consent,
-}) => showDialog<bool>(
+}) => showBifrostDialogRoute<bool>(
   context: context,
+  size: BifrostDialogSize.confirmation,
   builder: (context) => _DisclosureDialog(consent: consent),
 );
 
@@ -267,11 +264,9 @@ class _DisclosureDialogState extends ConsumerState<_DisclosureDialog> {
     final consent = widget.consent;
     final isOutdated = consent?.isOutdated ?? false;
 
-    return AlertDialog(
+    return BifrostDialogLayout(
       key: const Key('sources.disclosure'),
-      title: Text(
-        isOutdated ? 'The disclosure has changed' : 'Before connecting',
-      ),
+      title: isOutdated ? 'The disclosure has changed' : 'Before connecting',
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -281,7 +276,7 @@ class _DisclosureDialogState extends ConsumerState<_DisclosureDialog> {
             // indistinguishable from being asked twice by mistake.
             if (isOutdated)
               Padding(
-                padding: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.only(bottom: BifrostSpace.s12),
                 child: Text(
                   'You agreed to an earlier version of this. It has changed, '
                   'so the decision is being asked again.',
@@ -294,7 +289,7 @@ class _DisclosureDialogState extends ConsumerState<_DisclosureDialog> {
               'Connecting an institution shares your financial data with an '
               'external service so it can be read on your behalf.',
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
             const Text('• What is shared: your account and transaction data.'),
             const Text(
               '• Who with: the aggregation service this instance is '
@@ -305,12 +300,12 @@ class _DisclosureDialogState extends ConsumerState<_DisclosureDialog> {
               '• Why: so movements can be imported without being entered by '
               'hand.',
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
             const Text('You can withdraw this at any time from Privacy.'),
 
             if (consent?.currentVersion case final version?
                 when version.isNotEmpty) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               Text(
                 'Version $version',
                 key: const Key('sources.disclosure.version'),
@@ -319,11 +314,24 @@ class _DisclosureDialogState extends ConsumerState<_DisclosureDialog> {
             ],
 
             if (_error case final message?) ...[
-              const SizedBox(height: 16),
-              Text(
-                message,
-                key: const Key('sources.disclosure.error'),
-                style: TextStyle(color: theme.colorScheme.error),
+              const SizedBox(height: BifrostSpace.s16),
+              // The error's icon in its colour, the words in the text colour.
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.error_outline,
+                    size: BifrostSpace.s20,
+                    color: BifrostColors.of(context).error,
+                  ),
+                  const SizedBox(width: BifrostSpace.s8),
+                  Expanded(
+                    child: Text(
+                      message,
+                      key: const Key('sources.disclosure.error'),
+                    ),
+                  ),
+                ],
               ),
             ],
           ],
@@ -407,11 +415,9 @@ class _ConnectDialogState extends ConsumerState<_ConnectDialog> {
           ? outcome.connection
           : (outcome! as AlreadyConnected).existing;
 
-      return AlertDialog(
+      return BifrostDialogLayout(
         key: const Key('sources.connected'),
-        title: Text(
-          outcome is AlreadyConnected ? 'Already connected' : 'Connected',
-        ),
+        title: outcome is AlreadyConnected ? 'Already connected' : 'Connected',
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -422,12 +428,12 @@ class _ConnectDialogState extends ConsumerState<_ConnectDialog> {
                 'created — here is the existing one.',
                 key: Key('sources.alreadyConnected'),
               ),
-            const SizedBox(height: 8),
+            const SizedBox(height: BifrostSpace.s8),
             Text(
               connection.externalReference ?? 'Connected',
               style: theme.textTheme.titleSmall,
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: BifrostSpace.s4),
             Text(
               'State: ${connection.state.name}',
               key: const Key('sources.connected.state'),
@@ -445,8 +451,8 @@ class _ConnectDialogState extends ConsumerState<_ConnectDialog> {
       );
     }
 
-    return AlertDialog(
-      title: Text('Connect ${widget.source.displayName}'),
+    return BifrostDialogLayout(
+      title: 'Connect ${widget.source.displayName}',
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -462,20 +468,32 @@ class _ConnectDialogState extends ConsumerState<_ConnectDialog> {
                 helperText: widget.source.requiredInputs.isEmpty
                     ? 'As the instance identifies it.'
                     : 'Required: ${widget.source.requiredInputs.join(', ')}',
-                border: const OutlineInputBorder(),
               ),
             ),
 
             if (outcome case final ConsentMissing missing) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: BifrostSpace.s16),
               // AF-03: the API named a consent, so the disclosure is offered
               // rather than a bare error the user cannot act on.
-              Text(
-                missing.reason,
-                key: const Key('sources.consentMissing'),
-                style: TextStyle(color: theme.colorScheme.error),
+              // The error's icon in its colour, the words in the text colour.
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.error_outline,
+                    size: BifrostSpace.s20,
+                    color: BifrostColors.of(context).error,
+                  ),
+                  const SizedBox(width: BifrostSpace.s8),
+                  Expanded(
+                    child: Text(
+                      missing.reason,
+                      key: const Key('sources.consentMissing'),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: BifrostSpace.s8),
               OutlinedButton(
                 key: const Key('sources.consentMissing.review'),
                 onPressed: () async {
@@ -496,11 +514,24 @@ class _ConnectDialogState extends ConsumerState<_ConnectDialog> {
             ],
 
             if (outcome case final ConnectFailed failed) ...[
-              const SizedBox(height: 16),
-              Text(
-                failed.reason,
-                key: const Key('sources.connectFailed'),
-                style: TextStyle(color: theme.colorScheme.error),
+              const SizedBox(height: BifrostSpace.s16),
+              // The error's icon in its colour, the words in the text colour.
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.error_outline,
+                    size: BifrostSpace.s20,
+                    color: BifrostColors.of(context).error,
+                  ),
+                  const SizedBox(width: BifrostSpace.s8),
+                  Expanded(
+                    child: Text(
+                      failed.reason,
+                      key: const Key('sources.connectFailed'),
+                    ),
+                  ),
+                ],
               ),
               // AF-05: retry where retrying could plausibly help.
               if (failed.action case final action?)
@@ -509,7 +540,7 @@ class _ConnectDialogState extends ConsumerState<_ConnectDialog> {
                   beforeSeePlans: () => Navigator.of(context).pop(),
                 ),
               if (failed.isRetryable) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: BifrostSpace.s8),
                 OutlinedButton(
                   key: const Key('sources.connectFailed.retry'),
                   onPressed: _busy ? null : () => unawaited(_connect()),

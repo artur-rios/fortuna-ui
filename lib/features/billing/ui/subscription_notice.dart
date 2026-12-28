@@ -11,6 +11,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -22,6 +23,8 @@ import '../../../core/format/supported_locales.dart';
 import '../../../core/network/local_copy_access.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
+import '../../../shared/widgets/band_inset.dart';
+import '../../../shared/widgets/entry_page.dart';
 import '../../local_copy/state/keep_copy_controller.dart';
 import '../../local_copy/ui/copy_sign_out_dialog.dart';
 import '../../local_copy/ui/local_copy_texts.dart';
@@ -231,32 +234,54 @@ class _Banner extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final scheme = Theme.of(context).colorScheme;
+    final colors = BifrostColors.of(context);
     return Material(
-      color: scheme.errorContainer,
+      color: colors.tint(colors.error),
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+          // From the shell's edge: the page's inset on a phone, where the
+          // panels start from the wide layout up.
+          padding: EdgeInsets.fromLTRB(
+            bandInset(context),
+            BifrostSpace.s12,
+            BifrostSpace.s8,
+            BifrostSpace.s4,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: Semantics(
-                  container: true,
-                  liveRegion: true,
-                  child: Text(
-                    text,
-                    key: textKey,
-                    style: TextStyle(color: scheme.onErrorContainer),
-                  ),
+                padding: const EdgeInsets.only(right: BifrostSpace.s8),
+                // The error's icon in its colour, the words in the text
+                // colour: never colour alone.
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.error_outline,
+                      size: BifrostSpace.s20,
+                      color: colors.error,
+                    ),
+                    const SizedBox(width: BifrostSpace.s12),
+                    Expanded(
+                      child: Semantics(
+                        container: true,
+                        liveRegion: true,
+                        child: Text(
+                          text,
+                          key: textKey,
+                          style: TextStyle(color: colors.text),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               Align(
                 alignment: Alignment.centerRight,
                 child: Wrap(
-                  spacing: 8,
+                  spacing: BifrostSpace.s8,
                   children: [
                     if (payNow) const _PayNow(),
                     if (takeData && _keepsCopy(ref))
@@ -329,69 +354,64 @@ class _Gate extends ConsumerWidget {
         ? 'Your subscription has ended.'
         : "Using your account on Fortuna's server needs a subscription.";
 
+    // In place of the shell: one question in the middle of the window, in
+    // the entry screens' frame.
     return Scaffold(
-      appBar: AppBar(
+      appBar: entryPageBar(
+        context,
         title: const Text('Subscription'),
         automaticallyImplyLeading: false,
       ),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: Column(
-              key: const Key('billing.notice.gate'),
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(text, key: const Key('billing.notice.gateText')),
-                const SizedBox(height: 8),
-                const Text(
-                  'Everything else in Fortuna is free on this device.',
-                ),
-                const SizedBox(height: 24),
-                FilledButton(
-                  key: const Key('billing.notice.plans'),
-                  onPressed: () => context.go(Routes.plans),
-                  child: const Text('See plans'),
-                ),
-                if (_copyElsewhere(ref)) ...[
-                  // A65: the copy is another tab's to keep.
-                  const SizedBox(height: 8),
-                  const Text(
-                    copyHeldElsewhere,
-                    key: Key('localCopy.heldElsewhere'),
-                  ),
-                ] else if (_keepsCopy(ref)) ...[
-                  const SizedBox(height: 8),
-                  const _KeepCopy(outlined: true),
-                ] else if (watch.endedAndKept) ...[
-                  const SizedBox(height: 8),
-                  OutlinedButton(
-                    key: const Key('billing.notice.takeData'),
-                    onPressed: () => unawaited(_takeData(context)),
-                    child: const Text('Take my data'),
-                  ),
-                ],
-                // Billing only says something to an account that holds a
-                // subscription: one that never did subscribes from the plans.
-                if (status?.hasSubscription ?? false) ...[
-                  const SizedBox(height: 8),
-                  TextButton(
-                    key: const Key('billing.notice.billing'),
-                    onPressed: () => context.go(Routes.settingsBilling),
-                    child: const Text('Billing'),
-                  ),
-                ],
-                const SizedBox(height: 8),
-                TextButton(
-                  key: const Key('billing.notice.signOut'),
-                  onPressed: () => unawaited(_signOut(context, ref)),
-                  child: const Text('Sign out'),
-                ),
-              ],
+      body: EntryPage(
+        child: Column(
+          key: const Key('billing.notice.gate'),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(text, key: const Key('billing.notice.gateText')),
+            const SizedBox(height: BifrostSpace.s8),
+            const Text('Everything else in Fortuna is free on this device.'),
+            const SizedBox(height: BifrostSpace.s24),
+            FilledButton(
+              key: const Key('billing.notice.plans'),
+              onPressed: () => context.go(Routes.plans),
+              child: const Text('See plans'),
             ),
-          ),
+            if (_copyElsewhere(ref)) ...[
+              // A65: the copy is another tab's to keep.
+              const SizedBox(height: BifrostSpace.s8),
+              const Text(
+                copyHeldElsewhere,
+                key: Key('localCopy.heldElsewhere'),
+              ),
+            ] else if (_keepsCopy(ref)) ...[
+              const SizedBox(height: BifrostSpace.s8),
+              const _KeepCopy(outlined: true),
+            ] else if (watch.endedAndKept) ...[
+              const SizedBox(height: BifrostSpace.s8),
+              OutlinedButton(
+                key: const Key('billing.notice.takeData'),
+                onPressed: () => unawaited(_takeData(context)),
+                child: const Text('Take my data'),
+              ),
+            ],
+            // Billing only says something to an account that holds a
+            // subscription: one that never did subscribes from the plans.
+            if (status?.hasSubscription ?? false) ...[
+              const SizedBox(height: BifrostSpace.s8),
+              TextButton(
+                key: const Key('billing.notice.billing'),
+                onPressed: () => context.go(Routes.settingsBilling),
+                child: const Text('Billing'),
+              ),
+            ],
+            const SizedBox(height: BifrostSpace.s8),
+            TextButton(
+              key: const Key('billing.notice.signOut'),
+              onPressed: () => unawaited(_signOut(context, ref)),
+              child: const Text('Sign out'),
+            ),
+          ],
         ),
       ),
     );

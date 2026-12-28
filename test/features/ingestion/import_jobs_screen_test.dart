@@ -1,3 +1,4 @@
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +13,8 @@ import 'package:fortuna_ui/features/ingestion/data/import_job_repository.dart';
 import 'package:fortuna_ui/features/ingestion/ui/import_jobs_screen.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../support/look_expectations.dart';
 
 class FakeJobRepository implements ImportJobRepository {
   FakeJobRepository(this.next, {this.totalPages = 1});
@@ -149,6 +152,46 @@ void main() {
       );
     });
 
+    testWidgets('Given a finished import with rows imported and rejected '
+        'When its outcomes are shown '
+        'Then the imported count is in the success tone and the rejected '
+        'count in the error tone', (tester) async {
+      final (_, _) = await pumpJobs(tester, () => Success([job()]));
+
+      Color? colourOf(String figure) =>
+          tester.widget<Text>(find.text(figure)).style?.color;
+      final colors = BifrostColors.of(tester.element(find.text('397')));
+      expect(colourOf('397'), colors.success);
+      expect(colourOf('1'), colors.error);
+    });
+
+    testWidgets('Given a failed import that imported nothing '
+        'When its outcomes are shown '
+        'Then the zero imported reads muted, as a zero rejected does', (
+      tester,
+    ) async {
+      final (_, _) = await pumpJobs(
+        tester,
+        () => Success([
+          job(
+            state: JobState.failed,
+            processed: 0,
+            imported: 0,
+            duplicates: 3,
+            rejected: 0,
+            failureReason: 'No amount column.',
+          ),
+        ]),
+      );
+
+      final zeros = find.text('0');
+      expect(zeros, findsNWidgets(2));
+      final colors = BifrostColors.of(tester.element(zeros.first));
+      for (final zero in zeros.evaluate()) {
+        expect((zero.widget as Text).style?.color, colors.muted);
+      }
+    });
+
     testWidgets('Given a running import '
         'When it is shown '
         'Then progress is indeterminate and no percentage is invented '
@@ -199,6 +242,41 @@ void main() {
       expect(
         find.widgetWithText(FilledButton, 'Retry this import'),
         findsOneWidget,
+      );
+    });
+
+    testWidgets('Given a failed import '
+        'When its reason is shown '
+        'Then the error\'s icon is beside the words, and the words are in '
+        'the text colour rather than resting on the colour alone', (
+      tester,
+    ) async {
+      await pumpJobs(
+        tester,
+        () => Success([
+          job(
+            state: JobState.failed,
+            failureReason: 'The workbook could not be read.',
+          ),
+        ]),
+      );
+
+      expectErrorLine(tester, find.text('The workbook could not be read.'));
+    });
+
+    testWidgets('Given a finished import '
+        'When it is shown '
+        'Then its records are a link that starts on the card\'s text edge', (
+      tester,
+    ) async {
+      await pumpJobs(tester, () => Success([job()]));
+
+      final link = find.byKey(const Key('jobs.records.job-1'));
+      expect(tester.widget(link), isA<BifrostLinkButton>());
+      // The state pill opens the card's content, on its text edge.
+      expect(
+        tester.getTopLeft(link).dx,
+        tester.getTopLeft(find.byType(BifrostStatusPill)).dx,
       );
     });
 

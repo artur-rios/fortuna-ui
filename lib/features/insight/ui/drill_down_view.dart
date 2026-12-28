@@ -9,6 +9,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -43,6 +44,8 @@ class DrillDownView extends ConsumerWidget {
     final controller = ref.read(drillDownControllerProvider.notifier);
 
     return Column(
+      // Stretched, so the path starts on the keyline rather than centred.
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _Breadcrumb(
           path: controller.path,
@@ -61,26 +64,15 @@ class DrillDownView extends ConsumerWidget {
 
             // AF-02: the path is still above this, so the level the user came
             // from is one tap away, and the retry knows what to ask for.
-            DrillFailed(:final reason) => Center(
+            DrillFailed(:final reason) => BifrostErrorState(
               key: const Key('drill.failed'),
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(reason, textAlign: TextAlign.center),
-                    const SizedBox(height: 24),
-                    FilledButton(
-                      key: const Key('drill.retry'),
-                      onPressed: () => unawaited(
-                        controller.retry(
-                          displayCurrencyCode: displayCurrencyCode,
-                        ),
-                      ),
-                      child: const Text('Try again'),
-                    ),
-                  ],
+              title: reason,
+              action: FilledButton(
+                key: const Key('drill.retry'),
+                onPressed: () => unawaited(
+                  controller.retry(displayCurrencyCode: displayCurrencyCode),
                 ),
+                child: const Text('Try again'),
               ),
             ),
 
@@ -113,16 +105,22 @@ class _Breadcrumb extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
+    // On the keyline: the steps are link buttons, whose labels start at the
+    // edge of their boxes, so the root's starts at the page's inset.
     return Padding(
-      padding: const EdgeInsets.all(12),
+      padding: EdgeInsets.symmetric(
+        horizontal: context.bifrostPageInset,
+        vertical: BifrostSpace.s8,
+      ),
       child: Wrap(
+        spacing: BifrostSpace.s8,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           // AF-04: the root steps all the way back to the unfiltered chart.
-          TextButton(
+          BifrostLinkButton(
             key: const Key('drill.crumb.root'),
             onPressed: () => onStepTo(-1),
-            child: Text(rootLabel),
+            label: Text(rootLabel),
           ),
           for (var i = 0; i < path.length; i++) ...[
             Icon(
@@ -132,19 +130,16 @@ class _Breadcrumb extends StatelessWidget {
             ),
             if (i == path.length - 1)
               // Where the user is now. Not a button: there is nowhere to go.
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Text(
-                  path[i].label,
-                  key: Key('drill.crumb.current'),
-                  style: theme.textTheme.titleSmall,
-                ),
+              Text(
+                path[i].label,
+                key: Key('drill.crumb.current'),
+                style: theme.textTheme.titleSmall,
               )
             else
-              TextButton(
+              BifrostLinkButton(
                 key: Key('drill.crumb.$i'),
                 onPressed: () => onStepTo(i),
-                child: Text(path[i].label),
+                label: Text(path[i].label),
               ),
           ],
         ],
@@ -175,7 +170,10 @@ class _Level extends ConsumerWidget {
       buckets.isEmpty
           ? const _EmptyLevel()
           : SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.symmetric(
+                horizontal: context.bifrostPageInset,
+                vertical: BifrostSpace.s16,
+              ),
               child: AggregationChart(
                 // A drilled level is drawn the same way the chart above it was,
                 // so descending does not change what the reader is looking at,
@@ -209,25 +207,13 @@ class _EmptyLevel extends StatelessWidget {
   const _EmptyLevel();
 
   @override
-  Widget build(BuildContext context) => Center(
-    key: const Key('drill.empty'),
-    child: Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.search_off_outlined, size: 40),
-          const SizedBox(height: 16),
-          Text('Nothing here', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          const Text(
-            'There is no breakdown behind this one. Step back to where you '
-            'came from.',
-            textAlign: TextAlign.center,
-          ),
-        ],
-      ),
-    ),
+  Widget build(BuildContext context) => const BifrostEmptyState(
+    key: Key('drill.empty'),
+    icon: Icons.search_off_outlined,
+    title: 'Nothing here',
+    message:
+        'There is no breakdown behind this one. Step back to where you '
+        'came from.',
   );
 }
 
@@ -243,36 +229,57 @@ class _Transactions extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
     final locale = SupportedLocales.tagOf(
       ref.watch(preferencesProvider).locale,
     );
     final dates = DateFormat.yMMMd(locale);
 
-    return ListView.builder(
+    final colors = BifrostColors.of(context);
+
+    // The keyline, as the cards' lists: on the page's inset, the cards a
+    // token apart.
+    return ListView.separated(
       key: const Key('drill.transactions'),
-      padding: const EdgeInsets.all(12),
+      padding: EdgeInsets.symmetric(
+        horizontal: context.bifrostPageInset,
+        vertical: BifrostSpace.s12,
+      ),
       itemCount: transactions.length + (mayDifferFromChart ? 1 : 0),
+      separatorBuilder: (context, index) =>
+          const SizedBox(height: BifrostSpace.s12),
       itemBuilder: (context, index) {
         if (mayDifferFromChart && index == 0) {
           // The API's own warning, passed through rather than hidden: a
           // reader adding these rows up and getting a different number
-          // deserves to know why before they do it, not after.
-          return Card(
+          // deserves to know why before they do it, not after. A notice in
+          // the neutral tone: its icon and its words in the text colour, on
+          // the container.
+          return DecoratedBox(
             key: const Key('drill.mayDiffer'),
+            decoration: BoxDecoration(
+              color: colors.container,
+              borderRadius: BorderRadius.circular(BifrostRadius.card),
+            ),
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.symmetric(
+                horizontal: BifrostSpace.s16,
+                vertical: BifrostSpace.s12,
+              ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.info_outline, size: 20),
-                  const SizedBox(width: 12),
+                  Icon(
+                    Icons.info_outline,
+                    size: BifrostSpace.s20,
+                    color: colors.text,
+                  ),
+                  const SizedBox(width: BifrostSpace.s12),
                   Expanded(
                     child: Text(
                       'These rows may not add up to the figure above them. '
                       'The instance says so itself — a conversion or a '
                       'rounding can make the two differ.',
-                      style: theme.textTheme.bodySmall,
+                      style: TextStyle(color: colors.text),
                     ),
                   ),
                 ],

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -22,6 +23,8 @@ import 'package:fortuna_ui/features/insight/data/export_repository.dart'
     show ExportedFile;
 import 'package:fortuna_ui/features/insight/data/export_saver.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../support/look_expectations.dart';
 
 class FakeAttachments implements AttachmentRepository {
   FakeAttachments({
@@ -351,6 +354,54 @@ void main() {
         'Only PDF, JPEG and PNG files can be attached.',
       );
       expect(fake.uploaded, isEmpty);
+    });
+
+    testWidgets('Given a file of a type that is not permitted '
+        'When it is refused '
+        'Then the error\'s icon is beside the words, in the text colour', (
+      tester,
+    ) async {
+      await pumpSection(
+        tester,
+        FakeAttachments(),
+        picker: FakePicker(() => picked('notes.txt')),
+      );
+
+      await tester.tap(byKey('attachments.add'));
+      await tester.pumpAndSettle();
+
+      expectErrorLine(tester, byKey('attachments.problem'));
+    });
+
+    testWidgets('Given the list cannot be read '
+        'When the reason is shown '
+        'Then the error\'s icon is beside the words, in the text colour', (
+      tester,
+    ) async {
+      await pumpSection(
+        tester,
+        FakeAttachments(
+          onList: () => Future.value(
+            const Failure(
+              message: 'The transaction was not found.',
+              kind: FailureKind.notFound,
+            ),
+          ),
+        ),
+      );
+
+      expectErrorLine(tester, byKey('attachments.error'));
+    });
+
+    testWidgets("Given a transaction's attachments "
+        'When they are listed '
+        'Then each file\'s name is data, in the mono style', (tester) async {
+      await pumpSection(tester, FakeAttachments(attachments: [receipt]));
+
+      expect(
+        tester.widget<Text>(find.text('receipt.pdf')).style?.fontFamily,
+        BifrostTextStyles.mono.fontFamily,
+      );
     });
 
     testWidgets('Given a file over the size limit '

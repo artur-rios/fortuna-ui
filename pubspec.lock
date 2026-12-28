@@ -41,6 +41,15 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.13.1"
+  bifrost_ui:
+    dependency: "direct main"
+    description:
+      path: "packages/bifrost_ui"
+      ref: "0.2.0"
+      resolved-ref: "084625cfca84895922a53dae605df646984f2a4f"
+      url: "https://github.com/artur-rios/bifrost.git"
+    source: git
+    version: "0.2.0"
   boolean_selector:
     dependency: transitive
     description:
@@ -170,7 +179,7 @@ packages:
     source: hosted
     version: "0.3.5+5"
   crypto:
-    dependency: transitive
+    dependency: "direct dev"
     description:
       name: crypto
       sha256: e3626ae6270383c9e3a549f34c9e4cd26c09ae6a9adaab2bf4737a00340efdc4
@@ -1281,5 +1290,5 @@ packages:
     source: hosted
     version: "2.2.4"
 sdks:
-  dart: ">=3.13.2 <4.0.0"
-  flutter: ">=3.47.0"
+  dart: ">=3.13.5 <4.0.0"
+  flutter: ">=3.50.0"

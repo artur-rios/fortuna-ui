@@ -11,9 +11,11 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../shared/widgets/entry_page.dart';
 import '../state/account_recovery_controller.dart';
 
 /// Steps 1-3: ask for a reset message.
@@ -443,18 +445,12 @@ class _Frame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(title)),
-    body: Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: children,
-          ),
-        ),
+    appBar: entryPageBar(context, title: Text(title)),
+    body: EntryPage(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: children,
       ),
     ),
   );
@@ -481,33 +477,37 @@ class _Notice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final colors = BifrostColors.of(context);
     final isError = tone == _Tone.error;
+    // An error's icon in its colour on its tint; anything else in the text
+    // colour on the container tone. The words are in the text colour, and
+    // the icon says which as well.
+    final colour = isError ? colors.error : colors.text;
 
-    return Container(
-      padding: const EdgeInsets.all(12),
+    return DecoratedBox(
       decoration: BoxDecoration(
-        color: isError ? scheme.errorContainer : scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(8),
+        color: isError ? colors.tint(colors.error) : colors.container,
+        borderRadius: BorderRadius.circular(BifrostRadius.card),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            isError ? Icons.error_outline : Icons.info_outline,
-            size: 20,
-            color: isError ? scheme.onErrorContainer : scheme.onSurface,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              message,
-              style: TextStyle(
-                color: isError ? scheme.onErrorContainer : scheme.onSurface,
-              ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: BifrostSpace.s16,
+          vertical: BifrostSpace.s12,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              isError ? Icons.error_outline : Icons.info_outline,
+              size: BifrostSpace.s20,
+              color: colour,
             ),
-          ),
-        ],
+            const SizedBox(width: BifrostSpace.s12),
+            Expanded(
+              child: Text(message, style: TextStyle(color: colors.text)),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -1,3 +1,4 @@
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +23,7 @@ import 'package:fortuna_ui/features/privacy/ui/privacy_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../support/copy_instance.dart';
+import '../../support/look_expectations.dart';
 import '../local_copy/support/fake_sync_timers.dart';
 import '../local_copy/support/replica_rig.dart';
 import 'consent_test.dart' show FakeConnections, FakeConsents;
@@ -476,6 +478,61 @@ void main() {
       expect(find.textContaining('restore a record from'), findsOneWidget);
       // FR-PR-08: the audit trail survives, without identifying them.
       expect(find.textContaining('no longer identify you'), findsOneWidget);
+    });
+
+    testWidgets('Given the erasure section '
+        'When it is drawn '
+        "Then its title is the text theme's, as the other sections' are, and "
+        "the final button is in the error's colours", (tester) async {
+      await pumpPrivacy(tester, erasure: FakeErasure());
+
+      final title = find.text('Erase this account');
+      expect(
+        tester.widget<Text>(title).style,
+        Theme.of(tester.element(title)).textTheme.titleMedium,
+      );
+
+      await tester.tap(find.byKey(const Key('erasure.begin')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('erasure.confirmation')),
+        ErasureController.requiredWord,
+      );
+      await tester.pump();
+
+      final confirm = find.byKey(const Key('erasure.confirm'));
+      final colors = BifrostColors.of(tester.element(confirm));
+      final style = tester.widget<FilledButton>(confirm).style!;
+      expect(style.backgroundColor!.resolve({}), colors.error);
+      expect(style.foregroundColor!.resolve({}), colors.onError);
+    });
+
+    testWidgets('Given a wide window '
+        'When erasure is begun '
+        "Then the confirmation's field and buttons, and the export's button, "
+        "are at most a form's width on the keyline", (tester) async {
+      await pumpPrivacy(tester, erasure: FakeErasure());
+
+      final request = find.byKey(const Key('export.request'));
+      final inset = pageInsetAt(tester, request);
+      expect(tester.getRect(request).left, inset);
+      expect(tester.getRect(request).width, BifrostSizes.formMax);
+
+      final begin = find.byKey(const Key('erasure.begin'));
+      expect(tester.getRect(begin).width, BifrostSizes.formMax);
+
+      await tester.tap(begin);
+      await tester.pumpAndSettle();
+
+      for (final key in [
+        'erasure.confirmation',
+        'erasure.confirm',
+        'erasure.cancel',
+      ]) {
+        final rect = tester.getRect(find.byKey(Key(key)));
+        expect(rect.left, inset, reason: key);
+        expect(rect.width, BifrostSizes.formMax, reason: key);
+      }
     });
 
     testWidgets('Given erasure is begun '

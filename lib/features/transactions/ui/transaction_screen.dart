@@ -14,6 +14,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -39,44 +40,34 @@ class TransactionScreen extends ConsumerWidget {
     final transaction = ref.watch(transactionProvider(transactionId));
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Transaction'),
-        actions: [
-          // AF-05: editing is not offered on something that is deleted.
-          if (transaction case AsyncData(value: final value)
-              when value.isEditable)
-            IconButton(
-              key: const Key('transaction.edit'),
-              tooltip: 'Edit',
-              icon: const Icon(Icons.edit_outlined),
-              onPressed: () =>
-                  unawaited(showTransactionEditor(context, ref, value)),
-            ),
-        ],
+      appBar: bifrostPageBar(
+        context,
+        AppBar(
+          title: const Text('Transaction'),
+          actions: [
+            // AF-05: editing is not offered on something that is deleted.
+            if (transaction case AsyncData(value: final value)
+                when value.isEditable)
+              IconButton(
+                key: const Key('transaction.edit'),
+                tooltip: 'Edit',
+                icon: const Icon(Icons.edit_outlined),
+                onPressed: () =>
+                    unawaited(showTransactionEditor(context, ref, value)),
+              ),
+          ],
+        ),
       ),
       body: transaction.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         // AF-02.
-        error: (error, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '$error',
-                  key: const Key('transaction.error'),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 24),
-                FilledButton(
-                  key: const Key('transaction.retry'),
-                  onPressed: () =>
-                      ref.invalidate(transactionProvider(transactionId)),
-                  child: const Text('Try again'),
-                ),
-              ],
-            ),
+        error: (error, _) => BifrostErrorState(
+          key: const Key('transaction.error'),
+          title: '$error',
+          action: FilledButton(
+            key: const Key('transaction.retry'),
+            onPressed: () => ref.invalidate(transactionProvider(transactionId)),
+            child: const Text('Try again'),
           ),
         ),
         data: (value) => _Detail(transaction: value),
@@ -99,21 +90,36 @@ class _Detail extends ConsumerWidget {
     final dates = DateFormat.yMMMd(locale);
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.symmetric(
+        horizontal: context.bifrostPageInset,
+        vertical: BifrostSpace.s16,
+      ),
       children: [
         // AF-05, stated before anything else: what this record is now.
+        // A notice in the neutral tone: its icon and its words in the text
+        // colour, on the container.
         if (transaction.isDeleted)
-          Card(
+          DecoratedBox(
             key: const Key('transaction.deleted'),
-            color: theme.colorScheme.surfaceContainerHighest,
-            child: const Padding(
-              padding: EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: BifrostColors.of(context).container,
+              borderRadius: BorderRadius.circular(BifrostRadius.card),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: BifrostSpace.s16,
+                vertical: BifrostSpace.s12,
+              ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.delete_outline),
-                  SizedBox(width: 12),
-                  Expanded(
+                  Icon(
+                    Icons.delete_outline,
+                    size: BifrostSpace.s20,
+                    color: BifrostColors.of(context).text,
+                  ),
+                  const SizedBox(width: BifrostSpace.s12),
+                  const Expanded(
                     child: Text(
                       'This transaction is deleted. It no longer appears in '
                       'any view except deleted records, where it can be '
@@ -124,7 +130,7 @@ class _Detail extends ConsumerWidget {
               ),
             ),
           ),
-        if (transaction.isDeleted) const SizedBox(height: 16),
+        if (transaction.isDeleted) const SizedBox(height: BifrostSpace.s16),
 
         MoneyText(
           transaction.amount,
@@ -362,10 +368,23 @@ class _ReconciliationState extends ConsumerState<_Reconciliation> {
 
             if (_error case final message?) ...[
               const SizedBox(height: 12),
-              Text(
-                message,
-                key: const Key('transaction.reconcile.error'),
-                style: TextStyle(color: theme.colorScheme.error),
+              // The error's icon in its colour, the words in the text colour.
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.error_outline,
+                    size: BifrostSpace.s20,
+                    color: BifrostColors.of(context).error,
+                  ),
+                  const SizedBox(width: BifrostSpace.s8),
+                  Expanded(
+                    child: Text(
+                      message,
+                      key: const Key('transaction.reconcile.error'),
+                    ),
+                  ),
+                ],
               ),
             ],
 

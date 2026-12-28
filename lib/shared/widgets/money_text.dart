@@ -7,6 +7,7 @@
 /// so instead of being converted here.
 library;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -41,6 +42,7 @@ class MoneyText extends ConsumerWidget {
 
     final text = formatter.format(money);
     final theme = Theme.of(context);
+    final muted = BifrostColors.of(context).muted;
 
     // Not colour alone (NFR-17): a projection is marked with a symbol and a
     // semantics label as well, so it survives a colourblind reader and a
@@ -58,12 +60,8 @@ class MoneyText extends ConsumerWidget {
         children: [
           if (money.isProjected)
             Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: Icon(
-                Icons.trending_up,
-                size: 14,
-                color: theme.colorScheme.outline,
-              ),
+              padding: const EdgeInsets.only(right: BifrostSpace.s4),
+              child: Icon(Icons.trending_up, size: 14, color: muted),
             ),
           Text(
             text,
@@ -74,16 +72,12 @@ class MoneyText extends ConsumerWidget {
           ),
           if (unconverted)
             Padding(
-              padding: const EdgeInsets.only(left: 4),
+              padding: const EdgeInsets.only(left: BifrostSpace.s4),
               child: Tooltip(
                 message:
                     'Not converted to $displayCurrency — the instance did not '
                     'supply a rate, so this is shown in its own currency.',
-                child: Icon(
-                  Icons.info_outline,
-                  size: 14,
-                  color: theme.colorScheme.outline,
-                ),
+                child: Icon(Icons.info_outline, size: 14, color: muted),
               ),
             ),
         ],

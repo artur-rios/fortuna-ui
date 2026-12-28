@@ -9,9 +9,11 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../shared/widgets/entry_page.dart';
 import '../../auth/ui/create_local_account_screen.dart' show LocalRecoveryCodes;
 import '../state/keep_copy_controller.dart';
 import 'local_copy_texts.dart';
@@ -252,21 +254,16 @@ class _KeepCopyScreenState extends ConsumerState<KeepCopyScreen> {
       KeepCopyWorking() || KeepCopyIdle() => const _Working(),
     };
 
+    // Over every screen: one task in the middle of the window, in the
+    // entry screens' frame.
     return Scaffold(
       key: const Key('localCopy.keepCopy'),
-      appBar: AppBar(
+      appBar: entryPageBar(
+        context,
         title: const Text(keepThisDevicesCopyLabel),
         automaticallyImplyLeading: false,
       ),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
-            child: body,
-          ),
-        ),
-      ),
+      body: EntryPage(child: body),
     );
   }
 }
@@ -303,73 +300,76 @@ class _Form extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
         for (final text in lead) ...[
           Text(text, style: Theme.of(context).textTheme.bodyMedium),
-          const SizedBox(height: 8),
+          const SizedBox(height: BifrostSpace.s8),
         ],
-        const SizedBox(height: 16),
+        const SizedBox(height: BifrostSpace.s16),
         TextField(
           key: const Key('localCopy.keep.name'),
           controller: name,
           autofocus: true,
-          decoration: const InputDecoration(
-            labelText: accountNameLabel,
-            border: OutlineInputBorder(),
-          ),
+          decoration: const InputDecoration(labelText: accountNameLabel),
         ),
         if (code case final code?) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: BifrostSpace.s12),
           TextField(
             key: const Key('localCopy.keep.code'),
             controller: code,
-            decoration: const InputDecoration(
-              labelText: recoveryCodeLabel,
-              border: OutlineInputBorder(),
-            ),
+            decoration: const InputDecoration(labelText: recoveryCodeLabel),
           ),
         ],
-        const SizedBox(height: 12),
+        const SizedBox(height: BifrostSpace.s12),
         TextField(
           key: const Key('localCopy.keep.secret'),
           controller: secret,
           obscureText: true,
-          decoration: InputDecoration(
-            labelText: secretLabel,
-            border: OutlineInputBorder(),
-          ),
+          decoration: InputDecoration(labelText: secretLabel),
           onSubmitted: (_) => onSubmit(),
         ),
         if (reason case final reason?) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: BifrostSpace.s12),
+          // The error's icon beside the words, in the text colour.
           Semantics(
             liveRegion: true,
-            child: Text(
-              reason,
-              key: const Key('localCopy.keep.reason'),
-              style: TextStyle(color: scheme.error),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.error_outline,
+                  size: BifrostSpace.s20,
+                  color: BifrostColors.of(context).error,
+                ),
+                const SizedBox(width: BifrostSpace.s8),
+                Expanded(
+                  child: Text(reason, key: const Key('localCopy.keep.reason')),
+                ),
+              ],
             ),
           ),
         ],
-        const SizedBox(height: 16),
+        const SizedBox(height: BifrostSpace.s16),
         FilledButton(
           key: const Key('localCopy.keep.confirm'),
           onPressed: onSubmit,
           child: Text(submitLabel),
         ),
         if (onCancel case final cancel?) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: BifrostSpace.s8),
           TextButton(
             key: const Key('localCopy.keep.cancel'),
             onPressed: cancel,
             child: const Text(cancelLabel),
           ),
         ],
-        for (final other in others) ...[const SizedBox(height: 8), other],
+        for (final other in others) ...[
+          const SizedBox(height: BifrostSpace.s8),
+          other,
+        ],
       ],
     );
   }
@@ -405,7 +405,7 @@ class _Message extends StatelessWidget {
         liveRegion: true,
         child: Text(message, key: const Key('localCopy.keep.message')),
       ),
-      const SizedBox(height: 16),
+      const SizedBox(height: BifrostSpace.s16),
       Align(alignment: Alignment.centerRight, child: action),
     ],
   );
@@ -419,7 +419,7 @@ class _Working extends StatelessWidget {
     mainAxisSize: MainAxisSize.min,
     children: [
       CircularProgressIndicator(),
-      SizedBox(height: 16),
+      SizedBox(height: BifrostSpace.s16),
       Text(keepCopyWorkingText),
     ],
   );

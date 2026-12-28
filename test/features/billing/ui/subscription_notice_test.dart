@@ -24,6 +24,7 @@ import 'package:fortuna_ui/features/local_copy/state/keep_copy_controller.dart';
 import 'package:fortuna_ui/features/local_copy/state/sync_controller.dart';
 import 'package:fortuna_ui/features/local_copy/ui/local_copy_texts.dart';
 import 'package:fortuna_ui/features/preferences/state/preferences_controller.dart';
+import 'package:fortuna_ui/shared/widgets/entry_page.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
@@ -232,6 +233,27 @@ void main() {
         findsOneWidget,
       );
       expect(rig.container.read(sessionProvider), isA<SignedIn>());
+    });
+
+    testWidgets('Given a subscription that has ended '
+        'When the gate stands in for the screens '
+        'Then it is framed as the entry screens are, with no way back in '
+        'its bar', (tester) async {
+      await _pump(
+        tester,
+        Success(
+          _status(admitsServer: false, state: SubscriptionStateKind.ended),
+        ),
+      );
+
+      final gate = _key('billing.notice.gate');
+      expect(gate, findsOneWidget);
+      expect(
+        find.ancestor(of: gate, matching: find.byType(EntryPage)),
+        findsOneWidget,
+      );
+      final bar = tester.widget<AppBar>(find.byType(AppBar));
+      expect(bar.automaticallyImplyLeading, isFalse);
     });
 
     testWidgets('GivenNotAdmittedInCopy_WhenGateShown_ThenKeepThisDevices'

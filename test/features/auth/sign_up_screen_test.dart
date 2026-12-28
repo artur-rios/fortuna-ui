@@ -410,6 +410,7 @@ void sharedStateTests() {
       await tester.pumpAndSettle();
       expect(find.text(reason), findsOneWidget);
 
+      await tester.ensureVisible(find.byKey(const Key('signUp.signIn')));
       await tester.tap(find.byKey(const Key('signUp.signIn')));
 
       expect(backToSignIn, 1);
@@ -984,6 +985,7 @@ void invitationTests() {
       await fillForm(tester);
       await tester.tap(find.byKey(const Key('signUp.submit')));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('signUp.retry')));
       await tester.tap(find.byKey(const Key('signUp.retry')));
       await tester.pumpAndSettle();
 

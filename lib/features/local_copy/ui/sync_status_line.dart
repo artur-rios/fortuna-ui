@@ -10,6 +10,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -19,6 +20,7 @@ import '../../../core/config/instance_config.dart';
 import '../../../core/network/local_copy_access.dart';
 import '../../../core/session/session.dart';
 import '../../../core/session/session_controller.dart';
+import '../../../shared/widgets/band_inset.dart';
 import '../domain/sync_status.dart';
 import '../state/keep_copy_controller.dart';
 import '../state/sync_controller.dart';
@@ -101,6 +103,13 @@ class _SyncStatusLineState extends ConsumerState<SyncStatusLine> {
       children: [
         if (shows)
           _Line(
+            // The glyph says which kind of news, in the text colour: the
+            // band's tone stays neutral.
+            icon: failure != null
+                ? Icons.error_outline
+                : elsewhere
+                ? Icons.tab_outlined
+                : _glyphOf(status?.phase),
             text: text,
             conflicts: conflicts,
             signIn: !elsewhere && status?.phase == SyncPhase.pausedSignIn,
@@ -125,8 +134,27 @@ class _SyncStatusLineState extends ConsumerState<SyncStatusLine> {
   }
 }
 
+IconData _glyphOf(SyncPhase? phase) => switch (phase) {
+  SyncPhase.synced => Icons.cloud_done_outlined,
+  SyncPhase.offline => Icons.cloud_off_outlined,
+  SyncPhase.pausedSignIn => Icons.login,
+  SyncPhase.pausedPayment => Icons.pause_circle_outline,
+  SyncPhase.freshCopyNeeded => Icons.sync_problem,
+  SyncPhase.elsewhere => Icons.tab_outlined,
+  SyncPhase.failed ||
+  SyncPhase.keyLost ||
+  SyncPhase.serverProblem ||
+  SyncPhase.accountErased => Icons.error_outline,
+  SyncPhase.idle ||
+  SyncPhase.syncing ||
+  SyncPhase.waiting ||
+  SyncPhase.refreshing ||
+  null => Icons.sync,
+};
+
 class _Line extends StatelessWidget {
   const _Line({
+    required this.icon,
     required this.text,
     required this.conflicts,
     required this.signIn,
@@ -134,6 +162,7 @@ class _Line extends StatelessWidget {
     this.onDismiss,
   });
 
+  final IconData icon;
   final String? text;
   final int conflicts;
   final bool signIn;
@@ -147,20 +176,27 @@ class _Line extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final colors = BifrostColors.of(context);
     final text = this.text;
+    // A band of the neutral tone, from the shell's edge: the copy's state
+    // is news, not a warning.
     return Material(
       key: const Key('localCopy.statusLine'),
-      color: scheme.secondaryContainer,
+      color: colors.container,
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+          padding: EdgeInsetsDirectional.fromSTEB(
+            bandInset(context),
+            BifrostSpace.s4,
+            BifrostSpace.s8,
+            BifrostSpace.s4,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _row(context, scheme, text),
+              _row(context, colors, text),
               if (accountErased) const _AccountErasedActions(),
             ],
           ),
@@ -169,8 +205,12 @@ class _Line extends StatelessWidget {
     );
   }
 
-  Widget _row(BuildContext context, ColorScheme scheme, String? text) => Row(
+  Widget _row(BuildContext context, BifrostColors colors, String? text) => Row(
     children: [
+      if (text != null) ...[
+        Icon(icon, size: BifrostSpace.s20, color: colors.text),
+        const SizedBox(width: BifrostSpace.s12),
+      ],
       Expanded(
         child: Semantics(
           container: true,
@@ -180,7 +220,7 @@ class _Line extends StatelessWidget {
               : Text(
                   text,
                   key: const Key('localCopy.statusText'),
-                  style: TextStyle(color: scheme.onSecondaryContainer),
+                  style: TextStyle(color: colors.text),
                 ),
         ),
       ),
@@ -216,7 +256,7 @@ class _AccountErasedActions extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => Align(
     alignment: Alignment.centerRight,
     child: Wrap(
-      spacing: 8,
+      spacing: BifrostSpace.s8,
       children: [
         TextButton(
           key: const Key('localCopy.accountErased.keep'),

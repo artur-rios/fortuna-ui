@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:decimal/decimal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -640,6 +641,31 @@ void main() {
       expect(find.byKey(const Key('statements.late.s1')), findsOneWidget);
     });
 
+    testWidgets('Given an open cycle and a closed one '
+        'When they are listed '
+        'Then each state is a pill with a lock that means it, open or '
+        'closed, rather than an empty circle (NFR-17)', (tester) async {
+      await pumpStatements(
+        tester,
+        FakeStatements(
+          onList: () => Success([
+            statement(),
+            statement(id: 's2', status: StatementStatus.closed),
+          ]),
+        ),
+      );
+
+      final open = tester.widget<BifrostStatusPill>(
+        find.byKey(const Key('statements.status.s1')),
+      );
+      final closed = tester.widget<BifrostStatusPill>(
+        find.byKey(const Key('statements.status.s2')),
+      );
+      expect(open.icon, Icons.lock_open_outlined);
+      expect(closed.icon, Icons.lock_outlined);
+      expect(find.byIcon(Icons.circle_outlined), findsNothing);
+    });
+
     testWidgets('Given a settled cycle '
         'When it is listed '
         'Then its state is named, not only tinted (NFR-17)', (tester) async {
@@ -1027,6 +1053,26 @@ void main() {
       );
       expect(find.byKey(const Key('statement.charge.late.ch1')), findsNothing);
       expect(find.text('Late arrival'), findsOneWidget);
+    });
+
+    testWidgets('Given a late-arriving charge '
+        'When the statement is opened '
+        'Then its mark is a pill in the info tone, with a clock beside the '
+        'words', (tester) async {
+      await pumpStatement(
+        tester,
+        FakeStatements(
+          onRead: (_) =>
+              Success(statement(charges: [charge(isLateArriving: true)])),
+        ),
+      );
+
+      final mark = tester.widget<BifrostStatusPill>(
+        find.byKey(const Key('statement.charge.late.ch1')),
+      );
+      expect(mark.label, 'Late arrival');
+      expect(mark.tone, BifrostTone.info);
+      expect(mark.icon, Icons.schedule_outlined);
     });
 
     testWidgets('Given a charge converted from another currency '

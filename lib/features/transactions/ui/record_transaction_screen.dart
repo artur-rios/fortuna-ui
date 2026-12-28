@@ -12,6 +12,9 @@
 ///   (step 6).
 library;
 
+import 'dart:math' as math;
+
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -157,7 +160,7 @@ class _RecordTransactionScreenState
     final recorded = _recorded;
     if (recorded != null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Recorded')),
+        appBar: bifrostPageBar(context, AppBar(title: const Text('Recorded'))),
         body: _Confirmation(
           transaction: recorded,
           onAnother: () => setState(() {
@@ -172,7 +175,10 @@ class _RecordTransactionScreenState
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Record a transaction')),
+      appBar: bifrostPageBar(
+        context,
+        AppBar(title: const Text('Record a transaction')),
+      ),
       body: switch ((accounts, cards, categories)) {
         // AF-07: without somewhere to put it and something to call it, the
         // form cannot be completed. Directing the user to create one is more
@@ -201,12 +207,7 @@ class _RecordTransactionScreenState
 
         (AsyncError(:final error), _, _) ||
         (_, AsyncError(:final error), _) ||
-        (_, _, AsyncError(:final error)) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Text('$error', textAlign: TextAlign.center),
-          ),
-        ),
+        (_, _, AsyncError(:final error)) => BifrostErrorState(title: '$error'),
 
         _ => const Center(child: CircularProgressIndicator()),
       },
@@ -222,7 +223,6 @@ class _RecordTransactionScreenState
     required List<CreditCard> cards,
     required List<Category> categories,
   }) {
-    final theme = Theme.of(context);
     final locale = SupportedLocales.tagOf(
       ref.watch(preferencesProvider).locale,
     );
@@ -236,151 +236,174 @@ class _RecordTransactionScreenState
         (HoldingKind.creditCard, card.id, card.name, card.currencyCode),
     ];
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        SegmentedButton<Direction>(
-          key: const Key('recordTransaction.direction'),
-          segments: [
-            for (final direction in Direction.values)
-              ButtonSegment(value: direction, label: Text(direction.label)),
-          ],
-          selected: {_direction},
-          onSelectionChanged: (selection) =>
-              setState(() => _direction = selection.first),
-        ),
-        const SizedBox(height: 16),
-
-        TextField(
-          key: const Key('recordTransaction.amount'),
-          controller: _amount,
-          autofocus: true,
-          enabled: !_busy,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: InputDecoration(
-            labelText: 'Amount',
-            // FR-PS-04: the currency the amount will be recorded in, shown
-            // beside it rather than left to be assumed.
-            suffixText: _currencyCode,
-            border: const OutlineInputBorder(),
+    // A form: one column at most `BifrostSizes.formMax` wide, on the
+    // keyline. The list itself keeps the panel's width, so its scroll bar
+    // stays at the panel's edge.
+    return LayoutBuilder(
+      builder: (context, constraints) => ListView(
+        padding: EdgeInsetsDirectional.fromSTEB(
+          context.bifrostPageInset,
+          BifrostSpace.s16,
+          math.max(
+            context.bifrostPageInset,
+            constraints.maxWidth -
+                context.bifrostPageInset -
+                BifrostSizes.formMax,
           ),
+          BifrostSpace.s16,
         ),
-        const SizedBox(height: 12),
-
-        OutlinedButton.icon(
-          key: const Key('recordTransaction.date'),
-          icon: const Icon(Icons.event_outlined),
-          label: Text(DateFormat.yMMMd(locale).format(_date)),
-          onPressed: _busy ? null : _pickDate,
-        ),
-        const SizedBox(height: 12),
-
-        DropdownButtonFormField<String>(
-          key: const Key('recordTransaction.holding'),
-          initialValue: _holdingId,
-          decoration: const InputDecoration(
-            labelText: 'Account or card',
-            border: OutlineInputBorder(),
+        children: [
+          SegmentedButton<Direction>(
+            key: const Key('recordTransaction.direction'),
+            segments: [
+              for (final direction in Direction.values)
+                ButtonSegment(value: direction, label: Text(direction.label)),
+            ],
+            selected: {_direction},
+            onSelectionChanged: (selection) =>
+                setState(() => _direction = selection.first),
           ),
-          items: [
-            for (final (kind, id, name, currency) in holdings)
-              DropdownMenuItem(
-                value: id,
-                child: Text(
-                  '$name · $currency'
-                  '${kind == HoldingKind.creditCard ? ' (card)' : ''}',
+          const SizedBox(height: BifrostSpace.s16),
+
+          TextField(
+            key: const Key('recordTransaction.amount'),
+            controller: _amount,
+            autofocus: true,
+            enabled: !_busy,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: 'Amount',
+              // FR-PS-04: the currency the amount will be recorded in, shown
+              // beside it rather than left to be assumed.
+              suffixText: _currencyCode,
+            ),
+          ),
+          const SizedBox(height: BifrostSpace.s12),
+
+          OutlinedButton.icon(
+            key: const Key('recordTransaction.date'),
+            icon: const Icon(Icons.event_outlined),
+            label: Text(DateFormat.yMMMd(locale).format(_date)),
+            onPressed: _busy ? null : _pickDate,
+          ),
+          const SizedBox(height: BifrostSpace.s12),
+
+          DropdownButtonFormField<String>(
+            key: const Key('recordTransaction.holding'),
+            isExpanded: true,
+            initialValue: _holdingId,
+            decoration: const InputDecoration(labelText: 'Account or card'),
+            items: [
+              for (final (kind, id, name, currency) in holdings)
+                DropdownMenuItem(
+                  value: id,
+                  child: Text(
+                    '$name · $currency'
+                    '${kind == HoldingKind.creditCard ? ' (card)' : ''}',
+                  ),
                 ),
-              ),
+            ],
+            onChanged: _busy
+                ? null
+                : (value) {
+                    final chosen = holdings.firstWhere((h) => h.$2 == value);
+                    setState(() {
+                      _holdingId = value;
+                      _holdingKind = chosen.$1;
+                      // The amount is recorded in the holding's currency. Taken
+                      // from the holding rather than chosen separately, so an
+                      // amount can never be recorded against a currency the
+                      // account does not hold.
+                      _currencyCode = chosen.$4;
+                    });
+                  },
+          ),
+          const SizedBox(height: BifrostSpace.s12),
+
+          DropdownButtonFormField<String>(
+            key: const Key('recordTransaction.category'),
+            isExpanded: true,
+            initialValue: _categoryId,
+            decoration: const InputDecoration(labelText: 'Category'),
+            items: [
+              for (final category in categories)
+                DropdownMenuItem(
+                  value: category.id,
+                  child: Text(category.name),
+                ),
+            ],
+            onChanged: _busy
+                ? null
+                : (value) => setState(() => _categoryId = value),
+          ),
+          const SizedBox(height: BifrostSpace.s12),
+
+          TextField(
+            key: const Key('recordTransaction.description'),
+            controller: _description,
+            enabled: !_busy,
+            decoration: const InputDecoration(
+              labelText: 'Description (optional)',
+            ),
+          ),
+          const SizedBox(height: BifrostSpace.s12),
+
+          TextField(
+            key: const Key('recordTransaction.counterparty'),
+            controller: _counterparty,
+            enabled: !_busy,
+            decoration: const InputDecoration(
+              labelText: 'Counterparty (optional)',
+            ),
+          ),
+          const SizedBox(height: BifrostSpace.s12),
+
+          TextField(
+            key: const Key('recordTransaction.tags'),
+            controller: _tags,
+            enabled: !_busy,
+            decoration: const InputDecoration(
+              labelText: 'Tags (optional)',
+              helperText: 'Separated by commas',
+            ),
+          ),
+
+          if (_error case final message?) ...[
+            const SizedBox(height: BifrostSpace.s16),
+            // The error's icon in its colour, the words in the text colour.
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.error_outline,
+                  size: BifrostSpace.s20,
+                  color: BifrostColors.of(context).error,
+                ),
+                const SizedBox(width: BifrostSpace.s8),
+                Expanded(
+                  child: Text(
+                    message,
+                    key: const Key('recordTransaction.error'),
+                  ),
+                ),
+              ],
+            ),
           ],
-          onChanged: _busy
-              ? null
-              : (value) {
-                  final chosen = holdings.firstWhere((h) => h.$2 == value);
-                  setState(() {
-                    _holdingId = value;
-                    _holdingKind = chosen.$1;
-                    // The amount is recorded in the holding's currency. Taken
-                    // from the holding rather than chosen separately, so an
-                    // amount can never be recorded against a currency the
-                    // account does not hold.
-                    _currencyCode = chosen.$4;
-                  });
-                },
-        ),
-        const SizedBox(height: 12),
 
-        DropdownButtonFormField<String>(
-          key: const Key('recordTransaction.category'),
-          initialValue: _categoryId,
-          decoration: const InputDecoration(
-            labelText: 'Category',
-            border: OutlineInputBorder(),
-          ),
-          items: [
-            for (final category in categories)
-              DropdownMenuItem(value: category.id, child: Text(category.name)),
-          ],
-          onChanged: _busy
-              ? null
-              : (value) => setState(() => _categoryId = value),
-        ),
-        const SizedBox(height: 12),
-
-        TextField(
-          key: const Key('recordTransaction.description'),
-          controller: _description,
-          enabled: !_busy,
-          decoration: const InputDecoration(
-            labelText: 'Description (optional)',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        TextField(
-          key: const Key('recordTransaction.counterparty'),
-          controller: _counterparty,
-          enabled: !_busy,
-          decoration: const InputDecoration(
-            labelText: 'Counterparty (optional)',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        TextField(
-          key: const Key('recordTransaction.tags'),
-          controller: _tags,
-          enabled: !_busy,
-          decoration: const InputDecoration(
-            labelText: 'Tags (optional)',
-            helperText: 'Separated by commas',
-            border: OutlineInputBorder(),
-          ),
-        ),
-
-        if (_error case final message?) ...[
-          const SizedBox(height: 16),
-          Text(
-            message,
-            key: const Key('recordTransaction.error'),
-            style: TextStyle(color: theme.colorScheme.error),
+          const SizedBox(height: BifrostSpace.s20),
+          FilledButton(
+            key: const Key('recordTransaction.submit'),
+            onPressed: _busy ? null : _submit,
+            child: _busy
+                ? const SizedBox(
+                    height: 18,
+                    width: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text('Record'),
           ),
         ],
-
-        const SizedBox(height: 20),
-        FilledButton(
-          key: const Key('recordTransaction.submit'),
-          onPressed: _busy ? null : _submit,
-          child: _busy
-              ? const SizedBox(
-                  height: 18,
-                  width: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('Record'),
-        ),
-      ],
+      ),
     );
   }
 }
@@ -402,43 +425,31 @@ class _NothingToRecordAgainst extends StatelessWidget {
       if (!hasCategory) 'a category',
     ].join(' and ');
 
-    return Center(
+    return BifrostEmptyState(
       key: const Key('recordTransaction.nothingToRecordAgainst'),
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.playlist_add_outlined, size: 40),
-            const SizedBox(height: 16),
-            Text(
-              'Set up $missing first',
-              style: Theme.of(context).textTheme.titleMedium,
-              textAlign: TextAlign.center,
+      icon: Icons.playlist_add_outlined,
+      title: 'Set up $missing first',
+      message:
+          'A transaction needs somewhere to sit and something to be '
+          'called. Create $missing, then come back.',
+      action: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!hasHolding)
+            FilledButton(
+              key: const Key('recordTransaction.createAccount'),
+              onPressed: () => context.go(Routes.accounts),
+              child: const Text('Go to accounts'),
             ),
-            const SizedBox(height: 8),
-            Text(
-              'A transaction needs somewhere to sit and something to be '
-              'called. Create $missing, then come back.',
-              textAlign: TextAlign.center,
+          if (!hasCategory) ...[
+            const SizedBox(height: BifrostSpace.s8),
+            FilledButton(
+              key: const Key('recordTransaction.createCategory'),
+              onPressed: () => context.go(Routes.categories),
+              child: const Text('Go to categories'),
             ),
-            const SizedBox(height: 24),
-            if (!hasHolding)
-              FilledButton(
-                key: const Key('recordTransaction.createAccount'),
-                onPressed: () => context.go(Routes.accounts),
-                child: const Text('Go to accounts'),
-              ),
-            if (!hasCategory) ...[
-              const SizedBox(height: 8),
-              FilledButton(
-                key: const Key('recordTransaction.createCategory'),
-                onPressed: () => context.go(Routes.categories),
-                child: const Text('Go to categories'),
-              ),
-            ],
           ],
-        ),
+        ],
       ),
     );
   }
@@ -457,25 +468,26 @@ class _Confirmation extends StatelessWidget {
 
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(32),
+        padding: const EdgeInsets.all(BifrostSpace.s32),
         child: Column(
           key: const Key('recordTransaction.confirmation'),
           mainAxisSize: MainAxisSize.min,
           children: [
+            // Recorded is a success, said in words beneath it as well.
             Icon(
               Icons.check_circle_outline,
               size: 48,
-              color: theme.colorScheme.primary,
+              color: BifrostColors.of(context).success,
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: BifrostSpace.s16),
             Text('Recorded', style: theme.textTheme.titleLarge),
-            const SizedBox(height: 16),
+            const SizedBox(height: BifrostSpace.s16),
             MoneyText(
               transaction.amount,
               key: const Key('recordTransaction.recordedAmount'),
               style: theme.textTheme.headlineSmall,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: BifrostSpace.s8),
             Text(
               [
                 transaction.direction.label,
@@ -484,13 +496,13 @@ class _Confirmation extends StatelessWidget {
                   name,
               ].join(' · '),
             ),
-            const SizedBox(height: 32),
+            const SizedBox(height: BifrostSpace.s32),
             FilledButton(
               key: const Key('recordTransaction.another'),
               onPressed: onAnother,
               child: const Text('Record another'),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: BifrostSpace.s8),
             TextButton(
               key: const Key('recordTransaction.done'),
               onPressed: () => context.go(Routes.home),

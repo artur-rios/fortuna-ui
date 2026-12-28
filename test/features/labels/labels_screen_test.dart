@@ -7,6 +7,8 @@ import 'package:fortuna_ui/features/labels/data/label_repository.dart';
 import 'package:fortuna_ui/features/labels/ui/labels_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../support/look_expectations.dart';
+
 class FakeLabelRepository implements LabelRepository {
   FakeLabelRepository(
     this.kind, {
@@ -190,6 +192,49 @@ void main() {
 
       expect(find.text('A tag with that name already exists.'), findsOneWidget);
       expect(find.byType(AlertDialog), findsOneWidget);
+    });
+
+    testWidgets('Given the API refuses a duplicate name '
+        'When its reason is shown '
+        'Then the error\'s icon is beside the words, and the words are in '
+        'the text colour rather than resting on the colour alone', (
+      tester,
+    ) async {
+      await pumpLabels(
+        tester,
+        onWrite: () => const Failure(
+          message: 'A tag with that name already exists.',
+          kind: FailureKind.conflict,
+        ),
+      );
+
+      await tester.tap(find.widgetWithText(FloatingActionButton, 'New tag'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField), 'Zebra');
+      await tester.tap(find.widgetWithText(FilledButton, 'Create'));
+      await tester.pumpAndSettle();
+
+      expectErrorLine(
+        tester,
+        find.text('A tag with that name already exists.'),
+      );
+    });
+
+    testWidgets('Given tags exist '
+        'When they are listed '
+        'Then each row starts on the page\'s keyline, with no inset of its '
+        'own', (tester) async {
+      await pumpLabels(tester);
+
+      final tile = find.ancestor(
+        of: find.text('apple'),
+        matching: find.byType(ListTile),
+      );
+      expect(tester.widget<ListTile>(tile).contentPadding, EdgeInsets.zero);
+      expect(
+        tester.getTopLeft(tile).dx,
+        pageInsetAt(tester, find.byType(ListView).first),
+      );
     });
 
     testWidgets(

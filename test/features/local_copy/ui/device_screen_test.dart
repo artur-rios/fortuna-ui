@@ -1,3 +1,4 @@
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/app/routes.dart';
@@ -26,6 +27,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../support/copy_instance.dart';
+import '../../../support/look_expectations.dart';
 import '../support/fake_controllers.dart';
 
 const _owner = SignedIn(
@@ -364,6 +366,26 @@ void main() {
         'The name or the secret is not right.',
       );
       expect(_key('passwordForm'), findsOneWidget);
+    });
+
+    testWidgets('Given a wrong password '
+        'When the form says so '
+        "Then it is an error line: the error's icon beside words in another "
+        "colour, and the form is at most a form's width on the keyline", (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        startState: const StartNeedsPassword(
+          saveFirst: false,
+          error: 'The name or the secret is not right.',
+        ),
+      );
+
+      expectErrorLine(tester, _key('error'));
+      final form = tester.getRect(_key('passwordForm'));
+      expect(form.left, pageInsetAt(tester, _key('passwordForm')));
+      expect(form.width, BifrostSizes.formMax);
     });
 
     testWidgets(

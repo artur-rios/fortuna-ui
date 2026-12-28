@@ -8,6 +8,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -24,7 +25,7 @@ class AccountsScreen extends ConsumerWidget {
     final accounts = ref.watch(accountsProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Accounts')),
+      appBar: bifrostPageBar(context, AppBar(title: const Text('Accounts'))),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('accounts.add'),
         onPressed: () => unawaited(showAccountEditor(context, ref)),
@@ -46,7 +47,16 @@ class AccountsScreen extends ConsumerWidget {
             return const _Empty(key: Key('accounts.empty'));
           }
 
+          // The keyline: the list takes the page's inset and its rows none
+          // of their own, so each row starts under the title. The end leaves
+          // the floating button room to clear the last row.
           return ListView.builder(
+            padding: EdgeInsets.fromLTRB(
+              context.bifrostPageInset,
+              BifrostSpace.s12,
+              context.bifrostPageInset,
+              BifrostSpace.s56 + BifrostSpace.s32,
+            ),
             itemCount: list.length,
             itemBuilder: (context, index) => _AccountTile(account: list[index]),
           );
@@ -67,6 +77,7 @@ class _AccountTile extends ConsumerWidget {
 
     return ListTile(
       key: Key('accounts.item.${account.id}'),
+      contentPadding: EdgeInsets.zero,
       title: Text(account.name),
       subtitle: Text(
         [
@@ -79,8 +90,8 @@ class _AccountTile extends ConsumerWidget {
       ),
       trailing: balance.when(
         loading: () => const SizedBox(
-          width: 16,
-          height: 16,
+          width: BifrostSpace.s16,
+          height: BifrostSpace.s16,
           child: CircularProgressIndicator(strokeWidth: 2),
         ),
         // AF-07: the reason, where the number would be. Nothing is computed to
@@ -107,32 +118,16 @@ class _Empty extends ConsumerWidget {
   const _Empty({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.account_balance_outlined, size: 40),
-          const SizedBox(height: 16),
-          Text(
-            'No accounts yet',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Add the accounts and cash you want to track. Everything else in '
-            'Fortuna hangs off them.',
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 24),
-          FilledButton(
-            key: const Key('accounts.emptyAdd'),
-            onPressed: () => unawaited(showAccountEditor(context, ref)),
-            child: const Text('Add an account'),
-          ),
-        ],
-      ),
+  Widget build(BuildContext context, WidgetRef ref) => BifrostEmptyState(
+    icon: Icons.account_balance_outlined,
+    title: 'No accounts yet',
+    message:
+        'Add the accounts and cash you want to track. Everything else in '
+        'Fortuna hangs off them.',
+    action: FilledButton(
+      key: const Key('accounts.emptyAdd'),
+      onPressed: () => unawaited(showAccountEditor(context, ref)),
+      child: const Text('Add an account'),
     ),
   );
 }
@@ -144,27 +139,12 @@ class _Failure extends StatelessWidget {
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.cloud_off_outlined,
-            size: 40,
-            color: Theme.of(context).colorScheme.error,
-          ),
-          const SizedBox(height: 16),
-          Text(message, textAlign: TextAlign.center),
-          const SizedBox(height: 24),
-          FilledButton(
-            key: const Key('accounts.retry'),
-            onPressed: onRetry,
-            child: const Text('Try again'),
-          ),
-        ],
-      ),
+  Widget build(BuildContext context) => BifrostErrorState(
+    title: message,
+    action: FilledButton(
+      key: const Key('accounts.retry'),
+      onPressed: onRetry,
+      child: const Text('Try again'),
     ),
   );
 }

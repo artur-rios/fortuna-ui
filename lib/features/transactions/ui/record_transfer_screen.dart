@@ -7,6 +7,9 @@
 /// distortion that looks plausible on every screen it reaches.
 library;
 
+import 'dart:math' as math;
+
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -119,7 +122,10 @@ class _RecordTransferScreenState extends ConsumerState<RecordTransferScreen> {
     );
     if (unavailable != null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Record a transfer')),
+        appBar: bifrostPageBar(
+          context,
+          AppBar(title: const Text('Record a transfer')),
+        ),
         body: OfflineUnavailableNotice(reason: unavailable),
       );
     }
@@ -129,21 +135,22 @@ class _RecordTransferScreenState extends ConsumerState<RecordTransferScreen> {
     final recorded = _recorded;
     if (recorded != null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Transferred')),
+        appBar: bifrostPageBar(
+          context,
+          AppBar(title: const Text('Transferred')),
+        ),
         body: _Confirmation(transfer: recorded),
       );
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Record a transfer')),
+      appBar: bifrostPageBar(
+        context,
+        AppBar(title: const Text('Record a transfer')),
+      ),
       body: accounts.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Text('$error', textAlign: TextAlign.center),
-          ),
-        ),
+        error: (error, _) => BifrostErrorState(title: '$error'),
         data: (list) {
           // AF-06: a transfer needs two accounts, and saying so beats
           // presenting two pickers that cannot both be satisfied.
@@ -158,99 +165,118 @@ class _RecordTransferScreenState extends ConsumerState<RecordTransferScreen> {
   }
 
   Widget _buildForm(List<FinancialAccount> accounts) {
-    final theme = Theme.of(context);
     final locale = SupportedLocales.tagOf(
       ref.watch(preferencesProvider).locale,
     );
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        DropdownButtonFormField<String>(
-          key: const Key('recordTransfer.origin'),
-          initialValue: _originId,
-          decoration: const InputDecoration(
-            labelText: 'From',
-            border: OutlineInputBorder(),
+    // A form: one column at most `BifrostSizes.formMax` wide, on the
+    // keyline. The list itself keeps the panel's width, so its scroll bar
+    // stays at the panel's edge.
+    return LayoutBuilder(
+      builder: (context, constraints) => ListView(
+        padding: EdgeInsetsDirectional.fromSTEB(
+          context.bifrostPageInset,
+          BifrostSpace.s16,
+          math.max(
+            context.bifrostPageInset,
+            constraints.maxWidth -
+                context.bifrostPageInset -
+                BifrostSizes.formMax,
           ),
-          items: [
-            for (final account in accounts)
-              DropdownMenuItem(
-                value: account.id,
-                child: Text('${account.name} · ${account.currencyCode}'),
-              ),
+          BifrostSpace.s16,
+        ),
+        children: [
+          DropdownButtonFormField<String>(
+            key: const Key('recordTransfer.origin'),
+            isExpanded: true,
+            initialValue: _originId,
+            decoration: const InputDecoration(labelText: 'From'),
+            items: [
+              for (final account in accounts)
+                DropdownMenuItem(
+                  value: account.id,
+                  child: Text('${account.name} · ${account.currencyCode}'),
+                ),
+            ],
+            onChanged: _busy
+                ? null
+                : (value) => setState(() => _originId = value),
+          ),
+          const SizedBox(height: BifrostSpace.s12),
+
+          DropdownButtonFormField<String>(
+            key: const Key('recordTransfer.destination'),
+            isExpanded: true,
+            initialValue: _destinationId,
+            decoration: const InputDecoration(labelText: 'To'),
+            items: [
+              for (final account in accounts)
+                DropdownMenuItem(
+                  value: account.id,
+                  child: Text('${account.name} · ${account.currencyCode}'),
+                ),
+            ],
+            onChanged: _busy
+                ? null
+                : (value) => setState(() => _destinationId = value),
+          ),
+          const SizedBox(height: BifrostSpace.s12),
+
+          TextField(
+            key: const Key('recordTransfer.amount'),
+            controller: _amount,
+            enabled: !_busy,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: 'Amount',
+              // The origin's currency: the amount is what leaves that account.
+              // Where the destination differs the API converts, and says so in
+              // the confirmation (AF-03).
+              suffixText: _currencyOf(accounts, _originId),
+            ),
+          ),
+          const SizedBox(height: BifrostSpace.s12),
+
+          OutlinedButton.icon(
+            key: const Key('recordTransfer.date'),
+            icon: const Icon(Icons.event_outlined),
+            label: Text(DateFormat.yMMMd(locale).format(_date)),
+            onPressed: _busy ? null : _pickDate,
+          ),
+
+          if (_error case final message?) ...[
+            const SizedBox(height: BifrostSpace.s16),
+            // The error's icon in its colour, the words in the text colour.
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.error_outline,
+                  size: BifrostSpace.s20,
+                  color: BifrostColors.of(context).error,
+                ),
+                const SizedBox(width: BifrostSpace.s8),
+                Expanded(
+                  child: Text(message, key: const Key('recordTransfer.error')),
+                ),
+              ],
+            ),
           ],
-          onChanged: _busy
-              ? null
-              : (value) => setState(() => _originId = value),
-        ),
-        const SizedBox(height: 12),
 
-        DropdownButtonFormField<String>(
-          key: const Key('recordTransfer.destination'),
-          initialValue: _destinationId,
-          decoration: const InputDecoration(
-            labelText: 'To',
-            border: OutlineInputBorder(),
-          ),
-          items: [
-            for (final account in accounts)
-              DropdownMenuItem(
-                value: account.id,
-                child: Text('${account.name} · ${account.currencyCode}'),
-              ),
-          ],
-          onChanged: _busy
-              ? null
-              : (value) => setState(() => _destinationId = value),
-        ),
-        const SizedBox(height: 12),
-
-        TextField(
-          key: const Key('recordTransfer.amount'),
-          controller: _amount,
-          enabled: !_busy,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: InputDecoration(
-            labelText: 'Amount',
-            // The origin's currency: the amount is what leaves that account.
-            // Where the destination differs the API converts, and says so in
-            // the confirmation (AF-03).
-            suffixText: _currencyOf(accounts, _originId),
-            border: const OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        OutlinedButton.icon(
-          key: const Key('recordTransfer.date'),
-          icon: const Icon(Icons.event_outlined),
-          label: Text(DateFormat.yMMMd(locale).format(_date)),
-          onPressed: _busy ? null : _pickDate,
-        ),
-
-        if (_error case final message?) ...[
-          const SizedBox(height: 16),
-          Text(
-            message,
-            key: const Key('recordTransfer.error'),
-            style: TextStyle(color: theme.colorScheme.error),
+          const SizedBox(height: BifrostSpace.s20),
+          FilledButton(
+            key: const Key('recordTransfer.submit'),
+            onPressed: _busy ? null : _submit,
+            child: _busy
+                ? const SizedBox(
+                    height: 18,
+                    width: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text('Transfer'),
           ),
         ],
-
-        const SizedBox(height: 20),
-        FilledButton(
-          key: const Key('recordTransfer.submit'),
-          onPressed: _busy ? null : _submit,
-          child: _busy
-              ? const SizedBox(
-                  height: 18,
-                  width: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('Transfer'),
-        ),
-      ],
+      ),
     );
   }
 
@@ -270,36 +296,18 @@ class _NotEnoughAccounts extends StatelessWidget {
   final int held;
 
   @override
-  Widget build(BuildContext context) => Center(
+  Widget build(BuildContext context) => BifrostEmptyState(
     key: const Key('recordTransfer.notEnoughAccounts'),
-    child: Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.swap_horiz, size: 40),
-          const SizedBox(height: 16),
-          Text(
-            'A transfer needs two accounts',
-            style: Theme.of(context).textTheme.titleMedium,
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            held == 0
-                ? 'You have no accounts yet. Create two, then come back.'
-                : 'You have one account. Money moves between two of your own '
-                      'accounts, so create another to transfer between them.',
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 24),
-          FilledButton(
-            key: const Key('recordTransfer.createAccount'),
-            onPressed: () => context.go(Routes.accounts),
-            child: const Text('Go to accounts'),
-          ),
-        ],
-      ),
+    icon: Icons.swap_horiz,
+    title: 'A transfer needs two accounts',
+    message: held == 0
+        ? 'You have no accounts yet. Create two, then come back.'
+        : 'You have one account. Money moves between two of your own '
+              'accounts, so create another to transfer between them.',
+    action: FilledButton(
+      key: const Key('recordTransfer.createAccount'),
+      onPressed: () => context.go(Routes.accounts),
+      child: const Text('Go to accounts'),
     ),
   );
 }
@@ -316,15 +324,15 @@ class _Confirmation extends StatelessWidget {
 
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(32),
+        padding: const EdgeInsets.all(BifrostSpace.s32),
         child: Column(
           key: const Key('recordTransfer.confirmation'),
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(Icons.swap_horiz, size: 48, color: theme.colorScheme.primary),
-            const SizedBox(height: 16),
+            const SizedBox(height: BifrostSpace.s16),
             Text('Transferred', style: theme.textTheme.titleLarge),
-            const SizedBox(height: 16),
+            const SizedBox(height: BifrostSpace.s16),
 
             MoneyText(
               transfer.outboundAmount,
@@ -335,16 +343,16 @@ class _Confirmation extends StatelessWidget {
             // AF-03: where the API converted, both sides and the rate it used
             // are shown. The client converts nothing and invents no figure.
             if (transfer.wasConverted) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: BifrostSpace.s8),
               const Icon(Icons.arrow_downward, size: 18),
-              const SizedBox(height: 8),
+              const SizedBox(height: BifrostSpace.s8),
               MoneyText(
                 transfer.inboundAmount,
                 key: const Key('recordTransfer.inbound'),
                 style: theme.textTheme.headlineSmall,
               ),
               if (transfer.appliedRate case final rate?) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: BifrostSpace.s8),
                 Text(
                   'Converted by the instance at $rate',
                   key: const Key('recordTransfer.rate'),
@@ -353,7 +361,7 @@ class _Confirmation extends StatelessWidget {
               ],
             ],
 
-            const SizedBox(height: 16),
+            const SizedBox(height: BifrostSpace.s16),
             // Step 5, stated plainly. This is the sentence that keeps a
             // transfer from being read as income or spending.
             Text(
@@ -365,7 +373,7 @@ class _Confirmation extends StatelessWidget {
               style: theme.textTheme.bodySmall,
             ),
 
-            const SizedBox(height: 32),
+            const SizedBox(height: BifrostSpace.s32),
             FilledButton(
               key: const Key('recordTransfer.done'),
               onPressed: () => context.go(Routes.accounts),

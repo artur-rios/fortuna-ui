@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -33,7 +34,7 @@ const deletionKeepsRecorded =
     'has already recorded are kept.';
 
 Future<void> showRecurringEditor(BuildContext context, {RecurringRule? rule}) =>
-    showDialog<void>(
+    showBifrostDialogRoute<void>(
       context: context,
       builder: (context) => RecurringEditor(rule: rule),
     );
@@ -176,11 +177,12 @@ class _RecurringEditorState extends ConsumerState<RecurringEditor> {
 
     // AF-04: what happens to the recorded occurrences is said before, not
     // after, the user commits to it.
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showBifrostDialogRoute<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      size: BifrostDialogSize.confirmation,
+      builder: (context) => BifrostDialogLayout(
         key: const Key('recurringDelete.dialog'),
-        title: const Text('Delete this recurring commitment?'),
+        title: 'Delete this recurring commitment?',
         content: const Text(deletionKeepsRecorded),
         actions: [
           TextButton(
@@ -248,10 +250,8 @@ class _RecurringEditorState extends ConsumerState<RecurringEditor> {
           category,
     ];
 
-    return AlertDialog(
-      title: Text(
-        _isNew ? 'New recurring commitment' : 'Edit recurring commitment',
-      ),
+    return BifrostDialogLayout(
+      title: _isNew ? 'New recurring commitment' : 'Edit recurring commitment',
       content: SizedBox(
         width: 440,
         child: SingleChildScrollView(
@@ -274,7 +274,7 @@ class _RecurringEditorState extends ConsumerState<RecurringEditor> {
                     : (selection) =>
                           setState(() => _direction = selection.first),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               TextField(
                 key: const Key('recurringEditor.amount'),
                 controller: _amount,
@@ -286,19 +286,16 @@ class _RecurringEditorState extends ConsumerState<RecurringEditor> {
                 decoration: InputDecoration(
                   labelText: 'Amount',
                   suffixText: currency,
-                  border: const OutlineInputBorder(),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               DropdownButtonFormField<String>(
                 key: const Key('recurringEditor.holding'),
+                isExpanded: true,
                 initialValue: holdings.any((h) => h.id == _holdingId)
                     ? _holdingId
                     : null,
-                decoration: const InputDecoration(
-                  labelText: 'Account or card',
-                  border: OutlineInputBorder(),
-                ),
+                decoration: const InputDecoration(labelText: 'Account or card'),
                 items: [
                   for (final holding in holdings)
                     DropdownMenuItem(
@@ -310,16 +307,14 @@ class _RecurringEditorState extends ConsumerState<RecurringEditor> {
                     ? null
                     : (value) => setState(() => _holdingId = value),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               DropdownButtonFormField<String>(
                 key: const Key('recurringEditor.category'),
+                isExpanded: true,
                 initialValue: categories.any((c) => c.id == _categoryId)
                     ? _categoryId
                     : null,
-                decoration: const InputDecoration(
-                  labelText: 'Category',
-                  border: OutlineInputBorder(),
-                ),
+                decoration: const InputDecoration(labelText: 'Category'),
                 items: [
                   for (final category in categories)
                     DropdownMenuItem(
@@ -331,15 +326,13 @@ class _RecurringEditorState extends ConsumerState<RecurringEditor> {
                     ? null
                     : (value) => setState(() => _categoryId = value),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               // AF-02: only the frequencies the API recognizes are offered.
               DropdownButtonFormField<Frequency>(
                 key: const Key('recurringEditor.frequency'),
+                isExpanded: true,
                 initialValue: _frequency,
-                decoration: const InputDecoration(
-                  labelText: 'How often',
-                  border: OutlineInputBorder(),
-                ),
+                decoration: const InputDecoration(labelText: 'How often'),
                 items: [
                   for (final frequency in Frequency.values)
                     DropdownMenuItem(
@@ -351,7 +344,7 @@ class _RecurringEditorState extends ConsumerState<RecurringEditor> {
                     ? null
                     : (value) => setState(() => _frequency = value),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               OutlinedButton.icon(
                 key: const Key('recurringEditor.startsOn'),
                 icon: const Icon(Icons.event_outlined),
@@ -367,7 +360,7 @@ class _RecurringEditorState extends ConsumerState<RecurringEditor> {
                         if (picked != null) setState(() => _startsOn = picked);
                       },
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: BifrostSpace.s8),
               Row(
                 children: [
                   Expanded(
@@ -400,28 +393,26 @@ class _RecurringEditorState extends ConsumerState<RecurringEditor> {
                     ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               TextField(
                 key: const Key('recurringEditor.description'),
                 controller: _description,
                 enabled: !_busy,
                 decoration: const InputDecoration(
                   labelText: 'Description (optional)',
-                  border: OutlineInputBorder(),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               TextField(
                 key: const Key('recurringEditor.counterparty'),
                 controller: _counterparty,
                 enabled: !_busy,
                 decoration: const InputDecoration(
                   labelText: 'Counterparty (optional)',
-                  border: OutlineInputBorder(),
                 ),
               ),
               if (!_isNew) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: BifrostSpace.s12),
                 Row(
                   key: const Key('recurringEditor.futureOnly'),
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -431,7 +422,7 @@ class _RecurringEditorState extends ConsumerState<RecurringEditor> {
                       size: 16,
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: BifrostSpace.s8),
                     Expanded(
                       child: Text(
                         futureOccurrencesOnly,
@@ -442,11 +433,24 @@ class _RecurringEditorState extends ConsumerState<RecurringEditor> {
                 ),
               ],
               if (_error case final message?) ...[
-                const SizedBox(height: 16),
-                Text(
-                  message,
-                  key: const Key('recurringEditor.error'),
-                  style: TextStyle(color: theme.colorScheme.error),
+                const SizedBox(height: BifrostSpace.s16),
+                // The error's icon in its colour, the words in the text colour.
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.error_outline,
+                      size: BifrostSpace.s20,
+                      color: BifrostColors.of(context).error,
+                    ),
+                    const SizedBox(width: BifrostSpace.s8),
+                    Expanded(
+                      child: Text(
+                        message,
+                        key: const Key('recurringEditor.error'),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ],

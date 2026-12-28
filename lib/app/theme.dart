@@ -1,41 +1,17 @@
-/// Material 3 themes, light and dark, from one seed colour.
+/// Fortuna's themes, light and dark: Bifrost's, in Fortuna's accent.
 ///
-/// Both are defined rather than only one: `NFR-16` requires the application to
-/// render legibly under either, and a dark theme derived by accident from a
-/// light one usually does not.
+/// Both are given rather than only one: `NFR-16` requires the application to
+/// render legibly under either. The design system builds each from its own
+/// tokens, so neither is derived from the other; it returns the same instance
+/// for the same accent, so building them on every call is free.
 library;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 abstract final class FortunaTheme {
-  /// The single seed both schemes are derived from.
-  static const seed = Color(0xFF1B6B4C);
+  static ThemeData light() =>
+      BifrostTheme.light(accent: BifrostAccents.fortuna);
 
-  static ThemeData get light => _build(Brightness.light);
-  static ThemeData get dark => _build(Brightness.dark);
-
-  static ThemeData _build(Brightness brightness) {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: seed,
-      brightness: brightness,
-    );
-
-    return ThemeData(
-      useMaterial3: true,
-      colorScheme: scheme,
-      appBarTheme: AppBarTheme(
-        backgroundColor: scheme.surface,
-        foregroundColor: scheme.onSurface,
-        centerTitle: false,
-      ),
-      inputDecorationTheme: const InputDecorationTheme(
-        border: OutlineInputBorder(),
-      ),
-      // Monetary figures are tabular by nature: a column of amounts that does
-      // not align on the decimal separator is a column that is hard to read.
-      textTheme: const TextTheme().apply(
-        fontFamilyFallback: const ['monospace'],
-      ),
-    );
-  }
+  static ThemeData dark() => BifrostTheme.dark(accent: BifrostAccents.fortuna);
 }

@@ -9,6 +9,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -25,7 +26,7 @@ Future<void> showAccountEditor(
   BuildContext context,
   WidgetRef ref, {
   FinancialAccount? account,
-}) => showDialog<void>(
+}) => showBifrostDialogRoute<void>(
   context: context,
   builder: (context) => AccountEditor(account: account),
 );
@@ -158,8 +159,8 @@ class _AccountEditorState extends ConsumerState<AccountEditor> {
   Widget build(BuildContext context) {
     final currencies = ref.watch(supportedCurrenciesProvider);
 
-    return AlertDialog(
-      title: Text(_isNew ? 'New account' : 'Edit account'),
+    return BifrostDialogLayout(
+      title: _isNew ? 'New account' : 'Edit account',
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -170,29 +171,23 @@ class _AccountEditorState extends ConsumerState<AccountEditor> {
               controller: _name,
               autofocus: true,
               enabled: !_busy,
-              decoration: const InputDecoration(
-                labelText: 'Name',
-                border: OutlineInputBorder(),
-              ),
+              decoration: const InputDecoration(labelText: 'Name'),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
             TextField(
               key: const Key('accountEditor.institution'),
               controller: _institution,
               enabled: !_busy,
               decoration: const InputDecoration(
                 labelText: 'Institution (optional)',
-                border: OutlineInputBorder(),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
             DropdownButtonFormField<AccountType>(
               key: const Key('accountEditor.type'),
+              isExpanded: true,
               initialValue: _type,
-              decoration: const InputDecoration(
-                labelText: 'Type',
-                border: OutlineInputBorder(),
-              ),
+              decoration: const InputDecoration(labelText: 'Type'),
               items: [
                 for (final type in AccountType.values)
                   DropdownMenuItem(value: type, child: Text(type.label)),
@@ -201,7 +196,7 @@ class _AccountEditorState extends ConsumerState<AccountEditor> {
                   ? null
                   : (value) => setState(() => _type = value ?? _type),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
 
             if (_isNew) ...[
               currencies.when(
@@ -213,11 +208,9 @@ class _AccountEditorState extends ConsumerState<AccountEditor> {
                 // Step 3: only currencies the API supports, from the API.
                 data: (list) => DropdownButtonFormField<String>(
                   key: const Key('accountEditor.currency'),
+                  isExpanded: true,
                   initialValue: _currency,
-                  decoration: const InputDecoration(
-                    labelText: 'Currency',
-                    border: OutlineInputBorder(),
-                  ),
+                  decoration: const InputDecoration(labelText: 'Currency'),
                   items: [
                     for (final currency in list)
                       DropdownMenuItem(
@@ -230,7 +223,7 @@ class _AccountEditorState extends ConsumerState<AccountEditor> {
                       : (value) => setState(() => _currency = value),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               TextField(
                 key: const Key('accountEditor.openingBalance'),
                 controller: _openingBalance,
@@ -239,10 +232,7 @@ class _AccountEditorState extends ConsumerState<AccountEditor> {
                   decimal: true,
                   signed: true,
                 ),
-                decoration: const InputDecoration(
-                  labelText: 'Opening balance',
-                  border: OutlineInputBorder(),
-                ),
+                decoration: const InputDecoration(labelText: 'Opening balance'),
               ),
             ] else ...[
               // AF-03. Shown and disabled, with the reason — an unexplained
@@ -255,7 +245,6 @@ class _AccountEditorState extends ConsumerState<AccountEditor> {
                 ),
                 decoration: const InputDecoration(
                   labelText: 'Currency',
-                  border: OutlineInputBorder(),
                   helperText:
                       'Fixed once the account exists. Every figure in it was '
                       'recorded in this currency; changing it would relabel '
@@ -266,11 +255,21 @@ class _AccountEditorState extends ConsumerState<AccountEditor> {
             ],
 
             if (_error case final message?) ...[
-              const SizedBox(height: 16),
-              Text(
-                message,
-                key: const Key('accountEditor.error'),
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              const SizedBox(height: BifrostSpace.s16),
+              // The error's icon in its colour, the words in the text colour.
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.error_outline,
+                    size: BifrostSpace.s20,
+                    color: BifrostColors.of(context).error,
+                  ),
+                  const SizedBox(width: BifrostSpace.s8),
+                  Expanded(
+                    child: Text(message, key: const Key('accountEditor.error')),
+                  ),
+                ],
               ),
             ],
           ],

@@ -1,3 +1,4 @@
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/core/result/result.dart';
@@ -8,6 +9,8 @@ import 'package:fortuna_ui/features/categories/data/category_repository.dart';
 import 'package:fortuna_ui/features/categories/state/category_providers.dart';
 import 'package:fortuna_ui/features/categories/ui/categories_screen.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../support/look_expectations.dart';
 
 class FakeCategoryRepository implements CategoryRepository {
   FakeCategoryRepository({
@@ -242,6 +245,53 @@ void main() {
       expect(find.byType(AlertDialog), findsOneWidget);
     });
 
+    testWidgets('Given the API refuses the name '
+        'When its reason is shown '
+        'Then the error\'s icon is beside the words, and the words are in '
+        'the text colour rather than resting on the colour alone', (
+      tester,
+    ) async {
+      await pumpCategories(
+        tester,
+        onWrite: () => const Failure(
+          message: 'A category with that name already exists here.',
+          kind: FailureKind.conflict,
+        ),
+      );
+
+      await tester.tap(
+        find.widgetWithText(FloatingActionButton, 'New category'),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField), 'Food');
+      await tester.tap(find.widgetWithText(FilledButton, 'Create'));
+      await tester.pumpAndSettle();
+
+      expectErrorLine(
+        tester,
+        find.text('A category with that name already exists here.'),
+      );
+    });
+
+    testWidgets('Given a tree '
+        'When it is listed '
+        'Then each top-level row starts on the page\'s keyline, with no '
+        'inset of its own, and a child a step further in', (tester) async {
+      await pumpCategories(tester);
+
+      final inset = pageInsetAt(tester, find.byType(ListView));
+      double rowStart(String name) {
+        final tile = tester.widget<ListTile>(
+          find.ancestor(of: find.text(name), matching: find.byType(ListTile)),
+        );
+        return tester.getTopLeft(find.byWidget(tile.leading!)).dx;
+      }
+
+      expect(rowStart('Food'), inset);
+      expect(rowStart('Travel'), inset);
+      expect(rowStart('Dining'), inset + BifrostSpace.s20);
+    });
+
     testWidgets('Given a category being edited '
         'When its parent options are offered '
         'Then neither itself nor its descendants appear (UC-26 AF-02)', (
@@ -435,6 +485,28 @@ void main() {
             .onPressed,
         isNotNull,
       );
+    });
+
+    testWidgets('Given the API refuses the move '
+        'When its reason is shown '
+        'Then the error\'s icon is beside the words, in the text colour', (
+      tester,
+    ) async {
+      final repository = await pumpCategories(tester);
+      await openReassignment(tester, repository);
+      repository.onWrite = () => const Failure(
+        message: 'That category has been deleted.',
+        kind: FailureKind.notFound,
+      );
+
+      await tester.tap(find.byType(DropdownButtonFormField<String?>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Dining').hitTestable().last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Move'));
+      await tester.pumpAndSettle();
+
+      expectErrorLine(tester, find.text('That category has been deleted.'));
     });
 
     testWidgets('Given the reassignment dialog '

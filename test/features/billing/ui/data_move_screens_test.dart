@@ -9,7 +9,12 @@ import 'package:fortuna_ui/features/billing/data/data_import_repository.dart';
 import 'package:fortuna_ui/features/billing/domain/subscription.dart';
 import 'package:fortuna_ui/features/billing/state/data_move_controller.dart';
 import 'package:fortuna_ui/features/billing/ui/data_move_screens.dart';
+import 'package:fortuna_ui/shared/widgets/brand.dart';
+import 'package:fortuna_ui/shared/widgets/entry_page.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../../support/app_fixtures.dart';
+import '../../../support/look_expectations.dart';
 
 import '../support/data_move_rig.dart';
 
@@ -109,6 +114,118 @@ void main() {
 
       expect(find.byKey(const Key('billing.move.done')), findsOneWidget);
       expect(rig.serverImports.received, hasLength(1));
+    });
+
+    testWidgets('Given a wrong secret '
+        'When the prompt says so '
+        "Then it is an error line: the error's icon beside words in another "
+        'colour', (tester) async {
+      await _pump(tester, const DataMoveScreen(kind: DataMoveKind.moveUp));
+
+      await tester.tap(find.byKey(const Key('billing.move.moveUp')));
+      await tester.pumpAndSettle();
+      await _credentials(tester, name: 'Ana', password: 'wrong');
+
+      expectErrorLine(tester, find.byKey(const Key('billing.move.error')));
+    });
+
+    testWidgets('Given a move opened over another screen '
+        'When it stands in for the screens '
+        'Then it is framed as the entry screens are, with no way back in '
+        'its bar', (tester) async {
+      await _pump(
+        tester,
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    const DataMoveScreen(kind: DataMoveKind.takeDown),
+              ),
+            ),
+            child: const Text('Open'),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      final offer = find.byKey(const Key('billing.move.offer'));
+      expect(
+        find.ancestor(of: offer, matching: find.byType(EntryPage)),
+        findsOneWidget,
+      );
+      expect(find.byType(BackButton), findsNothing);
+    });
+
+    testWidgets('Given an ended subscription in a wide window '
+        'When its data is taken down from the billing settings '
+        "Then the move is a page of the shell's: no entry frame and no "
+        "second brand, its title and its content on the page's keyline", (
+      tester,
+    ) async {
+      final container = fixtureContainer(repositories: subscriptionEnded());
+      addTearDown(container.dispose);
+      await pumpFixtureApp(
+        tester,
+        container,
+        at: '/settings/billing',
+        session: owner,
+        size: const Size(1440, 900),
+      );
+      await tester.tap(find.byKey(const Key('billing.settings.takeData')));
+      await tester.pumpAndSettle();
+
+      final offer = find.byKey(const Key('billing.move.offer'));
+      expect(offer, findsOneWidget);
+      expect(
+        find.ancestor(of: offer, matching: find.byType(EntryPage)),
+        findsNothing,
+      );
+      expect(find.byType(FortunaBrand), findsOneWidget, reason: 'the shell');
+      final title = find.text('Take your data into this device');
+      final inset = pageInsetAt(tester, offer);
+      final panel = tester
+          .getTopLeft(
+            find.ancestor(of: offer, matching: find.byType(Scaffold)).first,
+          )
+          .dx;
+      expect(tester.getTopLeft(title).dx - panel, inset);
+      expect(tester.getTopLeft(offer).dx - panel, inset);
+      expect(find.byType(BackButton), findsNothing);
+    });
+
+    testWidgets('Given a local account and data on the server '
+        'When the move stands in for the shell '
+        'Then it keeps the entry frame', (tester) async {
+      await _pump(tester, _gate);
+
+      expect(
+        find.ancestor(
+          of: find.byKey(const Key('billing.move.saveLocal')),
+          matching: find.byType(EntryPage),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Given the decision could not be made '
+        'When the screens wait for it '
+        'Then the question is framed as the entry screens are', (tester) async {
+      final rig = DataMoveRig();
+      rig.billing.status = const Failure(
+        message: 'The server could not be reached.',
+        kind: FailureKind.unreachable,
+      );
+      await _pump(tester, _gate, rig: rig);
+
+      expect(
+        find.ancestor(
+          of: find.byKey(const Key('billing.move.undecided')),
+          matching: find.byType(EntryPage),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('GivenImportRunning_WhenMovingUp_ThenProgressShown', (

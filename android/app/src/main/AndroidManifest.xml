@@ -3,7 +3,7 @@
          release APK cannot reach it (debug and profile builds declare it in their own manifests). -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <application
-        android:label="fortuna_ui"
+        android:label="Fortuna"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:dataExtractionRules="@xml/data_extraction_rules"

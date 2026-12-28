@@ -11,6 +11,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -33,43 +34,33 @@ class InvestmentScreen extends ConsumerWidget {
     final investment = ref.watch(investmentProvider(investmentId));
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Investment'),
-        actions: [
-          if (investment case AsyncData<Investment>(:final value))
-            IconButton(
-              key: const Key('investment.edit'),
-              tooltip: 'Edit',
-              icon: const Icon(Icons.edit_outlined),
-              onPressed: () => unawaited(
-                showInvestmentEditor(context, ref, investment: value),
+      appBar: bifrostPageBar(
+        context,
+        AppBar(
+          title: const Text('Investment'),
+          actions: [
+            if (investment case AsyncData<Investment>(:final value))
+              IconButton(
+                key: const Key('investment.edit'),
+                tooltip: 'Edit',
+                icon: const Icon(Icons.edit_outlined),
+                onPressed: () => unawaited(
+                  showInvestmentEditor(context, ref, investment: value),
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
       body: investment.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         // AF-03: not found, and belonging to someone else, are one answer.
-        error: (error, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '$error',
-                  key: const Key('investment.error'),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 24),
-                FilledButton(
-                  key: const Key('investment.retry'),
-                  onPressed: () =>
-                      ref.invalidate(investmentProvider(investmentId)),
-                  child: const Text('Try again'),
-                ),
-              ],
-            ),
+        error: (error, _) => BifrostErrorState(
+          key: const Key('investment.error'),
+          title: '$error',
+          action: FilledButton(
+            key: const Key('investment.retry'),
+            onPressed: () => ref.invalidate(investmentProvider(investmentId)),
+            child: const Text('Try again'),
           ),
         ),
         data: (value) => _Investment(investment: value),
@@ -91,10 +82,13 @@ class _Investment extends ConsumerWidget {
     );
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.symmetric(
+        horizontal: context.bifrostPageInset,
+        vertical: BifrostSpace.s16,
+      ),
       children: [
         Text(investment.instrument, style: theme.textTheme.headlineSmall),
-        const SizedBox(height: 4),
+        const SizedBox(height: BifrostSpace.s4),
         Text(
           [
             investment.type.label,
@@ -105,22 +99,22 @@ class _Investment extends ConsumerWidget {
           ].join(' · '),
           style: theme.textTheme.bodyMedium,
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: BifrostSpace.s24),
 
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(BifrostSpace.s16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text('Position', style: theme.textTheme.labelMedium),
-                const SizedBox(height: 4),
+                const SizedBox(height: BifrostSpace.s4),
                 MoneyText(
                   investment.position,
                   key: const Key('investment.position'),
                   style: theme.textTheme.headlineMedium,
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: BifrostSpace.s8),
                 Text(
                   'What has been contributed and withdrawn, as the instance '
                   'reports it.',
@@ -130,18 +124,18 @@ class _Investment extends ConsumerWidget {
             ),
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: BifrostSpace.s16),
 
         if (investment.latestValuation case final valuation?)
           Card(
             key: const Key('investment.valuation'),
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(BifrostSpace.s16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text('Latest valuation', style: theme.textTheme.labelMedium),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: BifrostSpace.s4),
                   MoneyText(
                     valuation.value,
                     style: theme.textTheme.headlineSmall,
@@ -164,12 +158,12 @@ class _Investment extends ConsumerWidget {
           Card(
             key: const Key('investment.noValuation'),
             child: const Padding(
-              padding: EdgeInsets.all(16),
+              padding: EdgeInsets.all(BifrostSpace.s16),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Icon(Icons.info_outline),
-                  SizedBox(width: 12),
+                  SizedBox(width: BifrostSpace.s12),
                   Expanded(
                     child: Text(
                       'No valuation has been recorded for this investment. '
@@ -183,7 +177,7 @@ class _Investment extends ConsumerWidget {
             ),
           ),
 
-        const SizedBox(height: 16),
+        const SizedBox(height: BifrostSpace.s16),
 
         // UC-18 step 1: the two things that can be recorded, offered as two
         // actions because they mean two different things.
@@ -204,7 +198,7 @@ class _Investment extends ConsumerWidget {
                 ),
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: BifrostSpace.s12),
             Expanded(
               child: OutlinedButton.icon(
                 key: const Key('investment.recordValuation'),
@@ -222,7 +216,7 @@ class _Investment extends ConsumerWidget {
             ),
           ],
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: BifrostSpace.s24),
 
         _ValuationHistory(investmentId: investment.id, locale: locale),
       ],
@@ -248,10 +242,10 @@ class _ValuationHistory extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text('Recorded valuations', style: theme.textTheme.titleMedium),
-        const SizedBox(height: 8),
+        const SizedBox(height: BifrostSpace.s8),
         valuations.when(
           loading: () => const Padding(
-            padding: EdgeInsets.all(16),
+            padding: EdgeInsets.all(BifrostSpace.s16),
             child: Center(child: CircularProgressIndicator()),
           ),
           error: (error, _) =>
@@ -259,7 +253,7 @@ class _ValuationHistory extends ConsumerWidget {
           data: (list) {
             if (list.isEmpty) {
               return const Padding(
-                padding: EdgeInsets.symmetric(vertical: 16),
+                padding: EdgeInsets.symmetric(vertical: BifrostSpace.s16),
                 child: Text(
                   'Nothing recorded yet.',
                   key: Key('investment.valuations.empty'),

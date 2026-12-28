@@ -7,6 +7,7 @@
 /// say where a correction *does* belong.
 library;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -36,7 +37,10 @@ class _ImportedRecordsScreenState extends ConsumerState<ImportedRecordsScreen> {
     final records = ref.watch(importedRecordsProvider(_request));
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Imported records')),
+      appBar: bifrostPageBar(
+        context,
+        AppBar(title: const Text('Imported records')),
+      ),
       bottomNavigationBar: switch (records) {
         AsyncData(value: final page) when page.totalPages > 1 => _Pagination(
           page: page,
@@ -48,50 +52,35 @@ class _ImportedRecordsScreenState extends ConsumerState<ImportedRecordsScreen> {
       body: records.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         // AF-04.
-        error: (error, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '$error',
-                  key: const Key('records.error'),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 24),
-                FilledButton(
-                  key: const Key('records.retry'),
-                  onPressed: () =>
-                      ref.invalidate(importedRecordsProvider(_request)),
-                  child: const Text('Try again'),
-                ),
-              ],
-            ),
+        error: (error, _) => BifrostErrorState(
+          key: const Key('records.error'),
+          title: '$error',
+          action: FilledButton(
+            key: const Key('records.retry'),
+            onPressed: () => ref.invalidate(importedRecordsProvider(_request)),
+            child: const Text('Try again'),
           ),
         ),
         data: (page) {
           // AF-03.
           if (page.isEmpty) {
-            return const Center(
+            return const BifrostEmptyState(
               key: Key('records.empty'),
-              child: Padding(
-                padding: EdgeInsets.all(32),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.inbox_outlined, size: 40),
-                    SizedBox(height: 16),
-                    Text('This import took in no records.'),
-                  ],
-                ),
-              ),
+              icon: Icons.inbox_outlined,
+              title: 'This import took in no records.',
             );
           }
 
-          return ListView.builder(
-            padding: const EdgeInsets.all(12),
+          // The keyline: the notice and the cards on the page's inset, a
+          // token apart.
+          return ListView.separated(
+            padding: EdgeInsets.symmetric(
+              horizontal: context.bifrostPageInset,
+              vertical: BifrostSpace.s12,
+            ),
             itemCount: page.items.length + 1,
+            separatorBuilder: (context, index) =>
+                const SizedBox(height: BifrostSpace.s12),
             itemBuilder: (context, index) {
               // Step 4, said once at the top rather than on every row.
               if (index == 0) return const _ReadOnlyNotice();
@@ -106,32 +95,50 @@ class _ImportedRecordsScreenState extends ConsumerState<ImportedRecordsScreen> {
 }
 
 /// Step 4 and `AF-01`: read-only, and where to make a correction instead.
+///
+/// A notice in the neutral tone: its icon and its words in the text colour,
+/// on the container.
 class _ReadOnlyNotice extends StatelessWidget {
   const _ReadOnlyNotice();
 
   @override
-  Widget build(BuildContext context) => Card(
-    key: const Key('records.readOnlyNotice'),
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(Icons.lock_outline, size: 20),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              'These are the records exactly as they arrived, and they cannot '
-              'be changed. They are what the import is reconciled against. To '
-              'correct something, open the transaction a record produced and '
-              'edit that instead.',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ),
-        ],
+  Widget build(BuildContext context) {
+    final colors = BifrostColors.of(context);
+
+    return DecoratedBox(
+      key: const Key('records.readOnlyNotice'),
+      decoration: BoxDecoration(
+        color: colors.container,
+        borderRadius: BorderRadius.circular(BifrostRadius.card),
       ),
-    ),
-  );
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: BifrostSpace.s16,
+          vertical: BifrostSpace.s12,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              Icons.lock_outline,
+              size: BifrostSpace.s20,
+              color: colors.text,
+            ),
+            const SizedBox(width: BifrostSpace.s12),
+            Expanded(
+              child: Text(
+                'These are the records exactly as they arrived, and they '
+                'cannot be changed. They are what the import is reconciled '
+                'against. To correct something, open the transaction a '
+                'record produced and edit that instead.',
+                style: TextStyle(color: colors.text),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _RecordTile extends ConsumerWidget {
@@ -150,22 +157,30 @@ class _RecordTile extends ConsumerWidget {
     return Card(
       key: Key('records.item.$index'),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(BifrostSpace.s16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                _OutcomeChip(outcome: record.outcome, index: index),
-                const Spacer(),
-                if (record.occurredOn case final date?)
-                  Text(
-                    DateFormat.yMMMd(locale).format(date),
-                    style: theme.textTheme.bodySmall,
-                  ),
-              ],
+            // The outcome at the start and the date at the end, or the date
+            // on a line of its own under it where the two do not fit.
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: BifrostSpace.s8,
+                runSpacing: BifrostSpace.s8,
+                children: [
+                  _OutcomeChip(outcome: record.outcome, index: index),
+                  if (record.occurredOn case final date?)
+                    Text(
+                      DateFormat.yMMMd(locale).format(date),
+                      style: theme.textTheme.bodySmall,
+                    ),
+                ],
+              ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: BifrostSpace.s8),
 
             // The row's own figures, shown as the text they arrived as. Not
             // formatted as money: a raw record carries no currency, and
@@ -176,21 +191,29 @@ class _RecordTile extends ConsumerWidget {
                 key: Key('records.amount.$index'),
                 style: theme.textTheme.titleMedium,
               ),
+            // The reference is the institution's or the file's identifier:
+            // data, in the mono style.
             if (record.externalId case final id? when id.isNotEmpty)
-              Text('Reference $id', style: theme.textTheme.bodySmall),
+              Text.rich(
+                TextSpan(
+                  text: 'Reference ',
+                  children: [TextSpan(text: id, style: BifrostTextStyles.mono)],
+                ),
+                style: theme.textTheme.bodySmall,
+              ),
 
             // AF-02: why nothing was derived, in the API's own words.
             if (record.producedNothing) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: BifrostSpace.s8),
               Row(
                 key: Key('records.noTransaction.$index'),
                 children: [
                   Icon(
                     Icons.info_outline,
-                    size: 16,
-                    color: theme.colorScheme.onSurfaceVariant,
+                    size: BifrostSpace.s16,
+                    color: BifrostColors.of(context).muted,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: BifrostSpace.s8),
                   Expanded(
                     child: Text(
                       record.rejectionReason ??
@@ -206,20 +229,18 @@ class _RecordTile extends ConsumerWidget {
             ],
 
             // Step 3: the transaction derived from it, where one still is.
+            // A link on the card's text edge.
             if (record.canOpenTransaction) ...[
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  key: Key('records.openTransaction.$index'),
-                  icon: const Icon(Icons.open_in_new, size: 18),
-                  label: const Text('Open the transaction'),
-                  onPressed: () =>
-                      context.go(Routes.transactionOf(record.transactionId!)),
-                ),
+              const SizedBox(height: BifrostSpace.s8),
+              BifrostLinkButton(
+                key: Key('records.openTransaction.$index'),
+                icon: const Icon(Icons.open_in_new),
+                label: const Text('Open the transaction'),
+                onPressed: () =>
+                    context.go(Routes.transactionOf(record.transactionId!)),
               ),
             ] else if (record.outcome.producedTransaction) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: BifrostSpace.s8),
               Text(
                 // Imported, but the transaction is gone. Saying so beats
                 // offering a link to something that is no longer there.
@@ -231,7 +252,7 @@ class _RecordTile extends ConsumerWidget {
 
             if (record.rawPayload case final payload? when payload.isNotEmpty)
               Padding(
-                padding: const EdgeInsets.only(top: 12),
+                padding: const EdgeInsets.only(top: BifrostSpace.s12),
                 child: ExpansionTile(
                   key: Key('records.payload.$index'),
                   tilePadding: EdgeInsets.zero,
@@ -242,16 +263,18 @@ class _RecordTile extends ConsumerWidget {
                   children: [
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.all(BifrostSpace.s12),
                       decoration: BoxDecoration(
-                        color: theme.colorScheme.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(8),
+                        color: BifrostColors.of(context).container,
+                        borderRadius: BorderRadius.circular(
+                          BifrostRadius.field,
+                        ),
                       ),
                       // Selectable so it can be copied into a support message,
                       // and never editable.
                       child: SelectableText(
                         payload,
-                        style: const TextStyle(fontFamily: 'monospace'),
+                        style: BifrostTextStyles.mono,
                       ),
                     ),
                   ],
@@ -271,43 +294,23 @@ class _OutcomeChip extends StatelessWidget {
   final int index;
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-
-    // Not colour alone (NFR-17): each outcome is named as well as tinted.
-    final (background, foreground) = switch (outcome) {
-      RecordOutcome.imported => (
-        scheme.primaryContainer,
-        scheme.onPrimaryContainer,
-      ),
-      RecordOutcome.duplicate => (
-        scheme.secondaryContainer,
-        scheme.onSecondaryContainer,
-      ),
-      RecordOutcome.rejected => (
-        scheme.errorContainer,
-        scheme.onErrorContainer,
-      ),
-      RecordOutcome.unknown => (
-        scheme.surfaceContainerHighest,
-        scheme.onSurface,
-      ),
-    };
-
-    return Container(
-      key: Key('records.outcome.$index'),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Text(
-        outcome.label,
-        style: Theme.of(context).textTheme.labelSmall
-            ?.copyWith(color: foreground),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => BifrostStatusPill(
+    key: Key('records.outcome.$index'),
+    label: outcome.label,
+    // Not colour alone (NFR-17): each outcome is named, with its tone's icon,
+    // or, in the neutral tone, an icon of its own (the tone's own reads as
+    // an unselected choice).
+    tone: switch (outcome) {
+      RecordOutcome.imported => BifrostTone.success,
+      RecordOutcome.duplicate || RecordOutcome.unknown => BifrostTone.neutral,
+      RecordOutcome.rejected => BifrostTone.error,
+    },
+    icon: switch (outcome) {
+      RecordOutcome.duplicate => Icons.content_copy_outlined,
+      RecordOutcome.unknown => Icons.help_outline,
+      RecordOutcome.imported || RecordOutcome.rejected => null,
+    },
+  );
 }
 
 class _Pagination extends StatelessWidget {
@@ -318,34 +321,43 @@ class _Pagination extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    elevation: 3,
-    child: SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            IconButton(
-              key: const Key('records.previous'),
-              icon: const Icon(Icons.chevron_left),
-              onPressed: page.hasPrevious
-                  ? () => onGoTo(page.pageNumber - 1)
-                  : null,
+    // Flat on the page and on its inset, as `PageBar` is.
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Divider(height: 1),
+        SafeArea(
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: context.bifrostPageInset,
+              vertical: BifrostSpace.s8,
             ),
-            Text(
-              'Page ${page.pageNumber} of ${page.totalPages}',
-              key: const Key('records.pageNumber'),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                IconButton(
+                  key: const Key('records.previous'),
+                  icon: const Icon(Icons.chevron_left),
+                  onPressed: page.hasPrevious
+                      ? () => onGoTo(page.pageNumber - 1)
+                      : null,
+                ),
+                Text(
+                  'Page ${page.pageNumber} of ${page.totalPages}',
+                  key: const Key('records.pageNumber'),
+                ),
+                IconButton(
+                  key: const Key('records.next'),
+                  icon: const Icon(Icons.chevron_right),
+                  onPressed: page.hasNext
+                      ? () => onGoTo(page.pageNumber + 1)
+                      : null,
+                ),
+              ],
             ),
-            IconButton(
-              key: const Key('records.next'),
-              icon: const Icon(Icons.chevron_right),
-              onPressed: page.hasNext
-                  ? () => onGoTo(page.pageNumber + 1)
-                  : null,
-            ),
-          ],
+          ),
         ),
-      ),
+      ],
     ),
   );
 }

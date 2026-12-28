@@ -5,6 +5,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -176,6 +177,8 @@ class _HeldSignInNoticeState extends ConsumerState<HeldSignInNotice> {
     }
 
     final controller = ref.read(copySignOutControllerProvider.notifier);
+    // Drawn as the theme's dialogs are: their surface, shape and lift.
+    final dialogs = DialogTheme.of(context);
     // As a dialog route does: the screens behind are blocked from
     // semantics, and focus is kept within the notice.
     return Stack(
@@ -188,19 +191,33 @@ class _HeldSignInNoticeState extends ConsumerState<HeldSignInNotice> {
               node: _scope,
               child: Stack(
                 children: [
-                  const ModalBarrier(dismissible: false, color: Colors.black54),
+                  ModalBarrier(
+                    dismissible: false,
+                    color: Theme.of(context).colorScheme.scrim
+                        .withValues(alpha: 0.54),
+                  ),
                   Center(
                     child: Padding(
-                      padding: const EdgeInsets.all(24),
+                      padding: const EdgeInsets.all(BifrostSpace.s24),
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 480),
+                        constraints: const BoxConstraints(
+                          maxWidth: BifrostSizes.dialogMax,
+                        ),
                         child: Material(
                           key: const Key('localCopy.heldSignIn'),
-                          elevation: 6,
-                          borderRadius: BorderRadius.circular(28),
+                          color: dialogs.backgroundColor,
+                          // The theme's lift; Material needs a number,
+                          // and with no dialog theme there is none.
+                          elevation: dialogs.elevation ?? 0,
+                          shape: dialogs.shape,
                           clipBehavior: Clip.antiAlias,
                           child: Padding(
-                            padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+                            padding: const EdgeInsets.fromLTRB(
+                              BifrostSpace.s24,
+                              BifrostSpace.s24,
+                              BifrostSpace.s24,
+                              BifrostSpace.s16,
+                            ),
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -214,11 +231,11 @@ class _HeldSignInNoticeState extends ConsumerState<HeldSignInNotice> {
                                     ),
                                   ),
                                 ),
-                                const SizedBox(height: 16),
+                                const SizedBox(height: BifrostSpace.s16),
                                 Wrap(
                                   alignment: WrapAlignment.end,
-                                  spacing: 8,
-                                  runSpacing: 8,
+                                  spacing: BifrostSpace.s8,
+                                  runSpacing: BifrostSpace.s8,
                                   children: _actions(
                                     state,
                                     controller,
@@ -267,7 +284,7 @@ class _Question extends StatelessWidget {
       children: [
         if (heldSignIn) ...[
           const Text(signInHeldByCopy),
-          const SizedBox(height: 12),
+          const SizedBox(height: BifrostSpace.s12),
         ],
         ...switch (current) {
           CopySignOutAsk(
@@ -285,7 +302,7 @@ class _Question extends StatelessWidget {
                     key: const Key('localCopy.signOut.reason'),
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: BifrostSpace.s12),
               ],
               if (unsent > 0)
                 Text(
@@ -296,7 +313,7 @@ class _Question extends StatelessWidget {
                   !tokenHeld &&
                   !canSend &&
                   reason != sendingNeedsConnection) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: BifrostSpace.s12),
                 const Text(
                   sendingNeedsConnection,
                   key: Key('localCopy.signOut.sendNeedsConnection'),
@@ -308,7 +325,7 @@ class _Question extends StatelessWidget {
           ],
           CopySignOutFailed(:final reason) => [
             const Text(notSignedOutText),
-            const SizedBox(height: 8),
+            const SizedBox(height: BifrostSpace.s8),
             Semantics(
               liveRegion: true,
               child: Text(reason, key: const Key('localCopy.signOut.failure')),
@@ -316,17 +333,17 @@ class _Question extends StatelessWidget {
           ],
           CopySignOutKeyLost() => const [
             Text(copyKeyLostText, key: Key('localCopy.signOut.keyLost')),
-            SizedBox(height: 12),
+            SizedBox(height: BifrostSpace.s12),
             Text(discardLostCopyWarning),
           ],
           CopySignOutWorking() || CopySignOutIdle() => [
             const Row(
               children: [
                 SizedBox.square(
-                  dimension: 24,
+                  dimension: BifrostSpace.s24,
                   child: CircularProgressIndicator(),
                 ),
-                SizedBox(width: 16),
+                SizedBox(width: BifrostSpace.s16),
                 Expanded(
                   child: Text(
                     signingOutText,

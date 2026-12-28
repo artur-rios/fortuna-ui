@@ -38,6 +38,32 @@ void main() {
     });
   });
 
+  group('loadsRealFonts', () {
+    // The name is split so that this file is not itself taken for one that
+    // loads the fonts.
+    const loader =
+        'loadBifrost'
+        'Fonts';
+
+    test('Given a file that loads the real fonts before its tests '
+        'When the source is checked '
+        'Then it loads real fonts', () {
+      expect(loadsRealFonts('setUpAll($loader);'), isTrue);
+    });
+
+    test('Given a file that calls the loader itself '
+        'When the source is checked '
+        'Then it loads real fonts', () {
+      expect(loadsRealFonts('await $loader();'), isTrue);
+    });
+
+    test('Given a file that never names the loader '
+        'When the source is checked '
+        'Then it does not load real fonts', () {
+      expect(loadsRealFonts("testWidgets('a', (t) {});"), isFalse);
+    });
+  });
+
   group('testWeight', () {
     test('Given a widget file and a plain file of one size '
         'When they are weighed '
@@ -130,6 +156,102 @@ void main() {
           ['test/a_test.dart', 'test/b_test.dart'],
         ],
       );
+    });
+  });
+
+  group('planTestBundles with files that load real fonts', () {
+    test('Given a file that loads real fonts '
+        'When the files are planned '
+        'Then it runs after every other file of its bundle', () {
+      expect(
+        planTestBundles(
+          const {
+            'test/a_test.dart': 1,
+            'test/b_test.dart': 1,
+            'test/c_test.dart': 1,
+          },
+          1,
+          runLast: const {'test/a_test.dart'},
+        ),
+        [
+          ['test/b_test.dart', 'test/c_test.dart', 'test/a_test.dart'],
+        ],
+      );
+    });
+
+    test('Given two files that load real fonts in one bundle '
+        'When the files are planned '
+        'Then both run last, in path order', () {
+      expect(
+        planTestBundles(
+          const {
+            'test/a_test.dart': 1,
+            'test/b_test.dart': 1,
+            'test/c_test.dart': 1,
+            'test/d_test.dart': 1,
+          },
+          1,
+          runLast: const {'test/c_test.dart', 'test/a_test.dart'},
+        ),
+        [
+          [
+            'test/b_test.dart',
+            'test/d_test.dart',
+            'test/a_test.dart',
+            'test/c_test.dart',
+          ],
+        ],
+      );
+    });
+
+    test('Given files that load real fonts '
+        'When the files are planned '
+        'Then they weigh into the bundles as before, only their order '
+        'within their bundle changes', () {
+      const weights = {
+        'test/a_test.dart': 9,
+        'test/b_test.dart': 5,
+        'test/c_test.dart': 4,
+        'test/d_test.dart': 3,
+        'test/e_test.dart': 3,
+      };
+
+      final plain = planTestBundles(weights, 2);
+      final fonts = planTestBundles(
+        weights,
+        2,
+        runLast: const {'test/a_test.dart', 'test/b_test.dart'},
+      );
+
+      expect(fonts, [
+        ['test/d_test.dart', 'test/a_test.dart'],
+        ['test/c_test.dart', 'test/e_test.dart', 'test/b_test.dart'],
+      ]);
+      expect(
+        [for (final bundle in fonts) bundle.toSet()],
+        [for (final bundle in plain) bundle.toSet()],
+      );
+    });
+
+    test('Given no file that loads real fonts '
+        'When the files are planned '
+        'Then the plan is the one without the option', () {
+      const weights = {
+        'test/a_test.dart': 9,
+        'test/b_test.dart': 5,
+        'test/c_test.dart': 4,
+        'test/d_test.dart': 3,
+        'test/e_test.dart': 3,
+      };
+
+      expect(
+        planTestBundles(weights, 3, runLast: const {}),
+        planTestBundles(weights, 3),
+      );
+      expect(planTestBundles(weights, 2), [
+        ['test/a_test.dart', 'test/d_test.dart'],
+        ['test/b_test.dart', 'test/c_test.dart', 'test/e_test.dart'],
+      ]);
     });
   });
 

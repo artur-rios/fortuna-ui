@@ -7,6 +7,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -21,14 +22,17 @@ class LabelsScreen extends StatelessWidget {
   Widget build(BuildContext context) => DefaultTabController(
     length: LabelKind.values.length,
     child: Scaffold(
-      appBar: AppBar(
-        title: const Text('Tags and counterparties'),
-        actions: const [SignOutAction()],
-        bottom: const TabBar(
-          tabs: [
-            Tab(text: 'Tags'),
-            Tab(text: 'Counterparties'),
-          ],
+      appBar: bifrostPageBar(
+        context,
+        AppBar(
+          title: const Text('Tags and counterparties'),
+          actions: const [SignOutAction()],
+          bottom: const TabBar(
+            tabs: [
+              Tab(text: 'Tags'),
+              Tab(text: 'Counterparties'),
+            ],
+          ),
         ),
       ),
       body: const TabBarView(
@@ -72,8 +76,16 @@ class _LabelList extends ConsumerWidget {
                 kind: kind,
                 onCreate: () => showLabelEditor(context, ref, kind: kind),
               )
+            // The keyline: the list on the page's inset and its rows none of
+            // their own, so each row starts under the title. The end leaves
+            // the floating button room to clear the last row.
             : ListView.builder(
-                padding: const EdgeInsets.only(bottom: 88),
+                padding: EdgeInsets.fromLTRB(
+                  context.bifrostPageInset,
+                  BifrostSpace.s12,
+                  context.bifrostPageInset,
+                  BifrostSpace.s56 + BifrostSpace.s32,
+                ),
                 itemCount: data.length,
                 itemBuilder: (context, index) =>
                     _LabelTile(kind: kind, label: data[index]),
@@ -91,9 +103,10 @@ class _LabelTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => ListTile(
+    contentPadding: EdgeInsets.zero,
     leading: Icon(
       kind == LabelKind.tag ? Icons.sell_outlined : Icons.store_outlined,
-      size: 20,
+      size: BifrostSpace.s20,
     ),
     title: Text(label.name),
     trailing: Row(
@@ -115,10 +128,11 @@ class _LabelTile extends ConsumerWidget {
   );
 
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showBifrostDialogRoute<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Delete ${label.name}?'),
+      size: BifrostDialogSize.confirmation,
+      builder: (context) => BifrostDialogLayout(
+        title: 'Delete ${label.name}?',
         content: const Text('It can be restored afterwards.'),
         actions: [
           TextButton(
@@ -153,35 +167,13 @@ class _Empty extends StatelessWidget {
   final VoidCallback onCreate;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 380),
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              kind == LabelKind.tag
-                  ? Icons.sell_outlined
-                  : Icons.store_outlined,
-              size: 40,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'No ${kind.plural.toLowerCase()} yet',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 8),
-            Text(kind.explanation, textAlign: TextAlign.center),
-            const SizedBox(height: 24),
-            FilledButton(
-              onPressed: onCreate,
-              child: Text('Create the first ${kind.singular}'),
-            ),
-          ],
-        ),
-      ),
+  Widget build(BuildContext context) => BifrostEmptyState(
+    icon: kind == LabelKind.tag ? Icons.sell_outlined : Icons.store_outlined,
+    title: 'No ${kind.plural.toLowerCase()} yet',
+    message: kind.explanation,
+    action: FilledButton(
+      onPressed: onCreate,
+      child: Text('Create the first ${kind.singular}'),
     ),
   );
 }
@@ -193,21 +185,8 @@ class _Failed extends StatelessWidget {
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.cloud_off_outlined, size: 40),
-          const SizedBox(height: 16),
-          Text(message, textAlign: TextAlign.center),
-          const SizedBox(height: 24),
-          FilledButton(onPressed: onRetry, child: const Text('Retry')),
-        ],
-      ),
-    ),
-  );
+  Widget build(BuildContext context) =>
+      BifrostErrorState(title: message, onRetry: onRetry, retryLabel: 'Retry');
 }
 
 /// Creating or renaming (`AF-01`).
@@ -216,7 +195,7 @@ Future<void> showLabelEditor(
   WidgetRef ref, {
   required LabelKind kind,
   Label? editing,
-}) => showDialog<void>(
+}) => showBifrostDialogRoute<void>(
   context: context,
   builder: (context) => _LabelEditor(kind: kind, editing: editing),
 );
@@ -247,12 +226,10 @@ class _LabelEditorState extends ConsumerState<_LabelEditor> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(
-      widget.editing == null
-          ? 'New ${widget.kind.singular}'
-          : 'Rename ${widget.editing!.name}',
-    ),
+  Widget build(BuildContext context) => BifrostDialogLayout(
+    title: widget.editing == null
+        ? 'New ${widget.kind.singular}'
+        : 'Rename ${widget.editing!.name}',
     content: Form(
       key: _formKey,
       child: Column(
@@ -268,10 +245,19 @@ class _LabelEditorState extends ConsumerState<_LabelEditor> {
             onFieldSubmitted: (_) => _submit(),
           ),
           if (_refusal case final String refusal) ...[
-            const SizedBox(height: 16),
-            Text(
-              refusal,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            const SizedBox(height: BifrostSpace.s16),
+            // The error's icon in its colour, the words in the text colour.
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.error_outline,
+                  size: BifrostSpace.s20,
+                  color: BifrostColors.of(context).error,
+                ),
+                const SizedBox(width: BifrostSpace.s8),
+                Expanded(child: Text(refusal)),
+              ],
             ),
           ],
         ],

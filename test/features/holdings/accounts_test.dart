@@ -1,3 +1,4 @@
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:decimal/decimal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -475,6 +476,47 @@ void main() {
 
       expect(find.byKey(const Key('accounts.retry')), findsOneWidget);
       expect(find.byKey(const Key('accounts.empty')), findsNothing);
+    });
+
+    testWidgets('Given the list cannot be read '
+        'When the screen settles '
+        'Then the failure is the design system\'s error state, holding the '
+        'retry', (tester) async {
+      await pumpAccounts(
+        tester,
+        FakeAccounts(
+          onList: () => const Failure(
+            message: 'The instance could not be reached.',
+            kind: FailureKind.unreachable,
+          ),
+        ),
+      );
+
+      expect(
+        find.ancestor(
+          of: find.byKey(const Key('accounts.retry')),
+          matching: find.byType(BifrostErrorState),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('The instance could not be reached.'), findsOneWidget);
+    });
+
+    testWidgets('Given accounts '
+        'When they are listed '
+        'Then the rows have no inset of their own, so their text starts '
+        'where the list does: on the page\'s keyline', (tester) async {
+      await pumpAccounts(
+        tester,
+        FakeAccounts(onList: () => Success([account()])),
+      );
+
+      final row = find.byKey(const Key('accounts.item.a1'));
+      expect(tester.widget<ListTile>(row).contentPadding, EdgeInsets.zero);
+      expect(
+        tester.getTopLeft(find.text('Everyday')).dx,
+        tester.getTopLeft(row).dx,
+      );
     });
 
     testWidgets('Given an account whose balance cannot be read '

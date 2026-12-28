@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -15,7 +16,7 @@ Future<void> showInvestmentEditor(
   BuildContext context,
   WidgetRef ref, {
   Investment? investment,
-}) => showDialog<void>(
+}) => showBifrostDialogRoute<void>(
   context: context,
   builder: (context) => InvestmentEditor(investment: investment),
 );
@@ -135,8 +136,8 @@ class _InvestmentEditorState extends ConsumerState<InvestmentEditor> {
   Widget build(BuildContext context) {
     final currencies = ref.watch(supportedCurrenciesProvider);
 
-    return AlertDialog(
-      title: Text(_isNew ? 'New investment' : 'Edit investment'),
+    return BifrostDialogLayout(
+      title: _isNew ? 'New investment' : 'Edit investment',
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -147,29 +148,23 @@ class _InvestmentEditorState extends ConsumerState<InvestmentEditor> {
               controller: _instrument,
               autofocus: true,
               enabled: !_busy,
-              decoration: const InputDecoration(
-                labelText: 'Instrument',
-                border: OutlineInputBorder(),
-              ),
+              decoration: const InputDecoration(labelText: 'Instrument'),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
             TextField(
               key: const Key('investmentEditor.institution'),
               controller: _institution,
               enabled: !_busy,
               decoration: const InputDecoration(
                 labelText: 'Institution (optional)',
-                border: OutlineInputBorder(),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: BifrostSpace.s12),
             DropdownButtonFormField<InvestmentType>(
               key: const Key('investmentEditor.type'),
+              isExpanded: true,
               initialValue: _type,
-              decoration: const InputDecoration(
-                labelText: 'Type',
-                border: OutlineInputBorder(),
-              ),
+              decoration: const InputDecoration(labelText: 'Type'),
               items: [
                 for (final type in InvestmentType.values)
                   DropdownMenuItem(value: type, child: Text(type.label)),
@@ -183,18 +178,16 @@ class _InvestmentEditorState extends ConsumerState<InvestmentEditor> {
             // The currency is fixed after creation, as it is for an account:
             // changing it would reinterpret every figure already recorded.
             if (_isNew) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               currencies.when(
                 loading: () => const LinearProgressIndicator(),
                 error: (error, _) =>
                     Text('The supported currencies could not be read: $error'),
                 data: (list) => DropdownButtonFormField<String>(
                   key: const Key('investmentEditor.currency'),
+                  isExpanded: true,
                   initialValue: _currency,
-                  decoration: const InputDecoration(
-                    labelText: 'Currency',
-                    border: OutlineInputBorder(),
-                  ),
+                  decoration: const InputDecoration(labelText: 'Currency'),
                   items: [
                     for (final currency in list)
                       DropdownMenuItem(
@@ -210,11 +203,24 @@ class _InvestmentEditorState extends ConsumerState<InvestmentEditor> {
             ],
 
             if (_error case final message?) ...[
-              const SizedBox(height: 16),
-              Text(
-                message,
-                key: const Key('investmentEditor.error'),
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              const SizedBox(height: BifrostSpace.s16),
+              // The error's icon in its colour, the words in the text colour.
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.error_outline,
+                    size: BifrostSpace.s20,
+                    color: BifrostColors.of(context).error,
+                  ),
+                  const SizedBox(width: BifrostSpace.s8),
+                  Expanded(
+                    child: Text(
+                      message,
+                      key: const Key('investmentEditor.error'),
+                    ),
+                  ),
+                ],
               ),
             ],
           ],

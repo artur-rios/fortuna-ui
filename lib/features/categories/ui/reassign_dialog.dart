@@ -1,6 +1,7 @@
 /// Moving a category's transactions elsewhere (UC-26 step 5, AF-03, AF-04).
 library;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,8 +12,9 @@ Future<void> showReassignDialog(
   BuildContext context,
   WidgetRef ref, {
   required Category from,
-}) => showDialog<void>(
+}) => showBifrostDialogRoute<void>(
   context: context,
+  size: BifrostDialogSize.confirmation,
   builder: (context) => _ReassignDialog(from: from),
 );
 
@@ -40,8 +42,8 @@ class _ReassignDialogState extends ConsumerState<_ReassignDialog> {
         if (candidate.id != widget.from.id) candidate,
     ];
 
-    return AlertDialog(
-      title: Text('Move transactions out of ${widget.from.name}'),
+    return BifrostDialogLayout(
+      title: 'Move transactions out of ${widget.from.name}',
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -50,8 +52,9 @@ class _ReassignDialogState extends ConsumerState<_ReassignDialog> {
             'Every transaction in this category, and in the categories beneath '
             'it, moves to the one you choose.',
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: BifrostSpace.s16),
           DropdownButtonFormField<String?>(
+            isExpanded: true,
             initialValue: _targetId,
             decoration: const InputDecoration(labelText: 'Move them to'),
             items: [
@@ -64,10 +67,19 @@ class _ReassignDialogState extends ConsumerState<_ReassignDialog> {
             onChanged: (value) => setState(() => _targetId = value),
           ),
           if (_refusal case final String refusal) ...[
-            const SizedBox(height: 16),
-            Text(
-              refusal,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            const SizedBox(height: BifrostSpace.s16),
+            // The error's icon in its colour, the words in the text colour.
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.error_outline,
+                  size: BifrostSpace.s20,
+                  color: BifrostColors.of(context).error,
+                ),
+                const SizedBox(width: BifrostSpace.s8),
+                Expanded(child: Text(refusal)),
+              ],
             ),
           ],
         ],

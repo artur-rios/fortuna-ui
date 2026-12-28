@@ -1,3 +1,4 @@
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -371,6 +372,24 @@ void main() {
       expect(find.textContaining('shown once'), findsOneWidget);
     });
 
+    testWidgets('Given the account is created '
+        'When the recovery codes are shown '
+        "Then they are set in the design system's monospace face", (
+      tester,
+    ) async {
+      await pumpScreen(tester, FakeLocalAccounts((_, _) => createdOk()));
+      await createAccount(tester);
+
+      final codes = tester.widget<SelectableText>(
+        find.descendant(
+          of: find.byKey(const Key('localAccount.codes')),
+          matching: find.byType(SelectableText),
+        ),
+      );
+
+      expect(codes.style?.fontFamily, BifrostTextStyles.mono.fontFamily);
+    });
+
     testWidgets('Given the core sent its own warning '
         'When the codes are shown '
         'Then its wording is used rather than this client\'s', (tester) async {
@@ -443,6 +462,12 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('localAccount.kept')));
+      await tester.pumpAndSettle();
+      // The brand's mark makes the page taller than the test's 800 by 600
+      // window: the button is scrolled to, as a person would.
+      await tester.ensureVisible(
+        find.byKey(const Key('localAccount.continue')),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('localAccount.continue')));
       await tester.pumpAndSettle();

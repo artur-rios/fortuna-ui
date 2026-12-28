@@ -6,6 +6,7 @@
 /// nothing (FR-BL-02, BR-43).
 library;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -50,14 +51,20 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
     // is kept while it is.
     if (offer.isLoading && !offer.hasValue) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Users')),
+        appBar: bifrostPageBar(context, AppBar(title: const Text('Users'))),
         body: const Center(child: CircularProgressIndicator()),
       );
     }
     if (!allowed) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Administration')),
-        body: const Center(child: Text('Nothing to show here.')),
+        appBar: bifrostPageBar(
+          context,
+          AppBar(title: const Text('Administration')),
+        ),
+        body: const BifrostEmptyState(
+          icon: Icons.group_outlined,
+          title: 'Nothing to show here.',
+        ),
       );
     }
 
@@ -65,16 +72,19 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
     final tag = SupportedLocales.tagOf(ref.watch(preferencesProvider).locale);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Users'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Refresh',
-            onPressed: () => ref.invalidate(usersProvider),
-          ),
-          const SignOutAction(),
-        ],
+      appBar: bifrostPageBar(
+        context,
+        AppBar(
+          title: const Text('Users'),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.refresh),
+              tooltip: 'Refresh',
+              onPressed: () => ref.invalidate(usersProvider),
+            ),
+            const SignOutAction(),
+          ],
+        ),
       ),
       bottomNavigationBar: switch (users.value) {
         final PagedList<UserSummary> page => PageBar(
@@ -88,36 +98,30 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
       },
       body: users.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                error is UsersUnavailable
-                    ? error.message
-                    : 'The users could not be read.',
-              ),
-              const SizedBox(height: 12),
-              FilledButton(
-                key: const Key('billing.users.retry'),
-                onPressed: () => ref.invalidate(usersProvider),
-                child: const Text('Try again'),
-              ),
-            ],
+        error: (error, _) => BifrostErrorState(
+          title: error is UsersUnavailable
+              ? error.message
+              : 'The users could not be read.',
+          action: FilledButton(
+            key: const Key('billing.users.retry'),
+            onPressed: () => ref.invalidate(usersProvider),
+            child: const Text('Try again'),
           ),
         ),
+        // The rows on the page's keyline, where the title starts.
         data: (page) => ListView(
+          padding: EdgeInsets.symmetric(horizontal: context.bifrostPageInset),
           children: [
             // Kept when the page it was given on is left empty.
             if (_notice != null)
               Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.symmetric(vertical: BifrostSpace.s16),
                 child: Text(_notice!, key: const Key('billing.users.notice')),
               ),
             if (page.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(child: Text('There are no users.')),
+              const BifrostEmptyState(
+                icon: Icons.group_outlined,
+                title: 'There are no users.',
               ),
             for (final user in page.items)
               _UserRow(
@@ -133,8 +137,9 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
   }
 
   Future<void> _grant(UserSummary user) async {
-    final granted = await showDialog<bool>(
+    final granted = await showBifrostDialogRoute<bool>(
       context: context,
+      size: BifrostDialogSize.confirmation,
       builder: (_) => _GrantDialog(user: user),
     );
     if (granted != true || !mounted) return;
@@ -143,8 +148,9 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
   }
 
   Future<void> _remove(UserSummary user) async {
-    final deletes = await showDialog<_Removed>(
+    final deletes = await showBifrostDialogRoute<_Removed>(
       context: context,
+      size: BifrostDialogSize.confirmation,
       builder: (_) => _RemoveDialog(user: user),
     );
     if (deletes == null || !mounted) return;
@@ -211,47 +217,64 @@ class _UserRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final id = user.id;
     final created = user.createdAt;
-    return ListTile(
-      key: Key('billing.users.$id'),
-      isThreeLine: true,
-      title: Text(_nameOf(user), key: Key('billing.users.$id.name')),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(user.email, key: Key('billing.users.$id.email')),
-          if (created != null)
-            Text(
-              'Created ${DateFormat.yMMMd(tag).format(created.toLocal())}',
-              key: Key('billing.users.$id.created'),
+    // On a phone the buttons go under the text, at the row's end, so the
+    // text keeps the row's width; wider, they sit beside it. One tree at
+    // every width, so nothing is lost as the window changes, and the text
+    // is read before the buttons either way.
+    final compact = context.bifrostWindowClass == BifrostWindowClass.compact;
+    return Flex(
+      direction: compact ? Axis.vertical : Axis.horizontal,
+      crossAxisAlignment: compact
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.center,
+      children: [
+        Flexible(
+          flex: compact ? 0 : 1,
+          child: ListTile(
+            key: Key('billing.users.$id'),
+            contentPadding: EdgeInsets.zero,
+            isThreeLine: true,
+            title: Text(_nameOf(user), key: Key('billing.users.$id.name')),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(user.email, key: Key('billing.users.$id.email')),
+                if (created != null)
+                  Text(
+                    'Created ${DateFormat.yMMMd(tag).format(created.toLocal())}',
+                    key: Key('billing.users.$id.created'),
+                  ),
+                Text(
+                  _subscriptionText(user, tag),
+                  key: Key('billing.users.$id.subscription'),
+                ),
+              ],
             ),
-          Text(
-            _subscriptionText(user, tag),
-            key: Key('billing.users.$id.subscription'),
           ),
-        ],
-      ),
-      trailing: Wrap(
-        spacing: 8,
-        children: [
-          OutlinedButton(
-            key: Key('billing.users.$id.grant'),
-            onPressed: onGrant,
-            child: const Text('Grant'),
-          ),
-          // An ended grant has nothing left to remove (the API refuses it).
-          if (user.subscription
-              case UserSubscription(
-                source: SubscriptionSource.grant,
-                :final state,
-              )
-              when state != SubscriptionStateKind.ended)
-            TextButton(
-              key: Key('billing.users.$id.remove'),
-              onPressed: onRemove,
-              child: const Text('Remove grant'),
+        ),
+        Wrap(
+          spacing: BifrostSpace.s8,
+          children: [
+            OutlinedButton(
+              key: Key('billing.users.$id.grant'),
+              onPressed: onGrant,
+              child: const Text('Grant'),
             ),
-        ],
-      ),
+            // An ended grant has nothing left to remove (the API refuses it).
+            if (user.subscription
+                case UserSubscription(
+                  source: SubscriptionSource.grant,
+                  :final state,
+                )
+                when state != SubscriptionStateKind.ended)
+              TextButton(
+                key: Key('billing.users.$id.remove'),
+                onPressed: onRemove,
+                child: const Text('Remove grant'),
+              ),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -325,8 +348,8 @@ class _GrantDialogState extends ConsumerState<_GrantDialog> {
   Widget build(BuildContext context) {
     final tag = SupportedLocales.tagOf(ref.watch(preferencesProvider).locale);
     final date = _date;
-    return AlertDialog(
-      title: Text('Grant a plan to ${_nameOf(widget.user)}'),
+    return BifrostDialogLayout(
+      title: 'Grant a plan to ${_nameOf(widget.user)}',
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -365,11 +388,24 @@ class _GrantDialogState extends ConsumerState<_GrantDialog> {
               ),
             if (_error != null)
               Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Text(
-                  _error!,
-                  key: const Key('billing.users.grant.error'),
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                padding: const EdgeInsets.only(top: BifrostSpace.s12),
+                // The error's icon in its colour, the words in the text colour.
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.error_outline,
+                      size: BifrostSpace.s20,
+                      color: BifrostColors.of(context).error,
+                    ),
+                    const SizedBox(width: BifrostSpace.s8),
+                    Expanded(
+                      child: Text(
+                        _error!,
+                        key: const Key('billing.users.grant.error'),
+                      ),
+                    ),
+                  ],
                 ),
               ),
           ],
@@ -442,8 +478,8 @@ class _RemoveDialogState extends ConsumerState<_RemoveDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text('Remove the grant of ${_nameOf(widget.user)}?'),
+  Widget build(BuildContext context) => BifrostDialogLayout(
+    title: 'Remove the grant of ${_nameOf(widget.user)}?',
     content: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -455,11 +491,24 @@ class _RemoveDialogState extends ConsumerState<_RemoveDialog> {
         ),
         if (_error != null)
           Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: Text(
-              _error!,
-              key: const Key('billing.users.remove.error'),
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            padding: const EdgeInsets.only(top: BifrostSpace.s12),
+            // The error's icon in its colour, the words in the text colour.
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.error_outline,
+                  size: BifrostSpace.s20,
+                  color: BifrostColors.of(context).error,
+                ),
+                const SizedBox(width: BifrostSpace.s8),
+                Expanded(
+                  child: Text(
+                    _error!,
+                    key: const Key('billing.users.remove.error'),
+                  ),
+                ),
+              ],
             ),
           ),
       ],

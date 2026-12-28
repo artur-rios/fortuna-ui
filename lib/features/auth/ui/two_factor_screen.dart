@@ -8,7 +8,9 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -52,99 +54,110 @@ class _TwoFactorScreenState extends ConsumerState<TwoFactorScreen> {
         if (didPop || !mounted) return;
 
         final navigator = Navigator.of(context);
-        final leave = await showDialog<bool>(
+        final leave = await showBifrostDialog<bool>(
           context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('Leave without keeping your codes?'),
-            content: const Text(
-              'These recovery codes will not be shown again. Without them, '
-              'losing your second factor means losing access to the account.',
-            ),
-            actions: [
-              TextButton(
-                key: const Key('twoFactor.stay'),
-                onPressed: () => Navigator.of(context).pop(false),
-                child: const Text('Go back'),
-              ),
-              TextButton(
-                key: const Key('twoFactor.leaveAnyway'),
-                onPressed: () => Navigator.of(context).pop(true),
-                child: const Text('Leave anyway'),
-              ),
-            ],
+          size: BifrostDialogSize.confirmation,
+          title: 'Leave without keeping your codes?',
+          content: (context) => const Text(
+            'These recovery codes will not be shown again. Without them, '
+            'losing your second factor means losing access to the account.',
           ),
+          actions: (context) => [
+            TextButton(
+              key: const Key('twoFactor.stay'),
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Go back'),
+            ),
+            TextButton(
+              key: const Key('twoFactor.leaveAnyway'),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Leave anyway'),
+            ),
+          ],
         );
 
         if (leave ?? false) navigator.pop();
       },
       child: Scaffold(
-        appBar: AppBar(title: const Text('Two-factor authentication')),
-        body: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: switch (state) {
-                TwoFactorLoading() || TwoFactorWorking() => const Padding(
-                  padding: EdgeInsets.all(32),
-                  child: Center(child: CircularProgressIndicator()),
-                ),
-                TwoFactorUnavailable(:final reason) => _Notice(
-                  key: const Key('twoFactor.unavailable'),
-                  message: reason,
-                ),
-                TwoFactorPending(:final setup, :final reason) => _PendingSetup(
-                  setup: setup,
-                  reason: reason,
-                  onConfirm: (app, email) => unawaited(
-                    controller.confirm(appCode: app, emailCode: email),
-                  ),
-                  onAbandon: () => unawaited(controller.abandonSetup()),
-                ),
-                TwoFactorCodesIssued(:final codes) => _RecoveryCodes(
-                  codes: codes,
-                  onConfirmed: () => unawaited(controller.confirmCodesKept()),
-                ),
-                TwoFactorIdle(:final status) => _Configuration(
-                  status: status,
-                  chosen: _chosen,
-                  onChoose: _choose,
-                  onEnable: (methods) => unawaited(controller.enable(methods)),
-                  onDisable: (password, code) => unawaited(
-                    controller.disable(password: password, code: code),
-                  ),
-                  onRegenerate: (code) =>
-                      unawaited(controller.regenerateCodes(code: code)),
-                ),
-                TwoFactorFailed(:final reason, :final status) => Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _Notice(message: reason),
-                    const SizedBox(height: 16),
-                    if (status != null)
-                      _Configuration(
-                        status: status,
-                        chosen: _chosen,
-                        onChoose: _choose,
-                        onEnable: (methods) =>
-                            unawaited(controller.enable(methods)),
-                        onDisable: (password, code) => unawaited(
-                          controller.disable(password: password, code: code),
-                        ),
-                        onRegenerate: (code) =>
-                            unawaited(controller.regenerateCodes(code: code)),
-                      )
-                    else
-                      FilledButton(
-                        key: const Key('twoFactor.retry'),
-                        onPressed: () => unawaited(controller.load()),
-                        child: const Text('Try again'),
-                      ),
-                  ],
-                ),
-              },
+        appBar: bifrostPageBar(
+          context,
+          AppBar(title: const Text('Two-factor authentication')),
+        ),
+        // A form on the page's keyline, at most a form's width: its column
+        // starts under the title, as the other forms' do.
+        body: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            padding: EdgeInsetsDirectional.fromSTEB(
+              context.bifrostPageInset,
+              BifrostSpace.s24,
+              math.max(
+                context.bifrostPageInset,
+                constraints.maxWidth -
+                    context.bifrostPageInset -
+                    BifrostSizes.formMax,
+              ),
+              BifrostSpace.s24,
             ),
+            child: switch (state) {
+              TwoFactorLoading() || TwoFactorWorking() => const Padding(
+                padding: EdgeInsets.all(BifrostSpace.s32),
+                child: Center(child: CircularProgressIndicator()),
+              ),
+              TwoFactorUnavailable(:final reason) => _Notice(
+                key: const Key('twoFactor.unavailable'),
+                message: reason,
+              ),
+              TwoFactorPending(:final setup, :final reason) => _PendingSetup(
+                setup: setup,
+                reason: reason,
+                onConfirm: (app, email) => unawaited(
+                  controller.confirm(appCode: app, emailCode: email),
+                ),
+                onAbandon: () => unawaited(controller.abandonSetup()),
+              ),
+              TwoFactorCodesIssued(:final codes) => _RecoveryCodes(
+                codes: codes,
+                onConfirmed: () => unawaited(controller.confirmCodesKept()),
+              ),
+              TwoFactorIdle(:final status) => _Configuration(
+                status: status,
+                chosen: _chosen,
+                onChoose: _choose,
+                onEnable: (methods) => unawaited(controller.enable(methods)),
+                onDisable: (password, code) => unawaited(
+                  controller.disable(password: password, code: code),
+                ),
+                onRegenerate: (code) =>
+                    unawaited(controller.regenerateCodes(code: code)),
+              ),
+              TwoFactorFailed(:final reason, :final status) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _Notice(message: reason),
+                  const SizedBox(height: BifrostSpace.s16),
+                  if (status != null)
+                    _Configuration(
+                      status: status,
+                      chosen: _chosen,
+                      onChoose: _choose,
+                      onEnable: (methods) =>
+                          unawaited(controller.enable(methods)),
+                      onDisable: (password, code) => unawaited(
+                        controller.disable(password: password, code: code),
+                      ),
+                      onRegenerate: (code) =>
+                          unawaited(controller.regenerateCodes(code: code)),
+                    )
+                  else
+                    FilledButton(
+                      key: const Key('twoFactor.retry'),
+                      onPressed: () => unawaited(controller.load()),
+                      child: const Text('Try again'),
+                    ),
+                ],
+              ),
+            },
           ),
         ),
       ),
@@ -205,14 +218,14 @@ class _ConfigurationState extends State<_Configuration> {
           style: theme.textTheme.bodyLarge,
         ),
         if (status.isActive) ...[
-          const SizedBox(height: 4),
+          const SizedBox(height: BifrostSpace.s4),
           Text(
             '${status.remainingRecoveryCodes} recovery '
             '${status.remainingRecoveryCodes == 1 ? 'code' : 'codes'} left.',
             style: theme.textTheme.bodySmall,
           ),
         ],
-        const SizedBox(height: 24),
+        const SizedBox(height: BifrostSpace.s24),
 
         if (!status.isActive) ...[
           Text('Turn it on with', style: theme.textTheme.titleSmall),
@@ -225,7 +238,7 @@ class _ConfigurationState extends State<_Configuration> {
               controlAffinity: ListTileControlAffinity.leading,
               contentPadding: EdgeInsets.zero,
             ),
-          const SizedBox(height: 8),
+          const SizedBox(height: BifrostSpace.s8),
           FilledButton(
             key: const Key('twoFactor.enable'),
             onPressed: () => widget.onEnable(widget.chosen.toList()),
@@ -237,28 +250,24 @@ class _ConfigurationState extends State<_Configuration> {
             key: const Key('twoFactor.password'),
             controller: _password,
             obscureText: true,
-            decoration: const InputDecoration(
-              labelText: 'Your password',
-              border: OutlineInputBorder(),
-            ),
+            decoration: const InputDecoration(labelText: 'Your password'),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: BifrostSpace.s12),
           TextField(
             key: const Key('twoFactor.code'),
             controller: _code,
             autocorrect: false,
             decoration: const InputDecoration(
               labelText: 'A current second-factor code',
-              border: OutlineInputBorder(),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: BifrostSpace.s16),
           OutlinedButton(
             key: const Key('twoFactor.regenerate'),
             onPressed: () => widget.onRegenerate(_code.text),
             child: const Text('Replace my recovery codes'),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: BifrostSpace.s8),
           TextButton(
             key: const Key('twoFactor.disable'),
             onPressed: () => widget.onDisable(_password.text, _code.text),
@@ -311,16 +320,18 @@ class _PendingSetupState extends State<_PendingSetup> {
       children: [
         if (setup.otpAuthUri case final uri?) ...[
           Text('Scan this', style: theme.textTheme.titleMedium),
-          const SizedBox(height: 12),
+          const SizedBox(height: BifrostSpace.s12),
           Center(
             child: QrImageView(
               key: const Key('twoFactor.qr'),
               data: uri,
               size: 200,
-              backgroundColor: Colors.white,
+              // An authenticator reads a code dark on light, in either
+              // theme: the light theme's surface, never the active one.
+              backgroundColor: BifrostNeutrals.light.surface,
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: BifrostSpace.s16),
 
           // FR-SE-13. Not a fallback — the path for everyone the image does
           // not serve, which includes anyone reading this on the same device
@@ -330,17 +341,14 @@ class _PendingSetupState extends State<_PendingSetup> {
               'Or enter this secret by hand',
               style: theme.textTheme.titleSmall,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: BifrostSpace.s8),
             Row(
               children: [
                 Expanded(
                   child: SelectableText(
                     key: const Key('twoFactor.secret'),
                     secret,
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      letterSpacing: 1.5,
-                    ),
+                    style: BifrostTextStyles.mono.copyWith(letterSpacing: 1.5),
                   ),
                 ),
                 IconButton(
@@ -361,44 +369,42 @@ class _PendingSetupState extends State<_PendingSetup> {
               ],
             ),
           ],
-          const SizedBox(height: 16),
+          const SizedBox(height: BifrostSpace.s16),
           TextField(
             key: const Key('twoFactor.appCode'),
             controller: _appCode,
             autocorrect: false,
             decoration: const InputDecoration(
               labelText: 'Code from your authenticator',
-              border: OutlineInputBorder(),
             ),
           ),
         ],
 
         if (setup.emailCodeSent) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: BifrostSpace.s12),
           TextField(
             key: const Key('twoFactor.emailCode'),
             controller: _emailCode,
             autocorrect: false,
             decoration: const InputDecoration(
               labelText: 'Code from your email',
-              border: OutlineInputBorder(),
             ),
           ),
         ],
 
         if (widget.reason case final reason?) ...[
-          const SizedBox(height: 16),
+          const SizedBox(height: BifrostSpace.s16),
           // AF-01: still pending, and the user may try again.
           _Notice(key: const Key('twoFactor.pendingReason'), message: reason),
         ],
 
-        const SizedBox(height: 16),
+        const SizedBox(height: BifrostSpace.s16),
         FilledButton(
           key: const Key('twoFactor.confirm'),
           onPressed: () => widget.onConfirm(_appCode.text, _emailCode.text),
           child: const Text('Confirm'),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: BifrostSpace.s8),
         TextButton(
           key: const Key('twoFactor.abandon'),
           // AF-02: nothing to undo. Two-factor was never recorded as on.
@@ -432,26 +438,26 @@ class _RecoveryCodesState extends State<_RecoveryCodes> {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text('Keep these recovery codes', style: theme.textTheme.titleLarge),
-        const SizedBox(height: 8),
+        const SizedBox(height: BifrostSpace.s8),
         Text(
           'They are shown once and cannot be retrieved again. They are how '
           'you get in if you lose your second factor.',
           style: theme.textTheme.bodyMedium,
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: BifrostSpace.s16),
         Container(
           key: const Key('twoFactor.codes'),
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(BifrostSpace.s16),
           decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(8),
+            color: BifrostColors.of(context).container,
+            borderRadius: BorderRadius.circular(BifrostRadius.card),
           ),
           child: SelectableText(
             widget.codes.join('\n'),
-            style: const TextStyle(fontFamily: 'monospace', height: 1.6),
+            style: BifrostTextStyles.mono.copyWith(height: 1.6),
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: BifrostSpace.s16),
         CheckboxListTile(
           key: const Key('twoFactor.kept'),
           value: _kept,
@@ -460,7 +466,7 @@ class _RecoveryCodesState extends State<_RecoveryCodes> {
           controlAffinity: ListTileControlAffinity.leading,
           contentPadding: EdgeInsets.zero,
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: BifrostSpace.s8),
         FilledButton(
           key: const Key('twoFactor.done'),
           onPressed: _kept ? widget.onConfirmed : null,
@@ -478,26 +484,34 @@ class _Notice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final colors = BifrostColors.of(context);
 
-    return Container(
-      padding: const EdgeInsets.all(12),
+    // The error's icon in its colour and the words in the text colour, on
+    // the error's tint: never colour alone.
+    return DecoratedBox(
       decoration: BoxDecoration(
-        color: scheme.errorContainer,
-        borderRadius: BorderRadius.circular(8),
+        color: colors.tint(colors.error),
+        borderRadius: BorderRadius.circular(BifrostRadius.card),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.error_outline, size: 20, color: scheme.onErrorContainer),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              message,
-              style: TextStyle(color: scheme.onErrorContainer),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: BifrostSpace.s16,
+          vertical: BifrostSpace.s12,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              Icons.error_outline,
+              size: BifrostSpace.s20,
+              color: colors.error,
             ),
-          ),
-        ],
+            const SizedBox(width: BifrostSpace.s12),
+            Expanded(
+              child: Text(message, style: TextStyle(color: colors.text)),
+            ),
+          ],
+        ),
       ),
     );
   }

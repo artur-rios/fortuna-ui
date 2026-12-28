@@ -1,6 +1,7 @@
 /// The category tree (UC-26).
 library;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -18,9 +19,12 @@ class CategoriesScreen extends ConsumerWidget {
     final tree = ref.watch(categoryTreeProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Categories'),
-        actions: const [SignOutAction()],
+      appBar: bifrostPageBar(
+        context,
+        AppBar(
+          title: const Text('Categories'),
+          actions: const [SignOutAction()],
+        ),
       ),
       floatingActionButton: tree.hasValue
           ? FloatingActionButton.extended(
@@ -52,7 +56,15 @@ class _Tree extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => ListView(
-    padding: const EdgeInsets.only(bottom: 88),
+    // The keyline: the list on the page's inset and its rows none of their
+    // own, so each root starts under the title. The end leaves the floating
+    // button room to clear the last row.
+    padding: EdgeInsets.fromLTRB(
+      context.bifrostPageInset,
+      BifrostSpace.s12,
+      context.bifrostPageInset,
+      BifrostSpace.s56 + BifrostSpace.s32,
+    ),
     children: [
       for (final root in tree.roots)
         _CategoryNode(category: root, tree: tree, depth: 0),
@@ -74,10 +86,13 @@ class _CategoryNode extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tile = ListTile(
-      contentPadding: EdgeInsets.only(left: 16.0 + depth * 20, right: 8),
+      // A child is indented a step per level under its parent.
+      contentPadding: EdgeInsetsDirectional.only(
+        start: depth * BifrostSpace.s20,
+      ),
       leading: Icon(
         category.children.isEmpty ? Icons.label_outline : Icons.folder_outlined,
-        size: 20,
+        size: BifrostSpace.s20,
       ),
       title: Text(category.name),
       trailing: Row(
@@ -109,10 +124,11 @@ class _CategoryNode extends ConsumerWidget {
   }
 
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showBifrostDialogRoute<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Delete ${category.name}?'),
+      size: BifrostDialogSize.confirmation,
+      builder: (context) => BifrostDialogLayout(
+        title: 'Delete ${category.name}?',
         content: Text(
           category.children.isEmpty
               ? 'It can be restored afterwards.'
@@ -160,24 +176,13 @@ class _Empty extends StatelessWidget {
   final VoidCallback onCreate;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Icon(Icons.label_outline, size: 40),
-        const SizedBox(height: 16),
-        Text(
-          'No categories yet',
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
-        const SizedBox(height: 8),
-        const Text('Categories are how spending is grouped and budgeted.'),
-        const SizedBox(height: 24),
-        FilledButton(
-          onPressed: onCreate,
-          child: const Text('Create the first one'),
-        ),
-      ],
+  Widget build(BuildContext context) => BifrostEmptyState(
+    icon: Icons.label_outline,
+    title: 'No categories yet',
+    message: 'Categories are how spending is grouped and budgeted.',
+    action: FilledButton(
+      onPressed: onCreate,
+      child: const Text('Create the first one'),
     ),
   );
 }
@@ -189,22 +194,6 @@ class _Failed extends StatelessWidget {
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 420),
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.cloud_off_outlined, size: 40),
-            const SizedBox(height: 16),
-            Text(message, textAlign: TextAlign.center),
-            const SizedBox(height: 24),
-            FilledButton(onPressed: onRetry, child: const Text('Retry')),
-          ],
-        ),
-      ),
-    ),
-  );
+  Widget build(BuildContext context) =>
+      BifrostErrorState(title: message, onRetry: onRetry, retryLabel: 'Retry');
 }

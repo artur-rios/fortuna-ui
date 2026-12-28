@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fortuna_ui/app/navigation_shell.dart';
@@ -16,6 +17,8 @@ import 'package:fortuna_ui/features/billing/domain/subscription.dart';
 import 'package:fortuna_ui/features/preferences/state/preferences_controller.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../support/look_expectations.dart';
 
 final _now = DateTime(2027, 1, 10, 9);
 final _deletes = DateTime.utc(2027, 2, 9, 12);
@@ -57,12 +60,16 @@ class _Repository implements BillingRepository {
   Result<void> grantResult = const Success<void>(null);
   Result<DateTime?> removeResult = Success(_deletes);
   int reads = 0;
+  String? unreadable;
   final List<(String, PlanId, DateTime?)> grants = [];
   final List<String> removals = [];
 
   @override
   Future<Result<PagedList<UserSummary>>> users({int page = 1}) async {
     reads++;
+    if (unreadable case final message?) {
+      return Failure(message: message, kind: FailureKind.unreachable);
+    }
     return Success(
       PagedList(
         items: held,
@@ -383,6 +390,159 @@ void main() {
       );
       expect(
         find.byKey(const Key('billing.users.grant.confirm')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Given a refused grant '
+        'When its reason is shown '
+        'Then it is an error line: the icon in the error colour, the words '
+        'in another', (tester) async {
+      final repository = await _pump(tester);
+      repository.grantResult = const Failure<void>(
+        message: 'The user has a live paid subscription.',
+        kind: FailureKind.conflict,
+        code: 'paid-subscription-live',
+      );
+
+      await _tap(tester, 'billing.users.u3.grant');
+      await _tap(tester, 'billing.users.grant.confirm');
+
+      expectErrorLine(
+        tester,
+        find.byKey(const Key('billing.users.grant.error')),
+      );
+    });
+
+    testWidgets('Given a refused removal '
+        'When its reason is shown '
+        'Then it is an error line: the icon in the error colour, the words '
+        'in another', (tester) async {
+      final repository = await _pump(tester);
+      repository.removeResult = const Failure<DateTime?>(
+        message: 'The grant has already ended.',
+        kind: FailureKind.conflict,
+      );
+
+      await _tap(tester, 'billing.users.u2.remove');
+      await _tap(tester, 'billing.users.remove.confirm');
+
+      expect(
+        _text(tester, 'billing.users.remove.error'),
+        'The grant has already ended.',
+      );
+      expectErrorLine(
+        tester,
+        find.byKey(const Key('billing.users.remove.error')),
+      );
+    });
+
+    testWidgets('Given a wide window '
+        'When the users are listed '
+        "Then each row's name starts on the page's keyline, as the title "
+        'does', (tester) async {
+      await _pump(tester);
+
+      final name = find.byKey(const Key('billing.users.u1.name'));
+      expect(tester.getTopLeft(name).dx, pageInsetAt(tester, name));
+    });
+
+    testWidgets('Given a row with both its buttons on a phone '
+        'When the users are listed '
+        'Then the buttons go under the text at the row\'s end, the text '
+        'keeps the row\'s width, and a wider window puts them back beside it '
+        'in the same widgets', (tester) async {
+      await _pump(tester, held: [_bo]);
+      final grant = find.byKey(const Key('billing.users.u2.grant'));
+      final remove = find.byKey(const Key('billing.users.u2.remove'));
+      final email = find.byKey(const Key('billing.users.u2.email'));
+      final wide = tester.element(grant);
+      // Beside the text on a wide window.
+      expect(
+        tester.getTopLeft(grant).dy,
+        lessThan(tester.getBottomLeft(email).dy),
+      );
+
+      // A phone's window class; 420 wide, because the test's square glyphs
+      // overflow the pager's own row at 360.
+      tester.view.physicalSize = const Size(420, 3000);
+      await tester.pumpAndSettle();
+
+      expect(tester.element(grant), same(wide), reason: 'one tree');
+      final subscription = find.byKey(
+        const Key('billing.users.u2.subscription'),
+      );
+      expect(
+        tester.getTopLeft(grant).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(subscription).dy),
+      );
+      expect(tester.getTopRight(remove).dx, 420 - pageInsetAt(tester, remove));
+      final name = find.byKey(const Key('billing.users.u2.name'));
+      expect(tester.getSize(name).width, greaterThan(200));
+    });
+
+    testWidgets('Given no users on the page '
+        'When the screen says so '
+        "Then it is Bifrost's empty state", (tester) async {
+      await _pump(tester, held: []);
+
+      expect(
+        find.ancestor(
+          of: find.text('There are no users.'),
+          matching: find.byType(BifrostEmptyState),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Given the users cannot be read '
+        'When the screen says so '
+        "Then it is Bifrost's error state, holding the reason and the keyed "
+        'retry', (tester) async {
+      final repository = _Repository()..unreadable = 'Offline.';
+      tester.view.physicalSize = const Size(1200, 3000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            billingRepositoryProvider.overrideWithValue(repository),
+            offerProvider.overrideWith((ref) async => _offer),
+            sessionProvider.overrideWith(_Admin.new),
+            clockProvider.overrideWithValue(() => _now),
+            platformLocalesProvider.overrideWithValue([
+              const Locale('en', 'US'),
+            ]),
+          ],
+          child: const MaterialApp(home: UsersScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final state = find.byType(BifrostErrorState);
+      expect(
+        find.descendant(of: state, matching: find.text('Offline.')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: state,
+          matching: find.byKey(const Key('billing.users.retry')),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Given payments are off '
+        'When the screen says there is nothing '
+        "Then it is Bifrost's empty state", (tester) async {
+      await _pump(tester, paymentsOn: false);
+
+      expect(
+        find.ancestor(
+          of: find.text('Nothing to show here.'),
+          matching: find.byType(BifrostEmptyState),
+        ),
         findsOneWidget,
       );
     });

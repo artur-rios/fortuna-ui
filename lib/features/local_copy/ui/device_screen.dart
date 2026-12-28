@@ -9,7 +9,9 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -108,66 +110,93 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
         ref.watch(deviceModeProvider).value == DeviceMode.keepCopy;
 
     return Scaffold(
-      appBar: AppBar(title: const Text(thisDeviceTitle)),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (offered)
-            _ModeChoice(
-              selected: holds || starting
-                  ? DeviceMode.keepCopy
-                  : DeviceMode.serverOnly,
-              enabled: !starting && turnOff is! TurnOffSending,
-              onChosen: (mode) => _choose(mode, holds: holds, start: start),
-            )
-          else if (eligibility.isLoading)
-            const Center(
-              child: CircularProgressIndicator(key: Key('localCopy.loading')),
-            )
-          else if (eligibility.hasError)
-            // Not known is not a refusal: the offer or the subscription could
-            // not be read, so it is read again on request.
-            _Unchecked(
-              onRetry: () {
-                ref
-                  ..invalidate(offerProvider)
-                  ..invalidate(localCopyEligibilityProvider);
-              },
-            )
-          else
-            Text(_whyNotOffered(ref), key: const Key('localCopy.notOffered')),
-          if (copyAtNextSignIn) _CopyAtNextSignIn(onStay: _stayServerOnly),
-          if (start is! StartIdle) ...[
-            const SizedBox(height: 24),
-            _startSection(start),
-          ],
-          if (turnOff is! TurnOffIdle) ...[
-            const SizedBox(height: 24),
-            _turnOffSection(turnOff),
-          ],
-          if (holds || elsewhere) ...[
-            const Divider(height: 32),
-            _statusSection(elsewhere: elsewhere),
-            // Offered here unless turning off offers it already.
-            if (keyLost && turnOff is! TurnOffKeyLost) ...[
-              if (_discardFailure case final failure?) ...[
-                const SizedBox(height: 16),
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    failure,
-                    key: const Key('localCopy.discardLost.failed'),
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
+      appBar: bifrostPageBar(
+        context,
+        AppBar(title: const Text(thisDeviceTitle)),
+      ),
+      // On the page's keyline, at most a form's width, as the forms are.
+      body: LayoutBuilder(
+        builder: (context, constraints) => ListView(
+          padding: EdgeInsetsDirectional.fromSTEB(
+            context.bifrostPageInset,
+            BifrostSpace.s16,
+            math.max(
+              context.bifrostPageInset,
+              constraints.maxWidth -
+                  context.bifrostPageInset -
+                  BifrostSizes.formMax,
+            ),
+            BifrostSpace.s16,
+          ),
+          children: [
+            if (offered)
+              _ModeChoice(
+                selected: holds || starting
+                    ? DeviceMode.keepCopy
+                    : DeviceMode.serverOnly,
+                enabled: !starting && turnOff is! TurnOffSending,
+                onChosen: (mode) => _choose(mode, holds: holds, start: start),
+              )
+            else if (eligibility.isLoading)
+              const Center(
+                child: CircularProgressIndicator(key: Key('localCopy.loading')),
+              )
+            else if (eligibility.hasError)
+              // Not known is not a refusal: the offer or the subscription could
+              // not be read, so it is read again on request.
+              _Unchecked(
+                onRetry: () {
+                  ref
+                    ..invalidate(offerProvider)
+                    ..invalidate(localCopyEligibilityProvider);
+                },
+              )
+            else
+              Text(_whyNotOffered(ref), key: const Key('localCopy.notOffered')),
+            if (copyAtNextSignIn) _CopyAtNextSignIn(onStay: _stayServerOnly),
+            if (start is! StartIdle) ...[
+              const SizedBox(height: BifrostSpace.s24),
+              _startSection(start),
+            ],
+            if (turnOff is! TurnOffIdle) ...[
+              const SizedBox(height: BifrostSpace.s24),
+              _turnOffSection(turnOff),
+            ],
+            if (holds || elsewhere) ...[
+              const Divider(height: BifrostSpace.s32),
+              _statusSection(elsewhere: elsewhere),
+              // Offered here unless turning off offers it already.
+              if (keyLost && turnOff is! TurnOffKeyLost) ...[
+                if (_discardFailure case final failure?) ...[
+                  const SizedBox(height: BifrostSpace.s16),
+                  // The error's icon beside the words, in the text colour.
+                  Semantics(
+                    liveRegion: true,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.error_outline,
+                          size: BifrostSpace.s20,
+                          color: BifrostColors.of(context).error,
+                        ),
+                        const SizedBox(width: BifrostSpace.s8),
+                        Expanded(
+                          child: Text(
+                            failure,
+                            key: const Key('localCopy.discardLost.failed'),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ),
+                ],
+                const SizedBox(height: BifrostSpace.s16),
+                _DiscardLost(onDiscard: _discardLost),
               ],
-              const SizedBox(height: 16),
-              _DiscardLost(onDiscard: _discardLost),
             ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -319,9 +348,9 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
             child: Text(text, key: const Key('localCopy.status')),
           ),
         if (conflicts > 0) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: BifrostSpace.s8),
           Text(conflictsText(conflicts)),
-          const SizedBox(height: 8),
+          const SizedBox(height: BifrostSpace.s8),
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: OutlinedButton(
@@ -363,18 +392,31 @@ class _KeptData extends StatelessWidget {
           onDismiss: onDismiss,
         ),
         if (error != null) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: BifrostSpace.s8),
+          // The error's icon beside the words, in the text colour.
           Semantics(
             liveRegion: true,
-            child: Text(
-              error,
-              key: const Key('localCopy.keptData.failed'),
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.error_outline,
+                  size: BifrostSpace.s20,
+                  color: BifrostColors.of(context).error,
+                ),
+                const SizedBox(width: BifrostSpace.s8),
+                Expanded(
+                  child: Text(
+                    error,
+                    key: const Key('localCopy.keptData.failed'),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
         if (offered) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: BifrostSpace.s8),
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: OutlinedButton(
@@ -414,17 +456,30 @@ class _UnownedData extends StatelessWidget {
         onDismiss: onDismiss,
       ),
       if (discardFailed) ...[
-        const SizedBox(height: 8),
+        const SizedBox(height: BifrostSpace.s8),
+        // The error's icon beside the words, in the text colour.
         Semantics(
           liveRegion: true,
-          child: Text(
-            copyNotDiscarded,
-            key: const Key('localCopy.discardUnowned.failed'),
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.error_outline,
+                size: BifrostSpace.s20,
+                color: BifrostColors.of(context).error,
+              ),
+              const SizedBox(width: BifrostSpace.s8),
+              Expanded(
+                child: Text(
+                  copyNotDiscarded,
+                  key: const Key('localCopy.discardUnowned.failed'),
+                ),
+              ),
+            ],
           ),
         ),
       ],
-      const SizedBox(height: 8),
+      const SizedBox(height: BifrostSpace.s8),
       _DiscardLost(onDiscard: onDiscard, keyName: 'discardUnowned'),
     ],
   );
@@ -501,7 +556,7 @@ class _Unchecked extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       const Text(notOfferedUnchecked, key: Key('localCopy.notOffered')),
-      const SizedBox(height: 8),
+      const SizedBox(height: BifrostSpace.s8),
       TextButton(
         key: const Key('localCopy.recheck'),
         onPressed: onRetry,
@@ -521,9 +576,9 @@ class _CopyAtNextSignIn extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      const SizedBox(height: 8),
+      const SizedBox(height: BifrostSpace.s8),
       const Text(copyAtNextSignInText),
-      const SizedBox(height: 8),
+      const SizedBox(height: BifrostSpace.s8),
       TextButton(
         key: const Key('localCopy.stayServerOnly'),
         onPressed: onStay,
@@ -552,15 +607,15 @@ class _TurnOffConflicts extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Semantics(liveRegion: true, child: Text(conflictsText(count))),
-      const SizedBox(height: 8),
+      const SizedBox(height: BifrostSpace.s8),
       const Text(turnOffResolveConflicts),
-      const SizedBox(height: 16),
+      const SizedBox(height: BifrostSpace.s16),
       FilledButton(
         key: const Key('localCopy.turnOff.seeConflicts'),
         onPressed: onSee,
         child: const Text(seeConflictsLabel),
       ),
-      const SizedBox(height: 8),
+      const SizedBox(height: BifrostSpace.s8),
       OutlinedButton(
         key: const Key('localCopy.turnOff.keepCopy'),
         onPressed: onKeep,
@@ -597,12 +652,14 @@ class _ModeChoice extends StatelessWidget {
             RadioListTile<DeviceMode>(
               key: const Key('localCopy.mode.serverOnly'),
               value: DeviceMode.serverOnly,
+              contentPadding: EdgeInsets.zero,
               enabled: enabled,
               title: const Text(serverOnlyLabel),
             ),
             RadioListTile<DeviceMode>(
               key: const Key('localCopy.mode.keepCopy'),
               value: DeviceMode.keepCopy,
+              contentPadding: EdgeInsets.zero,
               enabled: enabled,
               title: const Text(keepCopyLabel),
             ),
@@ -626,7 +683,7 @@ class _Progress extends StatelessWidget {
       key: const Key('localCopy.progress'),
       children: [
         const CircularProgressIndicator(),
-        const SizedBox(height: 16),
+        const SizedBox(height: BifrostSpace.s16),
         Semantics(
           liveRegion: true,
           child: Text(
@@ -637,7 +694,7 @@ class _Progress extends StatelessWidget {
         ),
         // FR-SY-02: on the web, whether the browser keeps the copy.
         if (persistent != null) ...[
-          const SizedBox(height: 16),
+          const SizedBox(height: BifrostSpace.s16),
           Text(
             persistent ? storageKeptText : storageNotKeptText,
             key: const Key('localCopy.storage'),
@@ -675,14 +732,14 @@ class _PasswordForm extends StatelessWidget {
           const Text(passwordSavesFirst, key: Key('localCopy.savedFirst'))
         else
           const Text(passwordErasesSettled),
-        const SizedBox(height: 16),
+        const SizedBox(height: BifrostSpace.s16),
         TextField(
           key: const Key('localCopy.name'),
           controller: name,
           autofillHints: const [AutofillHints.username],
           decoration: const InputDecoration(labelText: accountNameLabel),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: BifrostSpace.s12),
         TextField(
           key: const Key('localCopy.password'),
           controller: password,
@@ -692,14 +749,22 @@ class _PasswordForm extends StatelessWidget {
           onSubmitted: (_) => onSubmit(),
         ),
         if (error != null) ...[
-          const SizedBox(height: 12),
-          Text(
-            error,
-            key: const Key('localCopy.error'),
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          const SizedBox(height: BifrostSpace.s12),
+          // The error's icon beside the words, in the text colour.
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.error_outline,
+                size: BifrostSpace.s20,
+                color: BifrostColors.of(context).error,
+              ),
+              const SizedBox(width: BifrostSpace.s8),
+              Expanded(child: Text(error, key: const Key('localCopy.error'))),
+            ],
           ),
         ],
-        const SizedBox(height: 24),
+        const SizedBox(height: BifrostSpace.s24),
         FilledButton(
           key: const Key('localCopy.submit'),
           onPressed: onSubmit,
@@ -733,13 +798,13 @@ class _ConfirmSave extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Text(confirmSaveText(fileName)),
-      const SizedBox(height: 24),
+      const SizedBox(height: BifrostSpace.s24),
       FilledButton(
         key: const Key('localCopy.savedConfirm'),
         onPressed: onSaved,
         child: Text(savedConfirmLabel(fileName)),
       ),
-      const SizedBox(height: 8),
+      const SizedBox(height: BifrostSpace.s8),
       OutlinedButton(
         key: const Key('localCopy.savedDecline'),
         onPressed: onNotSaved,
@@ -772,8 +837,11 @@ class _Outcome extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Semantics(liveRegion: true, child: text),
-        if (more != null) ...[const SizedBox(height: 8), Text(more)],
-        const SizedBox(height: 16),
+        if (more != null) ...[
+          const SizedBox(height: BifrostSpace.s8),
+          Text(more),
+        ],
+        const SizedBox(height: BifrostSpace.s16),
         Align(
           alignment: AlignmentDirectional.centerEnd,
           child: TextButton(

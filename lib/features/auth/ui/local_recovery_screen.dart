@@ -6,10 +6,12 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../shared/widgets/entry_page.dart';
 import '../state/local_recovery_controller.dart';
 
 class LocalRecoveryScreen extends ConsumerStatefulWidget {
@@ -63,7 +65,8 @@ class _LocalRecoveryScreenState extends ConsumerState<LocalRecoveryScreen> {
     });
 
     return Scaffold(
-      appBar: AppBar(
+      appBar: entryPageBar(
+        context,
         title: const Text('Recover your account'),
         leading: switch ((widget.onBack, state)) {
           (
@@ -76,43 +79,34 @@ class _LocalRecoveryScreenState extends ConsumerState<LocalRecoveryScreen> {
           _ => null,
         },
       ),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
-            child: switch (state) {
-              LocalRecoveryRecovered(:final remaining) => _SpentAndOffer(
-                remaining: remaining,
-                onRegenerate: () => unawaited(controller.regenerateCodes()),
-                onDecline: controller.declineRegeneration,
-              ),
-              LocalRecoveryRegenerationFailed(
-                :final reason,
-                :final remaining,
-              ) =>
-                _RegenerationFailed(
-                  reason: reason,
-                  remaining: remaining,
-                  onRetry: () => unawaited(controller.regenerateCodes()),
-                  onDone: controller.declineRegeneration,
-                ),
-              LocalRecoveryCodesIssued(:final account) => _NewCodes(
-                codes: account.recoveryCodes,
-                warning: account.warning,
-                onConfirmed: controller.confirmCodesKept,
-              ),
-              _ => _Form(
-                name: _name,
-                code: _code,
-                secret: _secret,
-                state: state,
-                onSubmit: _recover,
-                onChanged: controller.reset,
-              ),
-            },
+      body: EntryPage(
+        child: switch (state) {
+          LocalRecoveryRecovered(:final remaining) => _SpentAndOffer(
+            remaining: remaining,
+            onRegenerate: () => unawaited(controller.regenerateCodes()),
+            onDecline: controller.declineRegeneration,
           ),
-        ),
+          LocalRecoveryRegenerationFailed(:final reason, :final remaining) =>
+            _RegenerationFailed(
+              reason: reason,
+              remaining: remaining,
+              onRetry: () => unawaited(controller.regenerateCodes()),
+              onDone: controller.declineRegeneration,
+            ),
+          LocalRecoveryCodesIssued(:final account) => _NewCodes(
+            codes: account.recoveryCodes,
+            warning: account.warning,
+            onConfirmed: controller.confirmCodesKept,
+          ),
+          _ => _Form(
+            name: _name,
+            code: _code,
+            secret: _secret,
+            state: state,
+            onSubmit: _recover,
+            onChanged: controller.reset,
+          ),
+        },
       ),
     );
   }
@@ -343,7 +337,7 @@ class _NewCodesState extends State<_NewCodes> {
           ),
           child: SelectableText(
             widget.codes.join('\n'),
-            style: const TextStyle(fontFamily: 'monospace', height: 1.6),
+            style: BifrostTextStyles.mono.copyWith(height: 1.6),
           ),
         ),
         const SizedBox(height: 12),
@@ -389,26 +383,34 @@ class _Notice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final colors = BifrostColors.of(context);
 
-    return Container(
-      padding: const EdgeInsets.all(12),
+    // The error's icon in its colour and the words in the text colour, on
+    // the error's tint: never colour alone.
+    return DecoratedBox(
       decoration: BoxDecoration(
-        color: scheme.errorContainer,
-        borderRadius: BorderRadius.circular(8),
+        color: colors.tint(colors.error),
+        borderRadius: BorderRadius.circular(BifrostRadius.card),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.error_outline, size: 20, color: scheme.onErrorContainer),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              message,
-              style: TextStyle(color: scheme.onErrorContainer),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: BifrostSpace.s16,
+          vertical: BifrostSpace.s12,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              Icons.error_outline,
+              size: BifrostSpace.s20,
+              color: colors.error,
             ),
-          ),
-        ],
+            const SizedBox(width: BifrostSpace.s12),
+            Expanded(
+              child: Text(message, style: TextStyle(color: colors.text)),
+            ),
+          ],
+        ),
       ),
     );
   }

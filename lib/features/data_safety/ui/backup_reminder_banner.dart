@@ -9,11 +9,13 @@ library;
 
 import 'dart:async';
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/format/supported_locales.dart';
+import '../../../shared/widgets/band_inset.dart';
 import '../../preferences/state/preferences_controller.dart';
 import '../backup_reminder_controller.dart';
 import '../state/backup_reminder_state.dart';
@@ -117,7 +119,7 @@ class _Banner extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final scheme = Theme.of(context).colorScheme;
+    final colors = BifrostColors.of(context);
     final dates = DateFormat.yMMMd(
       SupportedLocales.tagOf(ref.watch(preferencesProvider).locale),
     );
@@ -126,33 +128,42 @@ class _Banner extends ConsumerWidget {
     final when = saved == null ? 'never' : dates.format(saved.toLocal());
 
     return Material(
-      color: scheme.secondaryContainer,
+      // A reminder, not a fault: the text colour on the container tone, with
+      // the backup icon beside the words.
+      color: colors.container,
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+          // From the shell's edge: the page's inset on a phone, where the
+          // panels start from the wide layout up.
+          padding: EdgeInsets.fromLTRB(
+            bandInset(context),
+            BifrostSpace.s12,
+            BifrostSpace.s8,
+            BifrostSpace.s4,
+          ),
           // The buttons go under the text, so a narrow phone does not
           // squeeze it.
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.only(right: 8),
+                padding: const EdgeInsets.only(right: BifrostSpace.s8),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Icon(
                       Icons.backup_outlined,
-                      size: 20,
-                      color: scheme.onSecondaryContainer,
+                      size: BifrostSpace.s20,
+                      color: colors.text,
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: BifrostSpace.s12),
                     Expanded(
                       child: Text(
                         'Your data is only in this browser. Last archive '
                         'saved: $when.',
                         key: const Key('backup.reminder'),
-                        style: TextStyle(color: scheme.onSecondaryContainer),
+                        style: TextStyle(color: colors.text),
                       ),
                     ),
                   ],

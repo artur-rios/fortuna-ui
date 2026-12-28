@@ -5,6 +5,7 @@
 /// running the instance is not a reason to read its contents (`FR-AD-03`).
 library;
 
+import 'package:bifrost_ui/bifrost_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -19,16 +20,19 @@ class InstanceHealthScreen extends ConsumerWidget {
     final health = ref.watch(instanceHealthProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Instance health'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Refresh',
-            onPressed: () => ref.invalidate(instanceHealthProvider),
-          ),
-          const SignOutAction(),
-        ],
+      appBar: bifrostPageBar(
+        context,
+        AppBar(
+          title: const Text('Instance health'),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.refresh),
+              tooltip: 'Refresh',
+              onPressed: () => ref.invalidate(instanceHealthProvider),
+            ),
+            const SignOutAction(),
+          ],
+        ),
       ),
       body: health.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -51,12 +55,17 @@ class _Report extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.all(16),
+    padding: EdgeInsets.symmetric(
+      horizontal: context.bifrostPageInset,
+      vertical: BifrostSpace.s16,
+    ),
     children: [
       _AggregateCard(health: health),
-      const SizedBox(height: 16),
+      const SizedBox(height: BifrostSpace.s16),
+      // The rows on the page's keyline, under the card.
       if (health.services.isEmpty)
         const ListTile(
+          contentPadding: EdgeInsets.zero,
           leading: Icon(Icons.help_outline),
           title: Text('The instance reported no dependencies.'),
         )
@@ -78,20 +87,20 @@ class _AggregateCard extends StatelessWidget {
 
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(BifrostSpace.s16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
                 _StatusChip(status: health.status, raw: health.rawStatus),
-                const SizedBox(width: 12),
+                const SizedBox(width: BifrostSpace.s12),
                 Text('Instance', style: theme.textTheme.titleMedium),
               ],
             ),
             // AF-05: a degraded instance says which dependency caused it.
             if (troubled.isNotEmpty) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: BifrostSpace.s12),
               Text(
                 troubled.length == 1
                     ? 'Caused by ${troubled.single.name}.'
@@ -120,6 +129,7 @@ class _ServiceTile extends StatelessWidget {
     ];
 
     return ListTile(
+      contentPadding: EdgeInsets.zero,
       leading: _StatusChip(status: service.status, raw: service.rawStatus),
       title: Text(service.name),
       subtitle: details.isEmpty ? null : Text(details.join(' · ')),
@@ -136,45 +146,36 @@ class _StatusChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-
-    final (icon, label, colour) = switch (status) {
+    final (icon, label, tone) = switch (status) {
       HealthStatus.healthy => (
         Icons.check_circle_outline,
         'Healthy',
-        scheme.primary,
+        BifrostTone.success,
       ),
       HealthStatus.degraded => (
         Icons.warning_amber_outlined,
         'Degraded',
-        scheme.tertiary,
+        BifrostTone.warning,
       ),
       HealthStatus.unhealthy => (
         Icons.error_outline,
         'Unhealthy',
-        scheme.error,
+        BifrostTone.error,
       ),
       // AF-02: not configured is its own thing, not a failure.
       HealthStatus.notConfigured => (
         Icons.remove_circle_outline,
         'Not configured',
-        scheme.outline,
+        BifrostTone.neutral,
       ),
       // Shown as the API named it, rather than mapped onto something
       // reassuring that it might not be.
-      HealthStatus.unknown => (Icons.help_outline, raw, scheme.outline),
+      HealthStatus.unknown => (Icons.help_outline, raw, BifrostTone.neutral),
     };
 
     return Tooltip(
       message: label,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 18, color: colour),
-          const SizedBox(width: 6),
-          Text(label, style: TextStyle(color: colour)),
-        ],
-      ),
+      child: BifrostStatusPill(label: label, tone: tone, icon: icon),
     );
   }
 }
@@ -188,28 +189,10 @@ class _Failed extends StatelessWidget {
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 420),
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.cloud_off_outlined, size: 40),
-            const SizedBox(height: 16),
-            Text(
-              'The instance health could not be read',
-              style: Theme.of(context).textTheme.titleMedium,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            Text(message, textAlign: TextAlign.center),
-            const SizedBox(height: 24),
-            FilledButton(onPressed: onRetry, child: const Text('Retry')),
-          ],
-        ),
-      ),
-    ),
+  Widget build(BuildContext context) => BifrostErrorState(
+    title: 'The instance health could not be read',
+    message: message,
+    onRetry: onRetry,
+    retryLabel: 'Retry',
   );
 }
