@@ -22,7 +22,7 @@
 #
 # The release image (ghcr.io/cirruslabs/flutter) carries no Rust. When cargo (or, for Android, rustup) is missing,
 # rustup is installed from its pinned, checksummed installer with the pinned toolchain (the one fortuna-api's
-# native-build check runs in, rust:1.99.1), into CARGO_HOME and RUSTUP_HOME (default: under $HOME), and put on PATH.
+# native-build check runs in, rust:1.101.0), into CARGO_HOME and RUSTUP_HOME (default: under $HOME), and put on PATH.
 # Cargo runs CARGO_BUILD_JOBS jobs (default: YGG_CPUS, or 4). For the web, ci/native-web.sh installs what it needs
 # itself, at its own pins: Rust the same way, the wasm32 target, wasm-bindgen-cli, binaryen's wasm-opt, and clang,
 # lld and llvm with apt, which needs root when clang is missing (the release agent and the Dockerfile run as root).
@@ -34,7 +34,7 @@ root=$PWD
 # (https://static.rust-lang.org/rustup/archive/<version>/x86_64-unknown-linux-gnu/rustup-init.sha256).
 RUSTUP_VERSION=1.29.4
 RUSTUP_INIT_SHA256=dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13
-RUST_TOOLCHAIN=1.99.1
+RUST_TOOLCHAIN=1.101.0
 
 FORTUNA_API_URL=${FORTUNA_API_URL:-https://github.com/artur-rios/fortuna-api.git}
 
