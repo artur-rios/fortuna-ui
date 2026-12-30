@@ -63,6 +63,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   its bar's room and ends in an ellipsis, and the list under the chart gives the whole name.
 - The start-up screens (restoring the session, and its failure) were drawn in Flutter's default purple and font,
   always light: they now take Fortuna's theme, light or dark as the system is.
+- The README says what the application keeps on a device, where it said there is no client-side database: the
+  Fortuna core holds the data in local mode and in a local copy, and the application keeps no store of its own. It
+  also names billing and the local copy among what the app does, gives 2.2.0 as the latest release and 49 backlog
+  issues where it said 47, says that `FORTUNA_TRANSPORT_FFI` is for developer builds, names the Flutter release the
+  checks build with, and points its status, milestones and counts at the git server in place of GitHub's badges and
+  project board.
 
 ## [2.2.0] - 2026-12-22
 
