@@ -144,7 +144,7 @@ arguments live in yggdrasil's, at `/etc/yggdrasil/<environment>/fortuna-ui.env` 
 
 `Dockerfile` builds the web target into a production image: a pinned Flutter SDK (3.50.4; 3.47.2,
 the first 3.47 release, is the earliest Flutter whose Dart satisfies `sdk: ^3.13.2`) compiles
-`build/web`, and `nginxinc/nginx-unprivileged:alpine` serves it as a non-root user on port
+`build/web`, and `nginxinc/nginx-unprivileged:1.31.7-alpine3.24` serves it as a non-root user on port
 **8080**, with a deep-link fallback to `index.html` and a `/healthz` probe. The server
 configuration is [`docker/nginx.conf`](docker/nginx.conf). It expects TLS to be terminated in front
 of it.
