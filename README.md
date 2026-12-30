@@ -7,12 +7,9 @@ Flutter application that runs on the web, Windows, Linux and Android from one co
 and writes everything through the [Fortuna API](https://github.com/artur-rios/fortuna-api). The API
 owns the domain, the money and the integrations; this application owns the experience.
 
-[![Open issues](https://img.shields.io/github/issues/artur-rios/fortuna-ui?style=flat-square&label=open)](https://github.com/artur-rios/fortuna-ui/issues)
-[![Closed issues](https://img.shields.io/github/issues-closed-raw/artur-rios/fortuna-ui?style=flat-square&label=closed)](https://github.com/artur-rios/fortuna-ui/issues?q=is%3Aissue+is%3Aclosed)
-[![Milestones](https://img.shields.io/github/milestones/all/artur-rios/fortuna-ui?style=flat-square&label=milestones)](https://github.com/artur-rios/fortuna-ui/milestones)
-[![Project board](https://img.shields.io/badge/project-Fortuna%20UI-8250df?style=flat-square)](https://github.com/users/artur-rios/projects/14)
-
-> **Status:** specification complete; all 47 backlog issues are closed. The [project board](https://github.com/users/artur-rios/projects/14) is the live view.
+> **Status:** the latest release is 2.2.0, of 2026-12-22 ([CHANGELOG.md](./CHANGELOG.md) lists every release), and
+> all 49 backlog issues are closed. The [issues](https://git.techcraftsmen.net/artur-rios/fortuna-ui/issues) and
+> [milestones](https://git.techcraftsmen.net/artur-rios/fortuna-ui/milestones) on the git server are the live view.
 
 ## What it does
 
@@ -33,6 +30,14 @@ owns the domain, the money and the integrations; this application owns the exper
 - **Exports** — CSV, Excel and PDF, produced by the API and saved by the platform.
 - **Honors data rights** — consent before anything reaches a third party, a complete export, and
   account erasure.
+- **Takes payments where the instance does** — the plans and their prices, subscribing through
+  Moneta's checkout in the browser, the subscription and its payments, and moving data whole between
+  the device and the server. Nothing about billing shows on an instance without payments.
+- **Keeps a copy on the device** — on an instance that offers local copies, the device of an account
+  owner the server admits holds a copy of the account's data in the Fortuna core, opened with a
+  device key kept in secure storage. The copy works offline, except for what only the server can do;
+  changes made on the device are sent to the server and the server's are taken in while the app is
+  open, and a change the server refuses goes to a conflict list to be redone or discarded.
 - **Runs offline, by default** — Windows, Linux and Android installations ship the Fortuna core as a
   native library and call it in process, with no network and no server. In a browser with Web
   Workers, WebAssembly and the origin-private file system, the same core runs as WebAssembly in a
@@ -49,15 +54,20 @@ owns the domain, the money and the integrations; this application owns the exper
 
 - **It does not compute money.** Every balance, total, aggregation and projection is asked of the
   API. The client formats figures; it never derives them.
-- **It does not own data.** There is no client-side database, and nothing is authoritative until the
-  API has accepted it.
+- **It does not own data.** The application has no database of its own for financial data; in memory
+  it caches reference data only, for one session (`BR-32`). Where data is kept on the device, the
+  Fortuna core holds it, in its SQLite database: in local mode, where the core is the data's only
+  home, and in a local copy of an account on a server. In a local copy the server's copy is the real
+  one (`BR-47`), and a change the server refuses stays in the conflict list until the user redoes or
+  discards it (`BR-48`).
 - **It does not parse or render files.** An import is uploaded whole; an export is produced by the
   API and merely saved.
 - **It does not talk to external services.** Every integration is reached through the API — the one
   exception is Google, which issues a sign-in token the API exchanges.
 - **It does not run on iOS or macOS.**
-- **It does not work offline outside local mode.** A lost connection is reported, never
-  disguised by a cache.
+- **It does not work offline outside local mode and a local copy.** Without either, a lost
+  connection is reported, never disguised by a cache. A local copy works offline, and says that it is
+  offline (`BR-26`).
 
 It also inherits every exclusion the API declares: it does not move money, give financial advice, do
 tax filing, store bank credentials, or write back to any financial institution.
@@ -84,9 +94,9 @@ the `requirements/` documents for the normative detail.
 
 ## Installation
 
-Prerequisites: the **Flutter SDK**, stable channel, at the latest stable release — with the desktop
-toolchain for whichever platform you are building. The version policy, and why no number is pinned
-here, is in the
+Prerequisites: the **Flutter SDK**, stable channel — with the desktop toolchain for whichever
+platform you are building. The checks and the web image build with Flutter 3.50.4
+([`ci/flutter-env.sh`](ci/flutter-env.sh), [`Dockerfile`](Dockerfile)). The version policy is in the
 [Technology Stack Document](docs/requirements/Technology%20Stack%20Document.md) §1.1.
 
 ```bash
@@ -117,8 +127,9 @@ flutter run -d chrome --dart-define-from-file=config/local.json --web-browser-fl
 ```
 
 A run with no `FORTUNA_API_BASE_URL` starts in local mode where the core loads, and at the setup
-screen otherwise, instead of failing. Desktop local mode is selected with
-`--dart-define=FORTUNA_TRANSPORT_FFI=true`, and requires the Fortuna core library to be present —
+screen otherwise, instead of failing. The mode is resolved when the app starts, and release builds
+leave it to that. A developer build forces local mode on every start with
+`--dart-define=FORTUNA_TRANSPORT_FFI=true`, which requires the Fortuna core library to be present —
 see the
 [Operations & Infrastructure Document](docs/requirements/Operations%20%26%20Infrastructure%20Document.md) §3.
 
@@ -183,29 +194,34 @@ docker run --rm -p 8080:8080 fortuna-ui:web
 
 ## Roadmap
 
-Seven milestones, in dependency order. Every milestone after `M-01` depends on it. The progress
-badges are read from GitHub when this page renders, so they are never stale — click one for the
-milestone itself. The [project board](https://github.com/users/artur-rios/projects/14) carries every
-issue across all seven milestones, and its `Status` field carries the lifecycle the
+Seven milestones, in dependency order. Every milestone after `M-01` depends on it. The counts are as
+of 2026-12-30 — the [milestones page](https://git.techcraftsmen.net/artur-rios/fortuna-ui/milestones) on the git
+server is the live view. *Issues* counts the backlog below; *On the git server* counts every issue
+the milestone holds there, which includes the bugs filed against it. UC-48 (#153) is counted under
+`M-02` here and has no milestone on the git server. The
+[project board](https://github.com/users/artur-rios/projects/14) dates from when the project was on
+GitHub; its `Status` field carries the lifecycle the
 [Development Workflow Document](docs/requirements/Development%20Workflow%20Document.md) defines:
 **Todo → In Progress → Testing → Done**.
 
-| Milestone | Delivers | Depends on | Issues | Progress |
+| Milestone | Delivers | Depends on | Issues | On the git server |
 |---|---|---|---|---|
-| [M-01 — Foundation](https://github.com/artur-rios/fortuna-ui/milestone/1) | The project scaffold, both transports, the generation pipelines and CI that every use case is built on | — | 1 | [![Progress](https://img.shields.io/github/milestones/progress/artur-rios/fortuna-ui/1?style=flat-square&label=)](https://github.com/artur-rios/fortuna-ui/milestone/1) |
-| [M-02 — Access, shell and privacy](https://github.com/artur-rios/fortuna-ui/milestone/2) | Sign-in in every mode, the session, the app shell and its route guard, presentation preferences, the data rights screens and the administrative area | M-01 | 18 | [![Progress](https://img.shields.io/github/milestones/progress/artur-rios/fortuna-ui/2?style=flat-square&label=)](https://github.com/artur-rios/fortuna-ui/milestone/2) |
-| [M-03 — Holdings](https://github.com/artur-rios/fortuna-ui/milestone/3) | Financial accounts, credit cards with billing cycles and statements, and investments | M-02 | 5 | [![Progress](https://img.shields.io/github/milestones/progress/artur-rios/fortuna-ui/3?style=flat-square&label=)](https://github.com/artur-rios/fortuna-ui/milestone/3) |
-| [M-04 — Money movement and lifecycle](https://github.com/artur-rios/fortuna-ui/milestone/4) | Transactions, transfers, installments, recurrence, reconciliation, the spreadsheet view, and the deletion and audit surfaces | M-03 | 9 | [![Progress](https://img.shields.io/github/milestones/progress/artur-rios/fortuna-ui/4?style=flat-square&label=)](https://github.com/artur-rios/fortuna-ui/milestone/4) |
-| [M-05 — Organization and planning](https://github.com/artur-rios/fortuna-ui/milestone/5) | Categories, tags, counterparties, budgets and goals | M-04 | 4 | [![Progress](https://img.shields.io/github/milestones/progress/artur-rios/fortuna-ui/5?style=flat-square&label=)](https://github.com/artur-rios/fortuna-ui/milestone/5) |
-| [M-06 — Ingestion and attachments](https://github.com/artur-rios/fortuna-ui/milestone/6) | Connections, synchronization, file imports, job monitoring, imported records and attachments | M-04, M-05 | 6 | [![Progress](https://img.shields.io/github/milestones/progress/artur-rios/fortuna-ui/6?style=flat-square&label=)](https://github.com/artur-rios/fortuna-ui/milestone/6) |
-| [M-07 — Insight and output](https://github.com/artur-rios/fortuna-ui/milestone/7) | Charts, drill-down, net position, projections and export | M-04, M-05 | 4 | [![Progress](https://img.shields.io/github/milestones/progress/artur-rios/fortuna-ui/7?style=flat-square&label=)](https://github.com/artur-rios/fortuna-ui/milestone/7) |
+| [M-01 — Foundation](https://git.techcraftsmen.net/artur-rios/fortuna-ui/milestone/51) | The project scaffold, both transports, the generation pipelines and CI that every use case is built on | — | 1 | 3 / 3 closed |
+| [M-02 — Access, shell and privacy](https://git.techcraftsmen.net/artur-rios/fortuna-ui/milestone/52) | Sign-in in every mode, the session, the app shell and its route guard, presentation preferences, the data rights screens and the administrative area | M-01 | 20 | 21 / 21 closed |
+| [M-03 — Holdings](https://git.techcraftsmen.net/artur-rios/fortuna-ui/milestone/53) | Financial accounts, credit cards with billing cycles and statements, and investments | M-02 | 5 | 5 / 5 closed |
+| [M-04 — Money movement and lifecycle](https://git.techcraftsmen.net/artur-rios/fortuna-ui/milestone/54) | Transactions, transfers, installments, recurrence, reconciliation, the spreadsheet view, and the deletion and audit surfaces | M-03 | 9 | 9 / 9 closed |
+| [M-05 — Organization and planning](https://git.techcraftsmen.net/artur-rios/fortuna-ui/milestone/55) | Categories, tags, counterparties, budgets and goals | M-04 | 4 | 4 / 4 closed |
+| [M-06 — Ingestion and attachments](https://git.techcraftsmen.net/artur-rios/fortuna-ui/milestone/56) | Connections, synchronization, file imports, job monitoring, imported records and attachments | M-04, M-05 | 6 | 7 / 7 closed |
+| [M-07 — Insight and output](https://git.techcraftsmen.net/artur-rios/fortuna-ui/milestone/57) | Charts, drill-down, net position, projections and export | M-04, M-05 | 4 | 4 / 4 closed |
 
 ## Backlog
 
-47 issues: one per use case, plus one foundation issue. Every one of them is on the
-[project board](https://github.com/users/artur-rios/projects/14), which — together with the roadmap
-badges above — is the live view of what is done. The tables below list what exists, where each
-issue's specification is, and the status each issue held when this page was last edited.
+49 issues: one for each of the use cases UC-01 to UC-48, plus one foundation issue. All of them are
+closed on the git server, whose [issues](https://git.techcraftsmen.net/artur-rios/fortuna-ui/issues) are the live
+view of what is done. The use cases after UC-48 (billing, moving data, local copies) have no issue
+and are not listed here; [CHANGELOG.md](./CHANGELOG.md) records them. The tables below list what
+exists, where each issue's specification is, and the status each issue held when this page was last
+edited.
 
 **Legend:** ✅ merged and closed &nbsp;·&nbsp; 🚧 in progress &nbsp;·&nbsp; ⬜ not started
 
@@ -263,7 +279,7 @@ it, and made both drift checks real — see [native/README.md](native/README.md)
 | [#46](https://github.com/artur-rios/fortuna-ui/issues/46) | ✅ | UC-45 — View Instance Health | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
 | [#47](https://github.com/artur-rios/fortuna-ui/issues/47) | ✅ | UC-46 — Guard a Route by Session and Role | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
 | [#108](https://github.com/artur-rios/fortuna-ui/issues/108) | ✅ | UC-47 — Sign Up | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
-| [#153](https://github.com/artur-rios/fortuna-ui/issues/153) | ✅ | UC-48 — Sign Up by Invitation | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
+| [#153](https://git.techcraftsmen.net/artur-rios/fortuna-ui/issues/153) | ✅ | UC-48 — Sign Up by Invitation | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) |
 
 ### M-03 — Holdings
 
