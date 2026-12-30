@@ -132,7 +132,7 @@ String fingerprint(List<int> bytes) => sha256.convert(bytes).toString();
   return (word(16), word(20));
 }
 
-/// The SHA-256 of the icons `flutter create` writes (Flutter 3.50.1's
+/// The SHA-256 of the icons `flutter create` writes (Flutter 3.50.4's
 /// templates): none may remain in the application.
 const flutterPlaceholders = {
   // web/favicon.png
