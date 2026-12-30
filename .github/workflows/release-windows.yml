@@ -22,7 +22,7 @@ concurrency:
 env:
   # Renovate does not track this one. Keep it equal to FLUTTER_VERSION in ci/flutter-env.sh and to the
   # ARG FLUTTER_VERSION of the Dockerfile, and bump the three together.
-  FLUTTER_VERSION: 3.50.1
+  FLUTTER_VERSION: 3.50.4
   # The toolchain of fortuna-api's native-build check (its rust:1.99.1 image) and of ci/fetch-core.sh.
   RUST_TOOLCHAIN: 1.99.1
 

@@ -19,7 +19,7 @@
 # Only the script and CORE_VERSION are copied in, so the core is rebuilt only
 # when one of them changes.
 # ---------------------------------------------------------------------------
-FROM --platform=linux/amd64 rust:1.99.1-bookworm@sha256:e6f2cff35d0f309acf8433b4f05878ed77092602c5065cc81801177da0bb3a9c AS core
+FROM --platform=linux/amd64 rust:1.101.0-bookworm@sha256:2c873f08f668851095c2df73442a1a3097ba696d5a3ad46b05b52b69cf6b2e19 AS core
 
 WORKDIR /src
 COPY ci/fetch-core.sh ci/
@@ -34,7 +34,7 @@ RUN ci/fetch-core.sh web /core
 # past 3.44.0. The archive is x64-only, and the output is platform-independent
 # static files, so this stage always runs as amd64.
 # ---------------------------------------------------------------------------
-FROM --platform=linux/amd64 debian:13.8-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS build
+FROM --platform=linux/amd64 debian:13.8-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS build
 
 # pubspec.yaml requires Dart ^3.13.2, which first ships in Flutter 3.47.2, so
 # the 3.44.x line cannot build this app. Keep FLUTTER_VERSION and FLUTTER_SHA256
@@ -44,8 +44,8 @@ FROM --platform=linux/amd64 debian:13.8-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0
 # https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json;
 # override it together with FLUTTER_VERSION, or pass it empty to skip the check.
 # renovate: datasource=github-tags depName=flutter/flutter versioning=regex:^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)$
-ARG FLUTTER_VERSION=3.50.1
-ARG FLUTTER_SHA256=4ad17fc8462fbcef2ba19ff4a78c0a16b7147fde1add8578e267ea62cdb92678
+ARG FLUTTER_VERSION=3.50.4
+ARG FLUTTER_SHA256=42e2c5ae1fb14b1653570b17d5f7b30d11cc3fb412d03e695ef8150bb8abf468
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git unzip xz-utils \
